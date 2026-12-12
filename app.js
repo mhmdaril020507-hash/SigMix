@@ -59,6 +59,7 @@
   let browserPcmNextTime = 0;
   let browserPcmActive = false;
   let browserPcmSources = [];
+  let lastBrowserPcmPushAt = 0;
 
   // Guard sinkronisasi 2 arah Fader Channel 3 <-> Volume Browser
   let isSyncingCh3Browser = false;
@@ -1862,7 +1863,8 @@
         return true;
       });
 
-      while (browserPcmSources.length > 24) {
+      // Batas dinaikkan agar source yang masih antre tidak ikut terpotong
+      while (browserPcmSources.length > 80) {
         const oldest = browserPcmSources.shift();
         stopBrowserSourceItem(oldest);
       }
@@ -1894,12 +1896,23 @@
       source.buffer = audioBuffer;
       source.connect(browserInputGain);
 
+      // Penjadwalan dengan deteksi underrun
       let scheduledStart;
-      if (!browserPcmActive || browserPcmNextTime < now + 0.02) {
+      if (browserPcmNextTime <= 0 || browserPcmNextTime < now + 0.02) {
+        const streamWasFlowing =
+          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 1.0;
+        if (streamWasFlowing) {
+          // Underrun sungguhan: buffer habis padahal stream masih berjalan.
+          // Perbesar jitter buffer otomatis supaya tidak terulang.
+          browserPcmJitterTarget = Math.min(1.0, browserPcmJitterTarget + 0.08);
+          usbState.dropouts += 1;
+          syncAudioDialogUI();
+        }
         scheduledStart = now + browserPcmJitterTarget;
       } else {
         scheduledStart = browserPcmNextTime;
       }
+      lastBrowserPcmPushAt = now;
 
       source.start(scheduledStart);
       const endTime = scheduledStart + audioBuffer.duration;
@@ -1931,6 +1944,7 @@
     browserPcmSources = [];
     browserPcmNextTime = 0;
     browserPcmActive = false;
+    lastBrowserPcmPushAt = 0;
 
     const note = $('#youtubeNote');
     if (note) {
@@ -2107,6 +2121,11 @@
     function frame(now) {
       if (!context || context.state === 'closed') {
         meterAnimationRunning = false;
+        return;
+      }
+
+      if (now - lastMeterFrameTime < 33) {
+        requestAnimationFrame(frame);
         return;
       }
 
@@ -2792,9 +2811,6 @@
       usbState.autoBuffer = false;
       const autoToggle = $('#audioAutoBufferToggle');
       if (autoToggle) autoToggle.checked = false;
-
-      const rate = context?.sampleRate || 48000;
-      browserPcmJitterTarget = Math.max(0.08, Math.min(1.0, (usbState.bufferSamples / rate) * 8));
       syncAudioDialogUI();
     });
   });
