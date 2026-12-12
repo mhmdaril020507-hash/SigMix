@@ -1,29 +1,111 @@
-<section class="pad-detail-panel" id="padDetailPanel" aria-label="Soundboard Pad" aria-hidden="true">
+<section
+  class="pad-detail-panel"
+  id="padDetailPanel"
+  aria-label="Soundboard Pad"
+  aria-hidden="true"
+  hidden
+>
   <header class="pad-panel-header">
     <div class="pad-title-group">
       <span class="pad-led active" id="padPowerLed" aria-hidden="true"></span>
       <h3>CH 6 — SOUNDBOARD PAD</h3>
+      <span class="pad-bank-badge" id="padActiveBankBadge">BANK A</span>
     </div>
+
     <div class="pad-header-actions">
-      <button type="button" class="pad-util-btn" id="padEditModeBtn" aria-pressed="false">EDIT / LOAD</button>
-      <button type="button" class="pad-util-btn danger" id="padStopAllBtn">■ STOP ALL</button>
-      <button type="button" class="pad-close-btn" id="padCloseBtn" aria-label="Tutup panel Soundboard Pad">✕</button>
+      <button
+        type="button"
+        class="pad-util-btn"
+        id="padEditModeBtn"
+        aria-pressed="false"
+      >
+        EDIT / LOAD
+      </button>
+      <button
+        type="button"
+        class="pad-util-btn danger"
+        id="padStopAllBtn"
+      >
+        ■ STOP ALL
+      </button>
+      <button
+        type="button"
+        class="pad-close-btn"
+        id="padCloseBtn"
+        aria-label="Tutup panel Soundboard Pad"
+      >
+        ✕
+      </button>
     </div>
   </header>
 
-  <div class="pad-bank-bar" role="group" aria-label="Bank Soundboard">
-    <button type="button" class="pad-bank-btn active" data-bank="A" aria-pressed="true">BANK A (LIVE)</button>
-    <button type="button" class="pad-bank-btn" data-bank="B" aria-pressed="false">BANK B (SFX)</button>
-    <button type="button" class="pad-bank-btn" data-bank="C" aria-pressed="false">BANK C (USER)</button>
+  <div class="pad-bank-bar" role="tablist" aria-label="Bank Soundboard">
+    <button
+      type="button"
+      class="pad-bank-btn active"
+      id="padBankBtnA"
+      data-bank="A"
+      role="tab"
+      aria-selected="true"
+      aria-pressed="true"
+    >
+      BANK A (LIVE)
+    </button>
+    <button
+      type="button"
+      class="pad-bank-btn"
+      id="padBankBtnB"
+      data-bank="B"
+      role="tab"
+      aria-selected="false"
+      aria-pressed="false"
+    >
+      BANK B (SFX)
+    </button>
+    <button
+      type="button"
+      class="pad-bank-btn"
+      id="padBankBtnC"
+      data-bank="C"
+      role="tab"
+      aria-selected="false"
+      aria-pressed="false"
+    >
+      BANK C (USER)
+    </button>
   </div>
 
-  <div class="pad-grid" id="padGrid" role="group" aria-label="Tombol Pad Audio"></div>
+  <div
+    class="pad-grid"
+    id="padGrid"
+    role="group"
+    aria-label="Tombol Pad Audio"
+  ></div>
+
+  <input
+    type="file"
+    id="padSlotFileInput"
+    accept="audio/*"
+    hidden
+  />
 
   <footer class="pad-footer-bar">
-    <span class="pad-hint" id="padHintText">Ketuk pad untuk memutar · Aktifkan EDIT / LOAD untuk ganti audio</span>
+    <span class="pad-hint" id="padHintText">
+      Ketuk pad untuk memutar · Aktifkan EDIT / LOAD untuk ganti audio
+    </span>
+
     <div class="pad-master-vol">
       <label for="padMasterVolume">PAD VOL</label>
-      <input type="range" id="padMasterVolume" min="0" max="100" value="78" />
+      <input
+        type="range"
+        id="padMasterVolume"
+        min="0"
+        max="100"
+        value="78"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="78"
+      />
       <span id="padMasterVolVal">78%</span>
     </div>
   </footer>
