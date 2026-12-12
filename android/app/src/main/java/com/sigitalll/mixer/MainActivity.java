@@ -3,6 +3,7 @@ package com.sigitalll.mixer;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -129,6 +130,12 @@ public class MainActivity extends BridgeActivity {
         setupBackNavigation();
 
         try {
+            ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
+        } catch (Exception e) {
+            Log.e(TAG, "Gagal start MediaCaptureService", e);
+        }
+
+        try {
             ViewGroup contentRoot = findViewById(android.R.id.content);
             if (contentRoot == null || contentRoot.getChildCount() == 0) {
                 return;
@@ -246,10 +253,14 @@ public class MainActivity extends BridgeActivity {
             audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
                     .setAcceptsDelayedFocusGain(true)
+                    // Sistem tidak menurunkan volume otomatis saat ada suara lain
+                    .setWillPauseWhenDucked(true)
                     .setOnAudioFocusChangeListener(focusChange -> {
                         if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                             evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
                         }
+                        // LOSS_TRANSIENT / CAN_DUCK sengaja diabaikan:
+                        // mixer tetap memutar di volume penuh.
                     })
                     .build();
             audioManager.requestAudioFocus(audioFocusRequest);
@@ -621,6 +632,10 @@ public class MainActivity extends BridgeActivity {
         bSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         bSettings.setUserAgentString(UA_MOBILE);
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            browserWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        }
+
         browserWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
 
         browserWebView.setWebViewClient(new WebViewClient() {
@@ -918,8 +933,7 @@ public class MainActivity extends BridgeActivity {
             "  for (var i = 0; i < els.length; i++) {" +
             "    if (!els[i].paused && !els[i].ended && els[i].readyState >= 2) {" +
             "      hasActive = true;" +
-            "      var stalled = (now - window.__sigitalllLastPcmAt) > 650;" +
-            "      attachMedia(els[i], stalled);" +
+            "      attachMedia(els[i], false);" +
             "    }" +
             "  }" +
             "  if (hasActive && window.__sigitalllCtx && window.__sigitalllCtx.state === 'suspended') {" +
