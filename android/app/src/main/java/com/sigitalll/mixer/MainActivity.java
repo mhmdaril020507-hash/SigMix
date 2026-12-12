@@ -200,6 +200,9 @@ public class MainActivity extends BridgeActivity {
     protected void onResume() {
         super.onResume();
         notifyNativeUsbDevicesChanged();
+        if (browserWebView != null) {
+            injectBrowserAudioHook(browserWebView);
+        }
     }
 
     private SharedPreferences getNativePrefs() {
@@ -861,7 +864,34 @@ public class MainActivity extends BridgeActivity {
             "  }" +
             "  return btoa(bin);" +
             "}" +
-            "function attachMedia(el) {" +
+            "window.__sigitalllLastPcmAt = window.__sigitalllLastPcmAt || 0;" +
+            "function bindProcessor(el, src, ctx) {" +
+            "  var proc = ctx.createScriptProcessor(4096, 2, 2);" +
+            "  src.connect(proc);" +
+            "  proc.connect(window.__sigitalllSilentSink);" +
+            "  proc.onaudioprocess = function(ev) {" +
+            "    if (el.paused || el.ended) return;" +
+            "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+            "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
+            "    window.__sigitalllLastPcmAt = Date.now();" +
+            "    var l = ev.inputBuffer.getChannelData(0);" +
+            "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
+            "    var len = l.length;" +
+            "    var pcm = new Int16Array(len * 2);" +
+            "    for (var i = 0; i < len; i++) {" +
+            "      var sl = l[i];" +
+            "      var sr = r[i];" +
+            "      sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
+            "      sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
+            "      pcm[i * 2] = sl < 0 ? Math.max(-32768, Math.round(sl * 32768)) : Math.min(32767, Math.round(sl * 32767));" +
+            "      pcm[i * 2 + 1] = sr < 0 ? Math.max(-32768, Math.round(sr * 32768)) : Math.min(32767, Math.round(sr * 32767));" +
+            "    }" +
+            "    var b64 = bytesToBase64(new Uint8Array(pcm.buffer));" +
+            "    window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
+            "  };" +
+            "  return proc;" +
+            "}" +
+            "function attachMedia(el, forceRebind) {" +
             "  if (!el) return;" +
             "  var ctx = ensureCtx();" +
             "  var srcKey = el.currentSrc || el.src || 'default';" +
@@ -869,41 +899,27 @@ public class MainActivity extends BridgeActivity {
             "  try {" +
             "    if (!existing) {" +
             "      var src = ctx.createMediaElementSource(el);" +
-            "      var proc = ctx.createScriptProcessor(2048, 2, 2);" +
-            "      src.connect(proc);" +
-            "      proc.connect(window.__sigitalllSilentSink);" +
-            "      proc.onaudioprocess = function(ev) {" +
-            "        if (el.paused || el.ended) return;" +
-            "        if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
-            "        if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
-            "        var l = ev.inputBuffer.getChannelData(0);" +
-            "        var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
-            "        var len = l.length;" +
-            "        var pcm = new Int16Array(len * 2);" +
-            "        for (var i = 0; i < len; i++) {" +
-            "          var sl = l[i];" +
-            "          var sr = r[i];" +
-            "          sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
-            "          sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
-            "          pcm[i * 2] = sl < 0 ? sl * 0x8000 : sl * 0x7FFF;" +
-            "          pcm[i * 2 + 1] = sr < 0 ? sr * 0x8000 : sr * 0x7FFF;" +
-            "        }" +
-            "        var b64 = bytesToBase64(new Uint8Array(pcm.buffer));" +
-            "        window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
-            "      };" +
-            "      window.__sigitalllHookedMap.set(el, { src: src, srcKey: srcKey });" +
-            "    } else if (existing.srcKey !== srcKey) {" +
+            "      var proc = bindProcessor(el, src, ctx);" +
+            "      window.__sigitalllHookedMap.set(el, { src: src, proc: proc, srcKey: srcKey });" +
+            "    } else {" +
             "      existing.srcKey = srcKey;" +
+            "      if (forceRebind && existing.src) {" +
+            "        try { existing.src.disconnect(); } catch (_) {}" +
+            "        try { if (existing.proc) existing.proc.disconnect(); } catch (_) {}" +
+            "        existing.proc = bindProcessor(el, existing.src, ctx);" +
+            "      }" +
             "    }" +
             "  } catch (e) {}" +
             "}" +
             "function scanAllMedia() {" +
             "  var els = document.querySelectorAll('video, audio');" +
             "  var hasActive = false;" +
+            "  var now = Date.now();" +
             "  for (var i = 0; i < els.length; i++) {" +
-            "    if (!els[i].paused && !els[i].ended) {" +
+            "    if (!els[i].paused && !els[i].ended && els[i].readyState >= 2) {" +
             "      hasActive = true;" +
-            "      attachMedia(els[i]);" +
+            "      var stalled = (now - window.__sigitalllLastPcmAt) > 650;" +
+            "      attachMedia(els[i], stalled);" +
             "    }" +
             "  }" +
             "  if (hasActive && window.__sigitalllCtx && window.__sigitalllCtx.state === 'suspended') {" +
@@ -912,17 +928,22 @@ public class MainActivity extends BridgeActivity {
             "}" +
             "if (!window.__sigitalllListenersBound) {" +
             "  window.__sigitalllListenersBound = true;" +
+            "  var stopTimer = null;" +
             "  var startMediaEvt = function(e) {" +
+            "    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }" +
             "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-            "      attachMedia(e.target);" +
+            "      attachMedia(e.target, false);" +
             "    }" +
             "  };" +
             "  var stopMediaEvt = function(e) {" +
             "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-            "      var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
-            "      if (!anyPlaying && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
-            "        window.AndroidBridge.notifyBrowserMediaStopped();" +
-            "      }" +
+            "      if (stopTimer) clearTimeout(stopTimer);" +
+            "      stopTimer = setTimeout(function() {" +
+            "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
+            "        if (!anyPlaying && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
+            "          window.AndroidBridge.notifyBrowserMediaStopped();" +
+            "        }" +
+            "      }, 450);" +
             "    }" +
             "  };" +
             "  document.addEventListener('play', startMediaEvt, true);" +
@@ -932,24 +953,8 @@ public class MainActivity extends BridgeActivity {
             "  document.addEventListener('pause', stopMediaEvt, true);" +
             "  document.addEventListener('ended', stopMediaEvt, true);" +
             "  document.addEventListener('emptied', stopMediaEvt, true);" +
-            "  var lastHref = location.href;" +
-            "  var onNavChange = function() {" +
-            "    if (location.href !== lastHref) {" +
-            "      lastHref = location.href;" +
-            "      setTimeout(scanAllMedia, 300);" +
-            "      setTimeout(scanAllMedia, 900);" +
-            "    }" +
-            "  };" +
-            "  var origPush = history.pushState;" +
-            "  if (typeof origPush === 'function') {" +
-            "    history.pushState = function() { var res = origPush.apply(this, arguments); onNavChange(); return res; };" +
-            "  }" +
-            "  var origReplace = history.replaceState;" +
-            "  if (typeof origReplace === 'function') {" +
-            "    history.replaceState = function() { var res = origReplace.apply(this, arguments); onNavChange(); return res; };" +
-            "  }" +
-            "  window.addEventListener('popstate', onNavChange);" +
-            "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 1000);" +
+            "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 150); }, true);" +
+            "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 500);" +
             "}" +
             "ensureCtx();" +
             "scanAllMedia();" +
