@@ -10,7 +10,6 @@
 
   if (!padPanel || !padGrid) return;
 
-  // Input file khusus slot pad agar tidak bentrok dengan listener #padAudioFile milik engine inti
   const padSlotFileInput = document.createElement("input");
   padSlotFileInput.type = "file";
   padSlotFileInput.accept = "audio/*";
@@ -65,18 +64,36 @@
   let contextMenuSlot = null;
 
   let audioCtx = null;
+  let padTrimGain = null;
   let masterBusGain = null;
   let channelPanner = null;
   let meterAnalyser = null;
   let meterDataArray = null;
   let meterRafId = null;
+  let routedToCoreCh6 = false;
 
   let faderPercent = 78;
+  let isSyncingLevel = false;
   const activeVoices = new Map();
 
   let contextMenuEl = null;
   let dragGhostEl = null;
   let activeDragState = null;
+
+  function getMixerCore() {
+    return window.__sigitalllCore || null;
+  }
+
+  function getCoreChannel6Input() {
+    const core = getMixerCore();
+    if (!core) return null;
+    const ctx = typeof core.getContext === "function" ? core.getContext() : null;
+    const ch6 = core.channels && typeof core.channels.get === "function" ? core.channels.get(6) : null;
+    if (ctx && ch6 && ch6.input) {
+      return { ctx, input: ch6.input, ch6 };
+    }
+    return null;
+  }
 
   function ensureContextMenu() {
     if (contextMenuEl) return contextMenuEl;
@@ -197,11 +214,47 @@
   }
 
   function ensureAudioGraph() {
-    if (!audioCtx) {
+    const coreTarget = getCoreChannel6Input();
+    if (coreTarget) {
+      const { ctx, input } = coreTarget;
+      if (!audioCtx || audioCtx !== ctx || !routedToCoreCh6) {
+        audioCtx = ctx;
+        padTrimGain = audioCtx.createGain();
+        masterBusGain = audioCtx.createGain();
+        channelPanner = typeof audioCtx.createStereoPanner === "function"
+          ? audioCtx.createStereoPanner()
+          : null;
+        meterAnalyser = audioCtx.createAnalyser();
+        meterAnalyser.fftSize = 256;
+        meterAnalyser.smoothingTimeConstant = 0.65;
+        meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
+
+        padTrimGain.connect(masterBusGain);
+        if (channelPanner) {
+          masterBusGain.connect(channelPanner);
+          channelPanner.connect(meterAnalyser);
+          channelPanner.connect(input);
+        } else {
+          masterBusGain.connect(meterAnalyser);
+          masterBusGain.connect(input);
+        }
+        routedToCoreCh6 = true;
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      updateOutputBusGain();
+      updateChannel6Pan();
+      return audioCtx;
+    }
+
+    if (!audioCtx || routedToCoreCh6) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
       audioCtx = new Ctx();
+      routedToCoreCh6 = false;
 
+      padTrimGain = audioCtx.createGain();
       masterBusGain = audioCtx.createGain();
       channelPanner = typeof audioCtx.createStereoPanner === "function"
         ? audioCtx.createStereoPanner()
@@ -212,6 +265,7 @@
       meterAnalyser.smoothingTimeConstant = 0.65;
       meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
 
+      padTrimGain.connect(masterBusGain);
       if (channelPanner) {
         masterBusGain.connect(channelPanner);
         channelPanner.connect(meterAnalyser);
@@ -220,6 +274,7 @@
       }
       meterAnalyser.connect(audioCtx.destination);
       updateOutputBusGain();
+      updateChannel6Pan();
     }
 
     if (audioCtx.state === "suspended") {
@@ -229,7 +284,14 @@
   }
 
   function isChannel6Audible() {
-    const muteBtn6 = document.querySelector('.mute-toggle[data-channel="6"]');
+    const core = getMixerCore();
+    const ch6Graph = core && core.channels && typeof core.channels.get === "function"
+      ? core.channels.get(6)
+      : null;
+
+    if (ch6Graph && ch6Graph.mute) return false;
+
+    const muteBtn6 = document.querySelector('.mute-toggle[data-channel="6"], .mix-toggle[data-channel="6"][data-toggle="mute"]');
     const isMuted6 = muteBtn6 && (
       muteBtn6.classList.contains("active") ||
       muteBtn6.classList.contains("is-active") ||
@@ -237,7 +299,7 @@
     );
     if (isMuted6) return false;
 
-    const allSoloBtns = Array.from(document.querySelectorAll(".solo-toggle[data-channel]"));
+    const allSoloBtns = Array.from(document.querySelectorAll(".solo-toggle[data-channel], .mix-toggle[data-toggle='solo'][data-channel]"));
     const activeSolos = allSoloBtns.filter(btn =>
       btn.classList.contains("active") ||
       btn.classList.contains("is-active") ||
@@ -263,7 +325,10 @@
   function updateOutputBusGain() {
     if (!masterBusGain || !audioCtx) return;
     const audible = isChannel6Audible();
-    const targetGain = audible ? faderToLinearGain(faderPercent) : 0;
+    // Jika sudah masuk ke channels.get(6).input, gain fader kanal 6 dikontrol oleh core mixer
+    const targetGain = !audible
+      ? 0
+      : (routedToCoreCh6 ? 1.0 : faderToLinearGain(faderPercent));
     masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
   }
 
@@ -331,7 +396,7 @@
 
   function playSynthPreset(slot) {
     const ctx = ensureAudioGraph();
-    if (!ctx || !masterBusGain) return;
+    if (!ctx || !padTrimGain) return;
 
     stopSlot(slot.id);
     const now = ctx.currentTime;
@@ -376,7 +441,7 @@
         env.gain.exponentialRampToValueAtTime(0.001, now + dur);
         noise.connect(bandpass);
         bandpass.connect(env);
-        env.connect(masterBusGain);
+        env.connect(padTrimGain);
         noise.start(now);
         noise.stop(now + dur);
         nodesToClean.push(noise, bandpass, env);
@@ -402,7 +467,7 @@
           g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.14);
           osc.connect(filter);
           filter.connect(g);
-          g.connect(masterBusGain);
+          g.connect(padTrimGain);
           osc.start(now + offset);
           osc.stop(now + offset + 0.15);
           nodesToClean.push(osc, filter, g);
@@ -421,7 +486,7 @@
           g.gain.setValueAtTime(0.7, now + t);
           g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.14);
           osc.connect(g);
-          g.connect(masterBusGain);
+          g.connect(padTrimGain);
           osc.start(now + t);
           osc.stop(now + t + 0.15);
           nodesToClean.push(osc, g);
@@ -440,7 +505,7 @@
         cg.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
         crash.connect(hp);
         hp.connect(cg);
-        cg.connect(masterBusGain);
+        cg.connect(padTrimGain);
         crash.start(now + 0.36);
         crash.stop(now + 1.26);
         nodesToClean.push(crash, hp, cg);
@@ -459,7 +524,7 @@
           g.gain.linearRampToValueAtTime(0.65, now + t + 0.01);
           g.gain.exponentialRampToValueAtTime(0.001, now + t + 0.65);
           osc.connect(g);
-          g.connect(masterBusGain);
+          g.connect(padTrimGain);
           osc.start(now + t);
           osc.stop(now + t + 0.66);
           nodesToClean.push(osc, g);
@@ -482,7 +547,7 @@
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
         noise.connect(bp);
         bp.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         noise.start(now);
         noise.stop(now + 0.55);
         nodesToClean.push(noise, bp, g);
@@ -511,7 +576,7 @@
           g.gain.exponentialRampToValueAtTime(0.001, now + s.t + s.d);
           osc.connect(lp);
           lp.connect(g);
-          g.connect(masterBusGain);
+          g.connect(padTrimGain);
           osc.start(now + s.t);
           osc.stop(now + s.t + s.d + 0.02);
           nodesToClean.push(osc, lp, g);
@@ -534,7 +599,7 @@
             g.gain.linearRampToValueAtTime(0.45, t0 + p * 0.055 + 0.012);
             g.gain.exponentialRampToValueAtTime(0.001, t0 + p * 0.055 + 0.042);
             osc.connect(g);
-            g.connect(masterBusGain);
+            g.connect(padTrimGain);
             osc.start(t0 + p * 0.055);
             osc.stop(t0 + p * 0.055 + 0.045);
           }
@@ -558,7 +623,7 @@
         g.gain.linearRampToValueAtTime(0.32, now + 0.02);
         g.gain.setValueAtTime(0.32, now + 0.55);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         nodesToClean.push(g);
         [466.16, 587.33, 698.46].forEach(f => {
           const osc = ctx.createOscillator();
@@ -589,7 +654,7 @@
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
         noise.connect(bp);
         bp.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         noise.start(now);
         noise.stop(now + 0.46);
         nodesToClean.push(noise, bp, g);
@@ -606,7 +671,7 @@
         g.gain.setValueAtTime(0.95, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 1.05);
         osc.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         osc.start(now);
         osc.stop(now + 1.06);
         nodesToClean.push(osc, g);
@@ -622,7 +687,7 @@
         g.gain.setValueAtTime(0.6, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
         osc.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         osc.start(now);
         osc.stop(now + 0.56);
         nodesToClean.push(osc, g);
@@ -643,7 +708,7 @@
         lfo.connect(lfoGain);
         lfoGain.connect(osc.frequency);
         osc.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         osc.start(now);
         lfo.start(now);
         nodesToClean.push(osc, lfo, lfoGain, g);
@@ -660,7 +725,7 @@
         g.gain.setValueAtTime(0.55, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
         osc.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         osc.start(now);
         osc.stop(now + 0.3);
         nodesToClean.push(osc, g);
@@ -677,7 +742,7 @@
         g.gain.linearRampToValueAtTime(0.65, now + 0.01);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
         osc.connect(g);
-        g.connect(masterBusGain);
+        g.connect(padTrimGain);
         osc.start(now);
         osc.stop(now + 0.51);
         nodesToClean.push(osc, g);
@@ -688,13 +753,13 @@
 
   function playCustomBuffer(slot) {
     const ctx = ensureAudioGraph();
-    if (!ctx || !masterBusGain || !slot.audioBuffer) return;
+    if (!ctx || !padTrimGain || !slot.audioBuffer) return;
 
     stopSlot(slot.id);
     const source = ctx.createBufferSource();
     source.buffer = slot.audioBuffer;
     source.loop = slot.mode === "LOOP";
-    source.connect(masterBusGain);
+    source.connect(padTrimGain);
 
     source.onended = () => {
       if (slot.mode !== "LOOP") {
@@ -890,22 +955,44 @@
     });
   }
 
+  function applyLevelToMixerCore(pct) {
+    const core = getMixerCore();
+    if (!core) return;
+    if (typeof core.applyLevel === "function") {
+      core.applyLevel(6, pct);
+    } else if (typeof core.setFader === "function") {
+      core.setFader(6, pct);
+    }
+    if (typeof core.refreshChannelGains === "function") {
+      core.refreshChannelGains();
+    }
+  }
+
   function setPadLevelPercent(pct, source) {
-    const clamped = Math.max(0, Math.min(100, parseFloat(pct) || 0));
-    faderPercent = clamped;
-    updateOutputBusGain();
+    if (isSyncingLevel) return;
+    isSyncingLevel = true;
+    try {
+      const clamped = Math.max(0, Math.min(100, parseFloat(pct) || 0));
+      faderPercent = clamped;
+      updateOutputBusGain();
 
-    if (padMasterVol && source !== "panel") {
-      padMasterVol.value = clamped;
-    }
-    if (padMasterVolVal) {
-      padMasterVolVal.textContent = `${Math.round(clamped)}%`;
-    }
+      if (padMasterVol && source !== "panel") {
+        padMasterVol.value = String(clamped);
+      }
+      if (padMasterVolVal) {
+        padMasterVolVal.textContent = `${Math.round(clamped)}%`;
+      }
 
-    const ch6Fader = document.querySelector('.channel-fader[data-channel="6"]');
-    if (ch6Fader && source !== "fader") {
-      ch6Fader.value = clamped;
-      ch6Fader.dispatchEvent(new Event("input", { bubbles: true }));
+      const ch6Fader = document.querySelector('.channel-fader[data-channel="6"]');
+      if (ch6Fader && source !== "fader") {
+        ch6Fader.value = String(clamped);
+      }
+
+      if (source === "panel") {
+        applyLevelToMixerCore(clamped);
+      }
+    } finally {
+      isSyncingLevel = false;
     }
   }
 
@@ -924,7 +1011,7 @@
     }
 
     document.addEventListener("click", (e) => {
-      const toggleBtn = e.target.closest(".mute-toggle, .solo-toggle");
+      const toggleBtn = e.target.closest(".mute-toggle, .solo-toggle, .mix-toggle[data-channel='6']");
       if (toggleBtn) {
         requestAnimationFrame(updateOutputBusGain);
       }
@@ -939,6 +1026,7 @@
     }
     padPanel.classList.add("is-open");
     padPanel.setAttribute("aria-hidden", "false");
+    ensureAudioGraph();
     renderPads();
   }
 
