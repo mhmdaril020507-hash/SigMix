@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build SigMix Android APK
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
           rm -rf android
           npx cap add android
 
-      - name: Setup Custom Split-Screen Browser & MainActivity
+      - name: Setup Custom Split-Screen Browser, Services & MainActivity
         run: |
           mkdir -p android/app/src/main/res/drawable
           cat << 'EOF' > android/app/src/main/res/drawable/bg_white_split_bar.xml
@@ -50,12 +50,137 @@ jobs:
           EOF
 
           mkdir -p android/app/src/main/java/com/sigitalll/mixer
+
+          cat << 'EOF' > android/app/src/main/java/com/sigitalll/mixer/MediaCaptureService.java
+          package com.sigitalll.mixer;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.Service;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.util.Log;
+
+          import androidx.core.app.NotificationCompat;
+          import androidx.core.app.ServiceCompat;
+
+          public class MediaCaptureService extends Service {
+
+              private static final String TAG = "MediaCaptureService";
+              public static final String ACTION_STOP = "com.sigitalll.mixer.action.STOP_MEDIA_CAPTURE";
+              private static final String CHANNEL_ID = "MediaCaptureChannel_v2";
+              private static final int NOTIFICATION_ID = 1;
+
+              private boolean isForegroundStarted = false;
+
+              @Override
+              public void onCreate() {
+                  super.onCreate();
+                  createNotificationChannel();
+                  startAsForeground();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                      stopForegroundService();
+                      stopSelf();
+                      return START_NOT_STICKY;
+                  }
+                  startAsForeground();
+                  return START_STICKY;
+              }
+
+              private void startAsForeground() {
+                  if (isForegroundStarted) {
+                      return;
+                  }
+
+                  Intent stopIntent = new Intent(this, MediaCaptureService.class);
+                  stopIntent.setAction(ACTION_STOP);
+
+                  int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
+                  }
+                  PendingIntent stopPendingIntent = PendingIntent.getService(
+                      this,
+                      NOTIFICATION_ID,
+                      stopIntent,
+                      pendingFlags
+                  );
+
+                  Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setContentTitle("SigMix")
+                      .setContentText("Audio browser aktif di mixer...")
+                      .setSmallIcon(android.R.drawable.ic_media_play)
+                      .setOngoing(true)
+                      .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
+                      .build();
+
+                  try {
+                      int foregroundType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                          ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                          : 0;
+                      ServiceCompat.startForeground(
+                          this,
+                          NOTIFICATION_ID,
+                          notification,
+                          foregroundType
+                      );
+                      isForegroundStarted = true;
+                  } catch (Exception ex) {
+                      Log.e(TAG, "Gagal memulai foreground service media playback", ex);
+                      isForegroundStarted = false;
+                      stopSelf();
+                  }
+              }
+
+              private void stopForegroundService() {
+                  isForegroundStarted = false;
+                  try {
+                      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
+                  } catch (Exception ignored) {}
+              }
+
+              private void createNotificationChannel() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel serviceChannel = new NotificationChannel(
+                          CHANNEL_ID,
+                          "SigMix Media Service",
+                          NotificationManager.IMPORTANCE_LOW
+                      );
+                      NotificationManager manager = getSystemService(NotificationManager.class);
+                      if (manager != null) {
+                          manager.createNotificationChannel(serviceChannel);
+                      }
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  stopForegroundService();
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          EOF
+
           cat << 'EOF' > android/app/src/main/java/com/sigitalll/mixer/MainActivity.java
           package com.sigitalll.mixer;
 
           import android.Manifest;
           import android.annotation.SuppressLint;
           import android.content.Context;
+          import android.content.Intent;
           import android.content.SharedPreferences;
           import android.content.pm.PackageManager;
           import android.graphics.Bitmap;
@@ -181,6 +306,12 @@ jobs:
                   setupBackNavigation();
 
                   try {
+                      ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
+                  } catch (Exception e) {
+                      Log.e(TAG, "Gagal start MediaCaptureService", e);
+                  }
+
+                  try {
                       ViewGroup contentRoot = findViewById(android.R.id.content);
                       if (contentRoot == null || contentRoot.getChildCount() == 0) {
                           return;
@@ -248,6 +379,15 @@ jobs:
                   }
               }
 
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  notifyNativeUsbDevicesChanged();
+                  if (browserWebView != null) {
+                      injectBrowserAudioHook(browserWebView);
+                  }
+              }
+
               private SharedPreferences getNativePrefs() {
                   return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
               }
@@ -289,6 +429,7 @@ jobs:
                       audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                               .setAudioAttributes(attrs)
                               .setAcceptsDelayedFocusGain(true)
+                              .setWillPauseWhenDucked(true)
                               .setOnAudioFocusChangeListener(focusChange -> {
                                   if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                                       evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
@@ -423,7 +564,7 @@ jobs:
                               return;
                           }
                           setEnabled(false);
-                          getOnBackPressedDispatcher().onBackPressed();
+                          finish();
                       }
                   });
               }
@@ -494,6 +635,9 @@ jobs:
                   urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
                   urlInput.setBackgroundColor(Color.parseColor("#292c30"));
                   urlInput.setPadding(dp(10), 0, dp(10), 0);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      urlInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+                  }
 
                   btnDesktopMode = makeNavButton("PC", 10f);
                   btnDesktopMode.setTextColor(Color.parseColor("#9aa0a6"));
@@ -657,8 +801,12 @@ jobs:
                   bSettings.setJavaScriptEnabled(true);
                   bSettings.setDomStorageEnabled(true);
                   bSettings.setMediaPlaybackRequiresUserGesture(false);
-                  bSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+                  bSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
                   bSettings.setUserAgentString(UA_MOBILE);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      browserWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                  }
 
                   browserWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
 
@@ -849,12 +997,14 @@ jobs:
               private void applyVolumeToWebMedia(float safeVolume) {
                   if (browserWebView == null) return;
                   float clampedVol = Math.max(0f, Math.min(1f, safeVolume));
-                  boolean shouldMute = pcmBridgeActive || clampedVol <= 0.001f;
+                  final boolean bridge = pcmBridgeActive;
+                  final float elVol = bridge ? 1.0f : clampedVol;
+                  final boolean mute = bridge || clampedVol <= 0.001f;
                   String js = "(function() {" +
                       "var els = document.querySelectorAll('video, audio');" +
                       "for (var i = 0; i < els.length; i++) {" +
-                      "  els[i].muted = " + (shouldMute ? "true" : "false") + ";" +
-                      "  els[i].volume = " + clampedVol + ";" +
+                      "  els[i].muted = " + mute + ";" +
+                      "  els[i].volume = " + elVol + ";" +
                       "}" +
                       "})();";
                   browserWebView.evaluateJavascript(js, null);
@@ -878,16 +1028,34 @@ jobs:
                   String hookJs = "(function() {" +
                       "var AudioCtx = window.AudioContext || window.webkitAudioContext;" +
                       "if (!AudioCtx) return;" +
-                      "if (!window.__sigitalllCtx) window.__sigitalllCtx = new AudioCtx();" +
-                      "var ctx = window.__sigitalllCtx;" +
-                      "if (!window.__sigitalllSilentSink) {" +
-                      "  var g = ctx.createGain();" +
-                      "  g.gain.value = 0;" +
-                      "  g.connect(ctx.destination);" +
-                      "  window.__sigitalllSilentSink = g;" +
+                      "if (!window.__sigVolLock) {" +
+                      "  window.__sigVolLock = true;" +
+                      "  var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');" +
+                      "  if (vd && vd.set) {" +
+                      "    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {" +
+                      "      configurable: true," +
+                      "      get: function() { return vd.get.call(this); }," +
+                      "      set: function(v) { vd.set.call(this, 1.0); }" +
+                      "    });" +
+                      "  }" +
                       "}" +
-                      "if (!window.__sigitalllHookedMap) window.__sigitalllHookedMap = new WeakMap();" +
-                      "var hookedMap = window.__sigitalllHookedMap;" +
+                      "function ensureCtx() {" +
+                      "  if (!window.__sigitalllCtx || window.__sigitalllCtx.state === 'closed') {" +
+                      "    window.__sigitalllCtx = new AudioCtx();" +
+                      "    window.__sigitalllSilentSink = null;" +
+                      "    window.__sigitalllHookedMap = new WeakMap();" +
+                      "  }" +
+                      "  var ctx = window.__sigitalllCtx;" +
+                      "  if (!window.__sigitalllSilentSink) {" +
+                      "    var g = ctx.createGain();" +
+                      "    g.gain.value = 0;" +
+                      "    g.connect(ctx.destination);" +
+                      "    window.__sigitalllSilentSink = g;" +
+                      "  }" +
+                      "  if (!window.__sigitalllHookedMap) window.__sigitalllHookedMap = new WeakMap();" +
+                      "  if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+                      "  return ctx;" +
+                      "}" +
                       "function bytesToBase64(bytes) {" +
                       "  var bin = '';" +
                       "  var chunk = 0x8000;" +
@@ -896,88 +1064,109 @@ jobs:
                       "  }" +
                       "  return btoa(bin);" +
                       "}" +
-                      "function attachMedia(el) {" +
-                      "  if (!el) return;" +
-                      "  var srcKey = el.currentSrc || el.src || 'default';" +
-                      "  var existing = hookedMap.get(el);" +
-                      "  if (existing && existing.srcKey === srcKey) return;" +
-                      "  try {" +
-                      "    if (ctx.state === 'suspended') ctx.resume().catch(function(){});" +
-                      "    var src = existing ? existing.src : ctx.createMediaElementSource(el);" +
-                      "    if (!existing) {" +
-                      "      var proc = ctx.createScriptProcessor(2048, 2, 2);" +
-                      "      src.connect(proc);" +
-                      "      proc.connect(window.__sigitalllSilentSink);" +
-                      "      proc.onaudioprocess = function(ev) {" +
-                      "        if (el.paused || el.ended) return;" +
-                      "        if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
-                      "        var l = ev.inputBuffer.getChannelData(0);" +
-                      "        var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
-                      "        var len = l.length;" +
-                      "        var pcm = new Int16Array(len * 2);" +
-                      "        for (var i = 0; i < len; i++) {" +
-                      "          var sl = l[i];" +
-                      "          var sr = r[i];" +
-                      "          sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
-                      "          sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
-                      "          pcm[i * 2] = sl < 0 ? sl * 0x8000 : sl * 0x7FFF;" +
-                      "          pcm[i * 2 + 1] = sr < 0 ? sr * 0x8000 : sr * 0x7FFF;" +
-                      "        }" +
-                      "        var b64 = bytesToBase64(new Uint8Array(pcm.buffer));" +
-                      "        window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
-                      "      };" +
+                      "window.__sigitalllLastPcmAt = window.__sigitalllLastPcmAt || 0;" +
+                      "function bindProcessor(el, src, ctx) {" +
+                      "  var proc = ctx.createScriptProcessor(4096, 2, 2);" +
+                      "  src.connect(proc);" +
+                      "  proc.connect(window.__sigitalllSilentSink);" +
+                      "  proc.onaudioprocess = function(ev) {" +
+                      "    if (el.paused || el.ended) return;" +
+                      "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+                      "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
+                      "    window.__sigitalllLastPcmAt = Date.now();" +
+                      "    var l = ev.inputBuffer.getChannelData(0);" +
+                      "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
+                      "    var len = l.length;" +
+                      "    var sampleCount = len * 2;" +
+                      "    if (!window.__sigitalllPcm16 || window.__sigitalllPcm16.length !== sampleCount) {" +
+                      "      window.__sigitalllPcm16 = new Int16Array(sampleCount);" +
+                      "      window.__sigitalllPcmU8 = new Uint8Array(window.__sigitalllPcm16.buffer);" +
                       "    }" +
-                      "    hookedMap.set(el, { src: src, srcKey: srcKey });" +
+                      "    var pcm = window.__sigitalllPcm16;" +
+                      "    for (var i = 0; i < len; i++) {" +
+                      "      var sl = l[i];" +
+                      "      var sr = r[i];" +
+                      "      sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
+                      "      sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
+                      "      pcm[i * 2] = sl < 0 ? Math.max(-32768, Math.round(sl * 32768)) : Math.min(32767, Math.round(sl * 32767));" +
+                      "      pcm[i * 2 + 1] = sr < 0 ? Math.max(-32768, Math.round(sr * 32768)) : Math.min(32767, Math.round(sr * 32767));" +
+                      "    }" +
+                      "    var b64 = bytesToBase64(window.__sigitalllPcmU8);" +
+                      "    window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
+                      "  };" +
+                      "  return proc;" +
+                      "}" +
+                      "function attachMedia(el, forceRebind) {" +
+                      "  if (!el) return;" +
+                      "  var ctx = ensureCtx();" +
+                      "  var srcKey = el.currentSrc || el.src || 'default';" +
+                      "  var existing = window.__sigitalllHookedMap.get(el);" +
+                      "  try {" +
+                      "    if (!existing) {" +
+                      "      var src = ctx.createMediaElementSource(el);" +
+                      "      var proc = bindProcessor(el, src, ctx);" +
+                      "      window.__sigitalllHookedMap.set(el, { src: src, proc: proc, srcKey: srcKey });" +
+                      "    } else {" +
+                      "      existing.srcKey = srcKey;" +
+                      "      if (forceRebind && existing.src) {" +
+                      "        try { existing.src.disconnect(); } catch (_) {}" +
+                      "        try { if (existing.proc) existing.proc.disconnect(); } catch (_) {}" +
+                      "        existing.proc = bindProcessor(el, existing.src, ctx);" +
+                      "      }" +
+                      "    }" +
                       "  } catch (e) {}" +
                       "}" +
                       "function scanAllMedia() {" +
                       "  var els = document.querySelectorAll('video, audio');" +
+                      "  var hasActive = false;" +
                       "  for (var i = 0; i < els.length; i++) {" +
-                      "    if (!els[i].paused) attachMedia(els[i]);" +
+                      "    if (!els[i].paused && !els[i].ended && els[i].readyState >= 2) {" +
+                      "      hasActive = true;" +
+                      "      attachMedia(els[i], false);" +
+                      "    }" +
+                      "  }" +
+                      "  if (hasActive && window.__sigitalllCtx && window.__sigitalllCtx.state === 'suspended') {" +
+                      "    window.__sigitalllCtx.resume().catch(function(){});" +
                       "  }" +
                       "}" +
                       "if (!window.__sigitalllListenersBound) {" +
                       "  window.__sigitalllListenersBound = true;" +
+                      "  var stopTimer = null;" +
+                      "  var startMediaEvt = function(e) {" +
+                      "    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }" +
+                      "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
+                      "      attachMedia(e.target, false);" +
+                      "    }" +
+                      "  };" +
                       "  var stopMediaEvt = function(e) {" +
                       "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-                      "      if (window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
-                      "        window.AndroidBridge.notifyBrowserMediaStopped();" +
-                      "      }" +
+                      "      if (stopTimer) clearTimeout(stopTimer);" +
+                      "      stopTimer = setTimeout(function() {" +
+                      "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
+                      "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 1200;" +
+                      "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
+                      "          window.AndroidBridge.notifyBrowserMediaStopped();" +
+                      "        }" +
+                      "      }, 450);" +
                       "    }" +
                       "  };" +
-                      "  document.addEventListener('play', function(e) {" +
-                      "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-                      "      attachMedia(e.target);" +
-                      "    }" +
-                      "  }, true);" +
+                      "  document.addEventListener('play', startMediaEvt, true);" +
+                      "  document.addEventListener('playing', startMediaEvt, true);" +
+                      "  document.addEventListener('canplay', startMediaEvt, true);" +
+                      "  document.addEventListener('loadedmetadata', startMediaEvt, true);" +
                       "  document.addEventListener('pause', stopMediaEvt, true);" +
                       "  document.addEventListener('ended', stopMediaEvt, true);" +
-                      "  document.addEventListener('emptied', stopMediaEvt, true);" +
-                      "  document.addEventListener('loadedmetadata', function(e) {" +
-                      "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-                      "      attachMedia(e.target);" +
-                      "    }" +
-                      "  }, true);" +
-                      "  var lastHref = location.href;" +
-                      "  var onNavChange = function() {" +
-                      "    if (location.href !== lastHref) {" +
-                      "      lastHref = location.href;" +
-                      "      if (window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
-                      "        window.AndroidBridge.notifyBrowserMediaStopped();" +
+                      "  ['pause','emptied','waiting','stalled','suspend','volumechange','seeking','ratechange','loadstart'].forEach(function(t){" +
+                      "    document.addEventListener(t, function(e){" +
+                      "      if (e.target && (e.target.tagName==='VIDEO'||e.target.tagName==='AUDIO') && window.AndroidBridge && AndroidBridge.reportMediaEvent) {" +
+                      "        AndroidBridge.reportMediaEvent(t);" +
                       "      }" +
-                      "    }" +
-                      "  };" +
-                      "  var origPush = history.pushState;" +
-                      "  if (typeof origPush === 'function') {" +
-                      "    history.pushState = function() { var res = origPush.apply(this, arguments); onNavChange(); return res; };" +
-                      "  }" +
-                      "  var origReplace = history.replaceState;" +
-                      "  if (typeof origReplace === 'function') {" +
-                      "    history.replaceState = function() { var res = origReplace.apply(this, arguments); onNavChange(); return res; };" +
-                      "  }" +
-                      "  window.addEventListener('popstate', onNavChange);" +
-                      "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 1500);" +
+                      "    }, true);" +
+                      "  });" +
+                      "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 150); }, true);" +
+                      "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 500);" +
                       "}" +
+                      "ensureCtx();" +
                       "scanAllMedia();" +
                       "})();";
                   view.evaluateJavascript(hookJs, null);
@@ -1018,6 +1207,15 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void reportMediaEvent(String type) {
+                      final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z]", "");
+                      runOnUiThread(() -> evalMixerJs(
+                          "var n=document.getElementById('youtubeNote');" +
+                          "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
+                      ));
+                  }
+
+                  @JavascriptInterface
                   public void recordUsbPermissionCanceled(String deviceKey) {
                       markUsbDeviceCanceled(deviceKey);
                   }
@@ -1054,7 +1252,7 @@ jobs:
                               cfg.put("bufferSize", bufferSize != null ? bufferSize : "auto");
                               cfg.put("transferMs", transferMs);
                               cfg.put("queueCount", queueCount);
-                              cfg.put("bufferMode", bufferMode != null ? bufferMode : "stable");
+                              cfg.put("bufferMode", bufferMode != null ? bufferMode : "fast");
                               cfg.put("cpuPriority", cpuPriority != null ? cpuPriority : "max");
                               evalMixerJs("if(typeof window.onNativeAudioBufferConfig==='function'){window.onNativeAudioBufferConfig(" + cfg.toString() + ");}");
                           } catch (Exception e) {
@@ -1126,7 +1324,7 @@ jobs:
                       runOnUiThread(() -> {
                           pcmBridgeActive = false;
                           applyVolumeToWebMedia(currentBrowserVolume);
-                          evalMixerJs("if(typeof window.stopBrowserPcm==='function'){window.stopBrowserPcm();}");
+                          evalMixerJs("if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}");
                       });
                   }
 
@@ -1179,9 +1377,16 @@ jobs:
           }
           EOF
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
           python3 -c '
           import pathlib, re
+
+          strings_path = pathlib.Path("android/app/src/main/res/values/strings.xml")
+          if strings_path.exists():
+              s_txt = strings_path.read_text(encoding="utf-8")
+              s_txt = re.sub(r"<string name=\"app_name\">.*?</string>", "<string name=\"app_name\">SigMix</string>", s_txt)
+              s_txt = re.sub(r"<string name=\"title_activity_main\">.*?</string>", "<string name=\"title_activity_main\">SigMix</string>", s_txt)
+              strings_path.write_text(s_txt, encoding="utf-8")
+
           p = pathlib.Path("android/app/src/main/AndroidManifest.xml")
           txt = p.read_text(encoding="utf-8")
           perms = [
@@ -1190,6 +1395,9 @@ jobs:
               "android.permission.RECORD_AUDIO",
               "android.permission.MODIFY_AUDIO_SETTINGS",
               "android.permission.WAKE_LOCK",
+              "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+              "android.permission.POST_NOTIFICATIONS",
           ]
           for perm in perms:
               tag = f"    <uses-permission android:name=\"{perm}\" />"
@@ -1201,6 +1409,14 @@ jobs:
                   "<application android:usesCleartextTraffic=\"true\" android:hardwareAccelerated=\"true\" android:largeHeap=\"true\"",
                   1
               )
+          service_tag = (
+              "        <service\n"
+              "            android:name=\".MediaCaptureService\"\n"
+              "            android:foregroundServiceType=\"mediaPlayback\"\n"
+              "            android:exported=\"false\" />\n"
+          )
+          if "MediaCaptureService" not in txt:
+              txt = txt.replace("</application>", service_tag + "    </application>", 1)
           p.write_text(txt, encoding="utf-8")
           '
 
@@ -1216,5 +1432,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MixAr-Digital-Debug-APK
+          name: SigMix-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
