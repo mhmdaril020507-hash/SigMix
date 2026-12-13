@@ -70,6 +70,7 @@ public class MainActivity extends BridgeActivity {
     private WebView browserWebView;
     private LinearLayout browserPanel;
     private View splitDivider;
+    private View splitDividerContainer;
     private FrameLayout mainWebViewContainer;
     private EditText urlInput;
     private ProgressBar pageProgressBar;
@@ -155,17 +156,10 @@ public class MainActivity extends BridgeActivity {
                 defaultSplitWeight
             ));
 
-            splitDivider = new View(this);
-            splitDivider.setClickable(true);
-            splitDivider.setFocusable(true);
-            try {
-                splitDivider.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
-            } catch (Exception ignored) {
-                splitDivider.setBackgroundColor(Color.parseColor("#3a404a"));
-            }
-            splitRoot.addView(splitDivider, new LinearLayout.LayoutParams(
+            splitDividerContainer = buildSplitDividerBar();
+            splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(14)
+                dp(18)
             ));
 
             mainWebViewContainer = new FrameLayout(this);
@@ -201,6 +195,36 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception e) {
             Log.e(TAG, "Gagal inisialisasi MainActivity", e);
         }
+    }
+
+    private View buildSplitDividerBar() {
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.TRANSPARENT);
+
+        splitDivider = new View(this);
+        splitDivider.setClickable(true);
+        splitDivider.setFocusable(true);
+        splitDivider.setBackgroundColor(Color.TRANSPARENT);
+        container.addView(splitDivider, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        View pillHandle = new View(this);
+        pillHandle.setClickable(false);
+        pillHandle.setFocusable(false);
+        try {
+            pillHandle.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
+        } catch (Exception ignored) {
+            pillHandle.setBackgroundColor(Color.WHITE);
+        }
+
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(96), dp(4));
+        pillParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        pillParams.bottomMargin = dp(2);
+        container.addView(pillHandle, pillParams);
+
+        return container;
     }
 
     @Override
@@ -757,7 +781,7 @@ public class MainActivity extends BridgeActivity {
 
         splitDivider.setOnTouchListener((v, event) -> {
             if (browserPanel.getVisibility() != View.VISIBLE) return false;
-            View parent = (View) v.getParent();
+            View parent = splitDividerContainer != null ? (View) splitDividerContainer.getParent() : (View) v.getParent();
             int parentHeight = parent != null ? parent.getHeight() : 0;
             if (parentHeight <= 0) return false;
 
@@ -792,12 +816,12 @@ public class MainActivity extends BridgeActivity {
         if (browserPanel == null || mainWebViewContainer == null) return;
         if (visible) {
             browserPanel.setVisibility(View.VISIBLE);
-            if (splitDivider != null) splitDivider.setVisibility(View.VISIBLE);
+            if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.VISIBLE);
             applySplitWeights(currentBrowserWeight);
             applyVolumeToWebMedia(currentBrowserVolume);
         } else {
             browserPanel.setVisibility(View.GONE);
-            if (splitDivider != null) splitDivider.setVisibility(View.GONE);
+            if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.GONE);
             if (browserWebView != null) {
                 browserWebView.evaluateJavascript(
                     "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
