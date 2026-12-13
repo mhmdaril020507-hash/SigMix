@@ -1530,10 +1530,9 @@
   // --------------------------------------------------
 
   function browserLevelFromChannel3(channelLevel) {
-    const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-    if (n <= 0) return 0;
-    return Number(Math.min(2.5, (n / 78) * 1.5).toFixed(3));
-  }
+  const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
+  return n <= 0 ? 0 : 1.5; // trim tetap; level diatur fader CH 3
+}
 
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
@@ -1542,22 +1541,21 @@
   }
 
   function pushChannel3ToBrowser(channelLevel) {
-    if (isSyncingCh3Browser) return;
-    isSyncingCh3Browser = true;
-    try {
-      const targetLevel = browserLevelFromChannel3(channelLevel);
-      window.setBrowserSourceLevel(targetLevel);
-
-      const norm01 = Math.max(0, Math.min(1, targetLevel / 1.5));
-      if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
-        try {
-          window.AndroidBridge.setBrowserVolume(norm01);
-        } catch (_) {}
-      }
-    } finally {
-      isSyncingCh3Browser = false;
+  if (isSyncingCh3Browser) return;
+  isSyncingCh3Browser = true;
+  try {
+    window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
+    
+    const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
+    if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
+      try {
+        window.AndroidBridge.setBrowserVolume(norm01);
+      } catch (_) {}
     }
+  } finally {
+    isSyncingCh3Browser = false;
   }
+}
 
   function applyLevel(number, value) {
     const numVal = Number(value);
@@ -1589,6 +1587,8 @@
       if (fader) {
         fader.value = String(nextLevel);
       }
+      window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
+      
       applyLevel(3, nextLevel);
     } finally {
       isSyncingCh3Browser = false;
@@ -1954,7 +1954,15 @@
 
     return true;
   };
-
+window.softStopBrowserPcm = function() {
+  // Antrean dibiarkan habis sendiri, tidak dipotong.
+  const note = $('#youtubeNote');
+  if (note) {
+    note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
+    note.style.color = '';
+  }
+  return true;
+};
   // --------------------------------------------------
   // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
   // --------------------------------------------------
