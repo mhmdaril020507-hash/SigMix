@@ -380,7 +380,7 @@ jobs:
               }
 
               @Override
-              protected void onResume() {
+              public void onResume() {
                   super.onResume();
                   notifyNativeUsbDevicesChanged();
                   if (browserWebView != null) {
@@ -480,6 +480,15 @@ jobs:
                   return name.isEmpty() ? ("usb_id_" + dev.getId()) : name;
               }
 
+              private int extractSampleRate(AudioDeviceInfo dev) {
+                  if (dev == null) return 48000;
+                  int[] rates = dev.getSampleRates();
+                  if (rates != null && rates.length > 0) {
+                      return rates[rates.length - 1];
+                  }
+                  return 48000;
+              }
+
               private void notifyNativeUsbDevicesChanged() {
                   if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
 
@@ -500,10 +509,7 @@ jobs:
                           hasUsb = true;
                           usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB Audio Interface";
                           usbKey = buildUsbDeviceKey(dev);
-                          int[] rates = dev.getSampleRates();
-                          if (rates != null && rates.length > 0) {
-                              sampleRate = rates[rates.length - 1];
-                          }
+                          sampleRate = extractSampleRate(dev);
                           break;
                       } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET) {
                           hasWired = true;
@@ -519,6 +525,7 @@ jobs:
                               hasUsb = true;
                               usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB DAC / Interface";
                               usbKey = buildUsbDeviceKey(dev);
+                              sampleRate = extractSampleRate(dev);
                               break;
                           } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
                               hasWired = true;
