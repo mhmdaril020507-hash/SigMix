@@ -822,19 +822,24 @@ public class MainActivity extends BridgeActivity {
         browserVolumeLabel.setText(String.format(Locale.US, "%.1f dB", db));
     }
 
-    private void applyVolumeToWebMedia(float safeVolume) {
-        if (browserWebView == null) return;
-        float clampedVol = Math.max(0f, Math.min(1f, safeVolume));
-        boolean shouldMute = pcmBridgeActive || clampedVol <= 0.001f;
-        String js = "(function() {" +
-            "var els = document.querySelectorAll('video, audio');" +
-            "for (var i = 0; i < els.length; i++) {" +
-            "  els[i].muted = " + (shouldMute ? "true" : "false") + ";" +
-            "  els[i].volume = " + clampedVol + ";" +
-            "}" +
-            "})();";
-        browserWebView.evaluateJavascript(js, null);
-    }
+private void applyVolumeToWebMedia(float safeVolume) {
+    if (browserWebView == null) return;
+    float clampedVol = Math.max(0f, Math.min(1f, safeVolume));
+    // Saat jalur PCM aktif, level diatur HANYA oleh mixer.
+    // Volume elemen dikunci 1.0 dan elemen dimute agar tidak bocor ke speaker.
+    // Kalau PCM belum aktif, pakai volume elemen sebagai cadangan.
+    final boolean bridge = pcmBridgeActive;
+    final float elVol = bridge ? 1.0f : clampedVol;
+    final boolean mute = bridge || clampedVol <= 0.001f;
+    String js = "(function() {" +
+        "var els = document.querySelectorAll('video, audio');" +
+        "for (var i = 0; i < els.length; i++) {" +
+        "  els[i].muted = " + mute + ";" +
+        "  els[i].volume = " + elVol + ";" +
+        "}" +
+        "})();";
+    browserWebView.evaluateJavascript(js, null);
+}
 
     private void evalMixerJs(String script) {
         WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
