@@ -80,14 +80,17 @@
 
   const initialMixerSettings = readSavedMixerSettings();
 
-  // Buffer awal untuk menahan keterlambatan pengiriman PCM.
-  let browserPcmJitterTarget = Number(initialMixerSettings.jitterPreset) || 0.45;
+  // Target jitter rendah (60ms default) agar input PCM browser tidak telat
+  let browserPcmJitterTarget = Math.max(
+    0.02,
+    Math.min(0.35, Number(initialMixerSettings.jitterPreset) || 0.06)
+  );
   let mixerAutoResumeEnabled = initialMixerSettings.autoResume !== false;
 
   window.setBrowserJitterPreset = function (seconds) {
     const val = Number(seconds);
     if (!Number.isFinite(val) || val <= 0) return;
-    browserPcmJitterTarget = Math.max(0.05, Math.min(2.0, val));
+    browserPcmJitterTarget = Math.max(0.02, Math.min(0.5, val));
   };
 
   window.setMixerAutoResume = function (enabled) {
@@ -98,8 +101,8 @@
   let currentDuckDepth = 0;
 
   // Scratch buffer untuk menghindari alokasi memori berulang di loop meter/gate
-  const meterScratchBuffer = new Float32Array(512);
-  const gateScratchBuffer = new Float32Array(512);
+  const meterScratchBuffer = new Float32Array(256);
+  const gateScratchBuffer = new Float32Array(256);
 
   // --------------------------------------------------
   // NOTIFICATION
@@ -115,7 +118,7 @@
 
     toastTimer = setTimeout(() => {
       toast.classList.remove('show');
-    }, 3400);
+    }, 3000);
   }
 
   // --------------------------------------------------
@@ -810,7 +813,7 @@
       : gainFor(level) * (dimmed ? 0.25 : 1);
 
     masterGain.gain.cancelScheduledValues(context.currentTime);
-    masterGain.gain.setTargetAtTime(gain, context.currentTime, 0.008);
+    masterGain.gain.setTargetAtTime(gain, context.currentTime, 0.004);
   }
 
   // --------------------------------------------------
@@ -818,14 +821,14 @@
   // --------------------------------------------------
 
   function makeImpulse() {
-    const length = Math.floor(context.sampleRate * 1.8);
+    const length = Math.floor(context.sampleRate * 1.4);
     const buffer = context.createBuffer(2, length, context.sampleRate);
 
     for (let c = 0; c < 2; c++) {
       const data = buffer.getChannelData(c);
 
       for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2.2;
+        data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2.4;
       }
     }
 
@@ -846,9 +849,10 @@
     const left = context.createAnalyser();
     const right = context.createAnalyser();
 
-    left.fftSize = right.fftSize = 512;
-    left.smoothingTimeConstant = 0.58;
-    right.smoothingTimeConstant = 0.58;
+    // Smoothing rendah agar meter merespons cepat saat sinyal naik
+    left.fftSize = right.fftSize = 256;
+    left.smoothingTimeConstant = 0.12;
+    right.smoothingTimeConstant = 0.12;
 
     input.connect(sum);
 
@@ -868,22 +872,31 @@
     };
 
     if (micChannelIds.includes(number)) {
+      // Filter bersih untuk memotong rumble/hum dan desis berlebih tanpa membunuh vokal
       const humCut = context.createBiquadFilter();
       humCut.type = 'highpass';
-      humCut.frequency.value = 65;
+      humCut.frequency.value = 80;
       humCut.Q.value = 0.707;
 
       const hissCut = context.createBiquadFilter();
       hissCut.type = 'lowpass';
-      hissCut.frequency.value = 15000;
+      hissCut.frequency.value = 14500;
       hissCut.Q.value = 0.707;
+
+      // Limiter/compressor lembut agar puncak mic tidak memecah/clipping
+      const micGuardComp = context.createDynamicsCompressor();
+      micGuardComp.threshold.value = -14;
+      micGuardComp.knee.value = 8;
+      micGuardComp.ratio.value = 4;
+      micGuardComp.attack.value = 0.003;
+      micGuardComp.release.value = 0.12;
 
       const gateGain = context.createGain();
       gateGain.gain.value = 0.0;
 
       const gateAnalyser = context.createAnalyser();
-      gateAnalyser.fftSize = 512;
-      gateAnalyser.smoothingTimeConstant = 0.5;
+      gateAnalyser.fftSize = 256;
+      gateAnalyser.smoothingTimeConstant = 0.2;
 
       try {
         input.disconnect(sum);
@@ -891,8 +904,9 @@
 
       input.connect(humCut);
       humCut.connect(hissCut);
-      hissCut.connect(gateAnalyser);
-      hissCut.connect(gateGain);
+      hissCut.connect(micGuardComp);
+      micGuardComp.connect(gateAnalyser);
+      micGuardComp.connect(gateGain);
 
       graph.gateGain = gateGain;
       graph.gateAnalyser = gateAnalyser;
@@ -903,13 +917,13 @@
 
         const stripHpf = context.createBiquadFilter();
         stripHpf.type = 'highpass';
-        stripHpf.frequency.value = 85;
+        stripHpf.frequency.value = 90;
         const stripComp = context.createDynamicsCompressor();
-        stripComp.threshold.value = -22;
-        stripComp.knee.value = 12;
+        stripComp.threshold.value = -20;
+        stripComp.knee.value = 10;
         stripComp.ratio.value = 3.5;
-        stripComp.attack.value = 0.008;
-        stripComp.release.value = 0.18;
+        stripComp.attack.value = 0.004;
+        stripComp.release.value = 0.14;
         stripHpf.connect(stripComp);
 
         const tuneFilter = context.createBiquadFilter();
@@ -935,7 +949,7 @@
         megaFilter.frequency.value = 1400;
         megaFilter.Q.value = 2.4;
         const megaGain = context.createGain();
-        megaGain.gain.value = 1.9;
+        megaGain.gain.value = 1.8;
         megaFilter.connect(megaGain);
 
         const tremGain = context.createGain();
@@ -943,7 +957,7 @@
         const tremLfo = context.createOscillator();
         const tremDepth = context.createGain();
         tremLfo.frequency.value = 5.5;
-        tremDepth.gain.value = 0.38;
+        tremDepth.gain.value = 0.35;
         tremLfo.connect(tremDepth);
         tremDepth.connect(tremGain.gain);
         tremLfo.start();
@@ -952,7 +966,7 @@
         const panLfo = context.createOscillator();
         const panDepth = context.createGain();
         panLfo.frequency.value = 0.6;
-        panDepth.gain.value = 0.65;
+        panDepth.gain.value = 0.6;
         panLfo.connect(panDepth);
         panDepth.connect(insertAutoPan.pan);
         panLfo.start();
@@ -978,7 +992,6 @@
           rebuild() {
             try {
               gateGain.disconnect();
-              gateGain.connect(gateAnalyser);
               stripComp.disconnect();
               tuneFilter.disconnect();
               distTrim.disconnect();
@@ -1002,12 +1015,13 @@
         graph.inserts.rebuild();
         insertOut.connect(sum);
 
-        const delay = context.createDelay(1.2);
+        // Feedback echo dibatasi agar tidak memicu howl/feedback loop
+        const delay = context.createDelay(1.0);
         const feedback = context.createGain();
         const echo = context.createGain();
 
-        delay.delayTime.value = 0.24;
-        feedback.gain.value = 0.27;
+        delay.delayTime.value = 0.22;
+        feedback.gain.value = 0.22;
         echo.gain.value = 0;
 
         insertOut.connect(delay);
@@ -1032,10 +1046,10 @@
         const lfo = context.createOscillator();
         const depth = context.createGain();
 
-        chorusDelay.delayTime.value = 0.026;
+        chorusDelay.delayTime.value = 0.024;
         chorusWet.gain.value = 0;
         lfo.frequency.value = 0.75;
-        depth.gain.value = 0.008;
+        depth.gain.value = 0.007;
 
         lfo.connect(depth);
         depth.connect(chorusDelay.delayTime);
@@ -1244,13 +1258,13 @@
     }
     if (!masterL) {
       masterL = context.createAnalyser();
-      masterL.fftSize = 512;
-      masterL.smoothingTimeConstant = 0.65;
+      masterL.fftSize = 256;
+      masterL.smoothingTimeConstant = 0.12;
     }
     if (!masterR) {
       masterR = context.createAnalyser();
-      masterR.fftSize = 512;
-      masterR.smoothingTimeConstant = 0.65;
+      masterR.fftSize = 256;
+      masterR.smoothingTimeConstant = 0.12;
     }
 
     try {
@@ -1318,15 +1332,15 @@
 
     if (node && context) {
       const maximum = {
-        echo: 0.48,
-        reverb: 0.5,
-        chorus: 0.48,
-        harm: 0.55
+        echo: 0.42,
+        reverb: 0.45,
+        chorus: 0.45,
+        harm: 0.5
       };
 
-      const targetGain = amount <= 0 ? 0 : (amount / 100) * (maximum[effect] ?? 0.48);
+      const targetGain = amount <= 0 ? 0 : (amount / 100) * (maximum[effect] ?? 0.42);
       node.gain.cancelScheduledValues(context.currentTime);
-      node.gain.setTargetAtTime(targetGain, context.currentTime, 0.005);
+      node.gain.setTargetAtTime(targetGain, context.currentTime, 0.003);
     }
 
     syncShortcutPanelState();
@@ -1365,8 +1379,9 @@
       }
 
       try {
+        // 'interactive' meminimalkan latensi input/output agar responsif
         context = new AudioContextClass({
-          latencyHint: 'playback'
+          latencyHint: 'interactive'
         });
 
         context.addEventListener('statechange', () => {
@@ -1381,9 +1396,9 @@
         masterSplitter = context.createChannelSplitter(2);
         masterL = context.createAnalyser();
         masterR = context.createAnalyser();
-        masterL.fftSize = masterR.fftSize = 512;
-        masterL.smoothingTimeConstant = 0.65;
-        masterR.smoothingTimeConstant = 0.65;
+        masterL.fftSize = masterR.fftSize = 256;
+        masterL.smoothingTimeConstant = 0.12;
+        masterR.smoothingTimeConstant = 0.12;
 
         for (const n of activeChannelIds) {
           channels.set(n, makeChannel(n));
@@ -1528,11 +1543,12 @@
   // --------------------------------------------------
   // CHANNEL FADER
   // --------------------------------------------------
-function browserLevelFromChannel3(channelLevel) {
-  const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-  return n <= 0 ? 0 : 1.0;
-}
-  
+
+  function browserLevelFromChannel3(channelLevel) {
+    const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
+    return n <= 0 ? 0 : 1.0;
+  }
+
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
     if (v <= 0) return 0;
@@ -1540,21 +1556,21 @@ function browserLevelFromChannel3(channelLevel) {
   }
 
   function pushChannel3ToBrowser(channelLevel) {
-  if (isSyncingCh3Browser) return;
-  isSyncingCh3Browser = true;
-  try {
-    window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
-    
-    const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
-    if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
-      try {
-        window.AndroidBridge.setBrowserVolume(norm01);
-      } catch (_) {}
+    if (isSyncingCh3Browser) return;
+    isSyncingCh3Browser = true;
+    try {
+      window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
+
+      const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
+      if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
+        try {
+          window.AndroidBridge.setBrowserVolume(norm01);
+        } catch (_) {}
+      }
+    } finally {
+      isSyncingCh3Browser = false;
     }
-  } finally {
-    isSyncingCh3Browser = false;
   }
-}
 
   function applyLevel(number, value) {
     const numVal = Number(value);
@@ -1587,7 +1603,7 @@ function browserLevelFromChannel3(channelLevel) {
         fader.value = String(nextLevel);
       }
       window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
-      
+
       applyLevel(3, nextLevel);
     } finally {
       isSyncingCh3Browser = false;
@@ -1613,7 +1629,7 @@ function browserLevelFromChannel3(channelLevel) {
       const gain = graph.mute || suppressed ? 0 : gainFor(graph.level);
 
       graph.sum.gain.cancelScheduledValues(context.currentTime);
-      graph.sum.gain.setTargetAtTime(gain, context.currentTime, 0.008);
+      graph.sum.gain.setTargetAtTime(gain, context.currentTime, 0.004);
       strip.classList.toggle('solo-suppressed', suppressed);
     }
   }
@@ -1668,6 +1684,7 @@ function browserLevelFromChannel3(channelLevel) {
 
     if (!graph) return;
 
+    // Jika sudah terhubung, lepas terlebih dahulu agar tidak menumpuk & memicu feedback
     if (graph.sources.some(item => item.kind === 'mic')) {
       disconnectChannelMic(number);
       button?.classList.remove('connected');
@@ -1675,6 +1692,9 @@ function browserLevelFromChannel3(channelLevel) {
       notify(`Microphone dilepas dari Channel ${number === 11 ? 'GUEST' : number}.`);
       return;
     }
+
+    // Pastikan tidak ada mic lain yang ganda di channel yang sama
+    disconnectChannelMic(number);
 
     if (button) button.disabled = true;
 
@@ -1689,7 +1709,8 @@ function browserLevelFromChannel3(channelLevel) {
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
-            autoGainControl: false
+            autoGainControl: true,
+            latency: 0.01
           }
         });
       } catch (_) {
@@ -1721,7 +1742,7 @@ function browserLevelFromChannel3(channelLevel) {
         button?.classList.remove('connected');
       });
 
-      notify(`Microphone terhubung ke Channel ${number === 11 ? 'GUEST' : number}.`);
+      notify(`Microphone terhubung ke Channel ${number === 11 ? 'GUEST' : number}. Gunakan headset untuk mencegah feedback.`);
     } catch (error) {
       console.error(error);
       disconnectChannelMic(number);
@@ -1749,7 +1770,7 @@ function browserLevelFromChannel3(channelLevel) {
 
   window.setBrowserSourceLevel = function (value01) {
     const raw = Number(value01);
-    const safeLevel = Number.isFinite(raw) ? Math.max(0, Math.min(2.5, raw)) : 1.5;
+    const safeLevel = Number.isFinite(raw) ? Math.max(0, Math.min(2.0, raw)) : 1.5;
     browserSourceLevel = safeLevel;
 
     if (browserInputGain && context && context.state !== 'closed') {
@@ -1757,7 +1778,7 @@ function browserLevelFromChannel3(channelLevel) {
       browserInputGain.gain.setTargetAtTime(
         safeLevel,
         context.currentTime,
-        0.015
+        0.004
       );
     }
   };
@@ -1771,12 +1792,15 @@ function browserLevelFromChannel3(channelLevel) {
     return new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
   }
 
-  function resampleChannelLinear(channelSamples, srcRate, dstRate) {
-    if (srcRate === dstRate || channelSamples.length === 0) {
+  function resampleChannelLinear(channelSamples, srcRate, dstRate, forcedOutLength = null) {
+    if (channelSamples.length === 0) {
+      return new Float32Array(forcedOutLength || 0);
+    }
+    if (srcRate === dstRate && (!forcedOutLength || forcedOutLength === channelSamples.length)) {
       return channelSamples;
     }
     const ratio = srcRate / dstRate;
-    const outLength = Math.max(1, Math.round(channelSamples.length / ratio));
+    const outLength = forcedOutLength || Math.max(1, Math.round(channelSamples.length / ratio));
     const out = new Float32Array(outLength);
     const maxIdx = channelSamples.length - 1;
 
@@ -1851,19 +1875,25 @@ function browserLevelFromChannel3(channelLevel) {
       const now = context.currentTime;
 
       if (Math.abs(browserInputGain.gain.value - browserSourceLevel) > 0.01) {
-        browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.01);
+        browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
       }
 
       browserPcmSources = browserPcmSources.filter(item => {
-        if (item.endTime <= now - 0.05) {
+        if (item.endTime <= now - 0.02) {
           stopBrowserSourceItem(item);
           return false;
         }
         return true;
       });
 
-      // Batas dinaikkan agar source yang masih antre tidak ikut terpotong
-      while (browserPcmSources.length > 80) {
+      // Jika antrean terlalu menumpuk (> 0.25s di depan), lompat ke posisi dekat 'now' agar tidak telat
+      if (browserPcmNextTime > now + 0.25) {
+        browserPcmSources.forEach(stopBrowserSourceItem);
+        browserPcmSources = [];
+        browserPcmNextTime = now + browserPcmJitterTarget;
+      }
+
+      while (browserPcmSources.length > 16) {
         const oldest = browserPcmSources.shift();
         stopBrowserSourceItem(oldest);
       }
@@ -1876,17 +1906,22 @@ function browserLevelFromChannel3(channelLevel) {
 
       const targetRate = context.sampleRate;
       const rawChannels = [];
+      let sharedOutFrames = null;
+
       for (let ch = 0; ch < chCount; ch++) {
         const raw = new Float32Array(frameCount);
         for (let i = 0; i < frameCount; i++) {
           const val = int16Samples[i * chCount + ch] || 0;
           raw[i] = Math.max(-1, Math.min(1, val / 32768));
         }
-        rawChannels.push(resampleChannelLinear(raw, rate, targetRate));
+        const resampled = resampleChannelLinear(raw, rate, targetRate, sharedOutFrames);
+        if (sharedOutFrames === null) {
+          sharedOutFrames = resampled.length;
+        }
+        rawChannels.push(resampled);
       }
 
-      const outFrames = rawChannels[0].length;
-      const audioBuffer = context.createBuffer(chCount, outFrames, targetRate);
+      const audioBuffer = context.createBuffer(chCount, sharedOutFrames, targetRate);
       for (let ch = 0; ch < chCount; ch++) {
         audioBuffer.getChannelData(ch).set(rawChannels[ch]);
       }
@@ -1895,15 +1930,12 @@ function browserLevelFromChannel3(channelLevel) {
       source.buffer = audioBuffer;
       source.connect(browserInputGain);
 
-      // Penjadwalan dengan deteksi underrun
       let scheduledStart;
-      if (browserPcmNextTime <= 0 || browserPcmNextTime < now + 0.02) {
+      if (browserPcmNextTime <= 0 || browserPcmNextTime < now + 0.01) {
         const streamWasFlowing =
-          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 1.0;
+          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.8;
         if (streamWasFlowing) {
-          // Underrun sungguhan: buffer habis padahal stream masih berjalan.
-          // Perbesar jitter buffer otomatis supaya tidak terulang.
-          browserPcmJitterTarget = Math.min(1.0, browserPcmJitterTarget + 0.08);
+          browserPcmJitterTarget = Math.min(0.25, browserPcmJitterTarget + 0.02);
           usbState.dropouts += 1;
           syncAudioDialogUI();
         }
@@ -1953,15 +1985,16 @@ function browserLevelFromChannel3(channelLevel) {
 
     return true;
   };
-window.softStopBrowserPcm = function() {
-  // Antrean dibiarkan habis sendiri, tidak dipotong.
-  const note = $('#youtubeNote');
-  if (note) {
-    note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
-    note.style.color = '';
-  }
-  return true;
-};
+
+  window.softStopBrowserPcm = function () {
+    const note = $('#youtubeNote');
+    if (note) {
+      note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
+      note.style.color = '';
+    }
+    return true;
+  };
+
   // --------------------------------------------------
   // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
   // --------------------------------------------------
@@ -1989,13 +2022,13 @@ window.softStopBrowserPcm = function() {
     }
 
     const rms = Math.sqrt(sum / data.length);
-    if (rms < 0.00004) return { level: 0, peak };
+    if (rms < 0.00005) return { level: 0, peak };
 
     const db = 20 * Math.log10(Math.min(1, rms));
-    const normalized = Math.max(0, Math.min(1, (db + 60) / 60));
+    const normalized = Math.max(0, Math.min(1, (db + 58) / 58));
 
     return {
-      level: (normalized ** 1.12) * 100,
+      level: (normalized ** 1.05) * 100,
       peak
     };
   }
@@ -2004,9 +2037,11 @@ window.softStopBrowserPcm = function() {
     if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
 
     const hasMic = graph.sources.some(item => item.kind === 'mic');
-    if (!hasMic) {
+    const hasUsbOnCh12 = usbState.connected && (graph.number === 1 || graph.number === 2);
+
+    if (!hasMic && !hasUsbOnCh12) {
       graph.gateOpen = false;
-      graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.01);
+      graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
       return;
     }
 
@@ -2021,38 +2056,41 @@ window.softStopBrowserPcm = function() {
     }
     const rms = Math.sqrt(sum / data.length);
 
-    const openThreshold = 0.01;
-    const closeThreshold = 0.005;
+    // Threshold sedikit lebih tinggi dari floor noise agar noise diam teredam, tapi suara cepat terbuka
+    const openThreshold = 0.014;
+    const closeThreshold = 0.007;
     const now = performance.now();
 
     if (rms >= openThreshold) {
       graph.gateOpen = true;
-      graph.gateHoldUntil = now + 180;
+      graph.gateHoldUntil = now + 220;
     } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
       graph.gateOpen = false;
     }
 
     const target = graph.gateOpen ? 1.0 : 0.0;
-    const tc = graph.gateOpen ? 0.01 : 0.085;
+    const tc = graph.gateOpen ? 0.004 : 0.09;
     const current = graph.gateGain.gain.value;
     const alpha = 1 - Math.exp(-dtSec / tc);
     const next = current + (target - current) * alpha;
 
-    graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.008);
+    graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.004);
   }
 
+  // Meter NAIK cepat (attack singkat) dan TURUN perlahan (release panjang)
   function stepMeterBallistics(id, targetValue, dtSec) {
     const clampedTarget = Math.max(0, Math.min(100, Number(targetValue) || 0));
     const prev = meterDisplayState.get(id) ?? 0;
 
     let next;
     if (clampedTarget >= prev) {
-      const attackAlpha = 1 - Math.exp(-dtSec / 0.018);
+      const attackAlpha = 1 - Math.exp(-dtSec / 0.008);
       next = prev + (clampedTarget - prev) * attackAlpha;
+      if (clampedTarget - next < 0.5) next = clampedTarget;
     } else {
-      const releaseAlpha = 1 - Math.exp(-dtSec / 0.26);
+      const releaseAlpha = 1 - Math.exp(-dtSec / 0.34);
       next = prev + (clampedTarget - prev) * releaseAlpha;
-      if (next < 0.08) next = 0;
+      if (next < 0.05) next = 0;
     }
 
     meterDisplayState.set(id, next);
@@ -2071,7 +2109,7 @@ window.softStopBrowserPcm = function() {
   function setClipState(clipEl, key, isClippingNow, nowMs) {
     if (!clipEl) return;
 
-    const holdMs = 220;
+    const holdMs = 240;
     if (isClippingNow) {
       clipHoldUntil.set(key, nowMs + holdMs);
     }
@@ -2094,10 +2132,10 @@ window.softStopBrowserPcm = function() {
   function updateDuckingEnvelope(micPeakLevel, dtSec) {
     if (!context) return;
 
-    const activeVoice = micPeakLevel > 42;
-    const targetDepth = activeVoice ? Math.min(0.32, ((micPeakLevel - 42) / 58) * 0.22 + 0.1) : 0;
+    const activeVoice = micPeakLevel > 40;
+    const targetDepth = activeVoice ? Math.min(0.35, ((micPeakLevel - 40) / 60) * 0.25 + 0.1) : 0;
 
-    const tc = activeVoice ? 0.04 : 0.42;
+    const tc = activeVoice ? 0.025 : 0.42;
     const alpha = 1 - Math.exp(-dtSec / tc);
     currentDuckDepth += (targetDepth - currentDuckDepth) * alpha;
     if (!activeVoice && currentDuckDepth < 0.002) {
@@ -2113,7 +2151,7 @@ window.softStopBrowserPcm = function() {
 
       const enabled = Boolean(ch.inserts.state?.duck);
       const finalGain = enabled ? targetGain : 1.0;
-      duckNode.gain.setTargetAtTime(finalGain, context.currentTime, 0.015);
+      duckNode.gain.setTargetAtTime(finalGain, context.currentTime, 0.008);
     }
   }
 
@@ -2128,11 +2166,6 @@ window.softStopBrowserPcm = function() {
     function frame(now) {
       if (!context || context.state === 'closed') {
         meterAnimationRunning = false;
-        return;
-      }
-
-      if (now - lastMeterFrameTime < 33) {
-        requestAnimationFrame(frame);
         return;
       }
 
@@ -2242,7 +2275,7 @@ window.softStopBrowserPcm = function() {
 
     if (graph?.panner && context && context.state !== 'closed') {
       graph.panner.pan.cancelScheduledValues(context.currentTime);
-      graph.panner.pan.setTargetAtTime(value / 100, context.currentTime, 0.015);
+      graph.panner.pan.setTargetAtTime(value / 100, context.currentTime, 0.004);
     }
   }
 
@@ -2607,10 +2640,11 @@ window.softStopBrowserPcm = function() {
 
       const audioConstraints = {
         deviceId: candidate.deviceId ? { exact: candidate.deviceId } : undefined,
-        echoCancellation: false,
-        noiseSuppression: false,
+        echoCancellation: true,
+        noiseSuppression: true,
         autoGainControl: false,
-        channelCount: 2
+        channelCount: 2,
+        latency: 0.01
       };
 
       if (usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000') {
@@ -2656,7 +2690,7 @@ window.softStopBrowserPcm = function() {
     clearTimeout(usbState.refreshTimer);
     usbState.refreshTimer = setTimeout(() => {
       syncUsbAudioInterface(autoConnect).catch(() => {});
-    }, 180);
+    }, 100);
   }
 
   function setGuestPowerButtonState(ch, isOn) {
@@ -3167,7 +3201,7 @@ window.softStopBrowserPcm = function() {
 
       const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
       const span = Number(input.max || 100) - Number(input.min || 0);
-      const stepPerPx = span / 170;
+      const stepPerPx = span / 150;
 
       const minVal = Number(input.min || 0);
       const maxVal = Number(input.max || 100);
