@@ -6,18 +6,18 @@
 
   const defaultAudioState = {
     directUsb: true,
-    lockLatency: true,
+    lockLatency: false,
     maonoUsb: true,
     deviceId: '',
     sampleRate: 'auto',
     bufferSize: 'auto',
     transferMs: 2,
     raiseAuto: true,
-    queueCount: 4,
+    queueCount: 3,
     cpuPriority: 'max',
-    bufferMode: 'stable',
+    bufferMode: 'fast',
     micQueue: 'auto',
-    growAfterDropout: false,
+    growAfterDropout: true,
     micPreset: 'unprocessed',
     outputPath: 'media',
     liveMode: true,
@@ -118,7 +118,7 @@
         toastEl.textContent = msg;
         toastEl.classList.add('show');
         clearTimeout(toastEl._t);
-        toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2800);
+        toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
       }
     }
 
@@ -143,25 +143,38 @@
     function computeMetrics() {
       const sr = state.sampleRate === 'auto' ? 48000 : Number(state.sampleRate) || 48000;
       const modeFactor =
-        state.bufferMode === 'stable'
-          ? 1.25
-          : state.bufferMode === 'balanced'
-          ? 1.0
+        state.bufferMode === 'ultra' || state.bufferMode === 'low'
+          ? 0.65
           : state.bufferMode === 'fast'
-          ? 0.85
-          : 0.72;
+          ? 0.78
+          : state.bufferMode === 'balanced'
+          ? 0.92
+          : 1.05;
 
-      const transferFrames = Math.max(16, Math.round((sr * Number(state.transferMs || 2)) / 1000));
+      const transferMs = Math.max(1, Number(state.transferMs) || 2);
+      const queueCount = Math.max(1, Number(state.queueCount) || 3);
+      const transferFrames = Math.max(16, Math.round((sr * transferMs) / 1000));
+
       const baseFrames =
         state.bufferSize === 'auto'
-          ? Math.max(64, Math.round(transferFrames * Number(state.queueCount || 4) * modeFactor))
+          ? Math.max(64, Math.min(256, Math.round(transferFrames * queueCount * modeFactor)))
           : Number(state.bufferSize);
 
-      const burstFrames = state.bufferSize === 'auto' ? Math.min(512, Math.max(64, transferFrames)) : baseFrames;
-      const bufferFrames = Math.round(baseFrames * (state.lockLatency ? 1.15 : 1.0));
+      const burstFrames =
+        state.bufferSize === 'auto'
+          ? Math.min(256, Math.max(64, transferFrames))
+          : Math.min(baseFrames, Math.max(64, transferFrames));
+
+      const lockMultiplier = state.lockLatency ? 1.05 : 1.0;
+      const bufferFrames = Math.round(baseFrames * lockMultiplier);
       const bufferMs = (bufferFrames / sr) * 1000;
       const engineAppMs = (burstFrames / sr) * 1000;
-      const latencyMs = bufferMs + (state.outputPath === 'game' ? 1.2 : 2.1);
+      const outputOverheadMs = state.outputPath === 'game' ? 0.9 : 1.5;
+      const latencyMs = bufferMs + outputOverheadMs;
+      const loadPerPartPct = Math.min(
+        45,
+        Math.max(1, Math.round((transferMs * queueCount) / (state.cpuPriority === 'max' ? 1.4 : 1.1)))
+      );
 
       return {
         sr,
@@ -169,7 +182,8 @@
         bufferFrames,
         bufferMs,
         engineAppMs,
-        latencyMs
+        latencyMs,
+        loadPerPartPct
       };
     }
 
@@ -232,23 +246,23 @@
         elDirectUsbTitle.textContent = state.directUsb ? 'Direct USB · Aktif' : 'Direct USB · Nonaktif';
       }
       if (elDirectUsbSpec) {
-        const bufLabel = state.bufferSize === 'auto' ? 'Auto' : `${state.bufferSize} fr`;
+        const bufLabel = state.bufferSize === 'auto' ? `Auto (${m.bufferFrames} fr)` : `${state.bufferSize} fr`;
         elDirectUsbSpec.textContent = state.directUsb
           ? `Buffer ${bufLabel} · Transfer ${state.transferMs} ms · Antrean ${state.queueCount}`
           : 'Menggunakan jalur standar perangkat';
       }
 
       if (elBufferReadout) {
-        const bufText = state.bufferSize === 'auto' ? 'Auto' : `${state.bufferSize} sample`;
+        const bufText = state.bufferSize === 'auto' ? `Auto (${m.bufferFrames} sample)` : `${state.bufferSize} sample`;
         elBufferReadout.textContent = `Aktif: Buffer ${bufText}, ${m.sr} Hz, transfer ${Number(state.transferMs).toFixed(1).replace('.', ',')} ms × ${state.queueCount}`;
       }
 
       if (elCpuPriorityDesc) {
         const cpuMap = {
-          automatic: 'Mode Automatic aktif · Menyeimbangkan beban CPU dan respons audio',
+          automatic: 'Mode Automatic aktif · Respons cepat & seimbang',
           'pin-big': 'Mode Pin big cores aktif · Mengarahkan thread audio ke core performa tinggi',
           off: 'Mode Off aktif · Prioritas thread standar sistem',
-          max: 'Mode Max aktif · Prioritas audio tinggi & jendela buffer stabil'
+          max: 'Mode Max aktif · Prioritas audio tinggi & latensi rendah'
         };
         elCpuPriorityDesc.textContent = cpuMap[state.cpuPriority] || cpuMap.max;
       }
@@ -267,29 +281,61 @@
       if (elMmapVal) elMmapVal.textContent = state.directUsb ? 'low-lat / usb' : 'no / no';
       if (elRouteReadout) elRouteReadout.textContent = `${state.outputPath}, ${state.bufferMode}`;
 
+      if (elLoadPerPartVal) {
+        elLoadPerPartVal.textContent = `~${m.loadPerPartPct}%`;
+      }
       if (elDirectUsbStatusVal) {
         elDirectUsbStatusVal.textContent = `${state.directUsb ? 'Siaga / Aktif' : 'Nonaktif'} · dropouts ${state.dropouts}`;
       }
       if (elCpuStatusVal) {
-        const peak = state.cpuPriority === 'max' ? '~11%' : state.lightMode ? '~6%' : '~9%';
+        const peak = state.cpuPriority === 'max' ? '~10%' : state.lightMode ? '~5%' : '~8%';
         elCpuStatusVal.textContent = `${state.cpuPriority} · ${peak}`;
       }
       if (elHookBrowserVal) {
-        elHookBrowserVal.textContent = `PCM bus (120 ms) → Channel 3`;
+        const jitterMs = Math.max(25, Math.min(140, Math.round(m.bufferMs + state.transferMs * state.queueCount * 4)));
+        elHookBrowserVal.textContent = `PCM bus (${jitterMs} ms) → Channel 3`;
       }
 
       syncSegmentedGroups();
     }
 
+    function syncBrowserVolumeImmediate(pct) {
+      const clampedPct = Math.max(0, Math.min(100, Number(pct) || 0));
+      state.browserVolumePct = clampedPct;
+      if (elBrowserVolReadout) {
+        elBrowserVolReadout.textContent = `Browser ${formatDbFromPct(clampedPct)}`;
+      }
+
+      if (typeof window.syncChannel3FromBrowserVolume === 'function') {
+        window.syncChannel3FromBrowserVolume(clampedPct / 100);
+      } else {
+        const ch3Fader =
+          document.getElementById('faderCh3') ||
+          document.querySelector('.channel-fader[data-channel="3"]');
+        if (ch3Fader && Number(ch3Fader.value) !== clampedPct) {
+          ch3Fader.value = String(clampedPct);
+          ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      }
+    }
+
     function applyToEngine() {
       const m = computeMetrics();
 
-      // Sinkronkan slider/fader Channel 3 jika ada
-      const ch3Fader = document.getElementById('faderCh3');
-      if (ch3Fader && Number(ch3Fader.value) !== Number(state.browserVolumePct)) {
-        ch3Fader.value = String(state.browserVolumePct);
-        ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
+      // Sinkronkan target jitter PCM browser agar tidak telat namun tetap mulus
+      const jitterSec = Math.max(
+        0.025,
+        Math.min(0.14, (m.bufferMs + Number(state.transferMs || 2) * Number(state.queueCount || 3) * 4) / 1000)
+      );
+      if (typeof window.setBrowserJitterPreset === 'function') {
+        window.setBrowserJitterPreset(jitterSec);
       }
+
+      if (typeof window.setMixerAutoResume === 'function') {
+        window.setMixerAutoResume(Boolean(state.liveMode));
+      }
+
+      syncBrowserVolumeImmediate(state.browserVolumePct);
 
       // Light mode: matikan insert berat pada Mic 1 & Mic 2 bila aktif
       if (state.lightMode) {
@@ -317,10 +363,21 @@
         } catch (_) {}
       }
 
+      if (typeof window.refreshAudioOutputRoute === 'function') {
+        window.refreshAudioOutputRoute().catch(() => {});
+      }
+
       window.__sigitalllAudioState = { ...state, metrics: m };
       try {
         window.dispatchEvent(new CustomEvent('sigitalll:audio-updated', { detail: { ...state, metrics: m } }));
       } catch (_) {}
+    }
+
+    function commitAndApply(notifyMsg = '') {
+      writeAudioPrefs(state);
+      syncReadouts();
+      applyToEngine();
+      if (notifyMsg) notifyUser(notifyMsg);
     }
 
     async function refreshInputDevices() {
@@ -372,7 +429,7 @@
       setActiveTab(previousTab || 'scene');
     }
 
-    // Event bindings
+    // Event bindings (langsung aktif saat diubah + tersimpan)
     openBtn?.addEventListener('click', openDialog);
     closeBtn?.addEventListener('click', closeDialog);
     dialog.addEventListener('close', () => setActiveTab(previousTab || 'scene'));
@@ -388,21 +445,17 @@
           notifyUser('Direct USB dinyalakan ulang — izin perangkat dapat diminta kembali.');
         }
       }
-      writeAudioPrefs(state);
-      syncReadouts();
-      applyToEngine();
+      commitAndApply();
     });
 
     elLockLatencyToggle?.addEventListener('change', () => {
       state.lockLatency = Boolean(elLockLatencyToggle.checked);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elMaonoUsbToggle?.addEventListener('change', () => {
       state.maonoUsb = Boolean(elMaonoUsbToggle.checked);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elDeviceSelect?.addEventListener('change', () => {
@@ -414,128 +467,114 @@
           label: selectedText
         });
       }
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elSampleRateSelect?.addEventListener('change', () => {
       state.sampleRate = elSampleRateSelect.value || 'auto';
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elResetUsbProfileBtn?.addEventListener('click', () => {
       window.resetActiveUsbProfile?.();
       state.deviceId = '';
       if (elDeviceSelect) elDeviceSelect.value = '';
-      writeAudioPrefs(state);
-      syncReadouts();
-      notifyUser('Profil perangkat USB direset.');
+      commitAndApply('Profil perangkat USB direset.');
     });
 
     document.querySelector('#audioTransferLengthGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-transfer-ms]');
       if (!btn) return;
       state.transferMs = Number(btn.dataset.transferMs);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioQueueGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-queue]');
       if (!btn) return;
       state.queueCount = Number(btn.dataset.queue);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioCpuPriorityGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-cpu-priority]');
       if (!btn) return;
       state.cpuPriority = String(btn.dataset.cpuPriority);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioBufferModeGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-buffer-mode]');
       if (!btn) return;
       state.bufferMode = String(btn.dataset.bufferMode);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioMicQueueGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-mic-queue]');
       if (!btn) return;
       state.micQueue = btn.dataset.micQueue === 'auto' ? 'auto' : Number(btn.dataset.micQueue);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioMicPresetGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-mic-preset]');
       if (!btn) return;
       state.micPreset = String(btn.dataset.micPreset);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     document.querySelector('#audioOutputPathGroup')?.addEventListener('click', e => {
       const btn = e.target.closest('[data-output-path]');
       if (!btn) return;
       state.outputPath = String(btn.dataset.outputPath);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elRaiseAutoToggle?.addEventListener('change', () => {
       state.raiseAuto = Boolean(elRaiseAutoToggle.checked);
-      writeAudioPrefs(state);
+      commitAndApply();
     });
 
     elGrowAfterDropoutToggle?.addEventListener('change', () => {
       state.growAfterDropout = Boolean(elGrowAfterDropoutToggle.checked);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elLiveModeToggle?.addEventListener('change', () => {
       state.liveMode = Boolean(elLiveModeToggle.checked);
-      writeAudioPrefs(state);
+      commitAndApply();
     });
 
     elLightModeToggle?.addEventListener('change', () => {
       state.lightMode = Boolean(elLightModeToggle.checked);
-      writeAudioPrefs(state);
-      syncReadouts();
+      commitAndApply();
     });
 
     elInterfaceGainSelect?.addEventListener('change', () => {
       state.interfaceGain = Number(elInterfaceGainSelect.value) || 1.0;
-      writeAudioPrefs(state);
+      commitAndApply();
     });
 
     elBrowserVolSlider?.addEventListener('input', () => {
-      state.browserVolumePct = Number(elBrowserVolSlider.value);
-      if (elBrowserVolReadout) {
-        elBrowserVolReadout.textContent = `Browser ${formatDbFromPct(state.browserVolumePct)}`;
-      }
+      syncBrowserVolumeImmediate(elBrowserVolSlider.value);
     });
 
     elBrowserVolSlider?.addEventListener('change', () => {
-      state.browserVolumePct = Number(elBrowserVolSlider.value);
+      syncBrowserVolumeImmediate(elBrowserVolSlider.value);
       writeAudioPrefs(state);
       applyToEngine();
     });
 
     elRunCalibBtn?.addEventListener('click', () => {
       const m = computeMetrics();
+      if (state.bufferSize === 'auto') {
+        state.queueCount = Math.max(2, Math.min(4, state.queueCount));
+      }
       if (elCalibStatus) {
         elCalibStatus.textContent = `Kalibrasi selesai · Buffer optimal ${m.bufferFrames} fr (${m.bufferMs.toFixed(1).replace('.', ',')} ms)`;
       }
-      writeAudioPrefs(state);
-      notifyUser('Kalibrasi audio selesai.');
+      commitAndApply('Kalibrasi audio selesai.');
     });
 
     elRunLatencyTestBtn?.addEventListener('click', async () => {
@@ -545,17 +584,17 @@
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
-          const ctx = new AudioCtx();
+          const ctx = new AudioCtx({ latencyHint: 'interactive' });
           const t0 = ctx.currentTime;
           for (let i = 0; i < 4; i++) {
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.frequency.value = 1000;
-            gain.gain.value = 0.04;
+            gain.gain.value = 0.03;
             osc.connect(gain);
             gain.connect(ctx.destination);
-            osc.start(t0 + i * 0.12);
-            osc.stop(t0 + i * 0.12 + 0.03);
+            osc.start(t0 + i * 0.1);
+            osc.stop(t0 + i * 0.1 + 0.025);
           }
           setTimeout(() => {
             ctx.close().catch(() => {});
@@ -563,7 +602,7 @@
             if (elLatencyTestStatus) {
               elLatencyTestStatus.textContent = `Selesai · Estimasi round-trip ~${m.latencyMs.toFixed(1).replace('.', ',')} ms`;
             }
-          }, 560);
+          }, 460);
           return;
         }
       } catch (_) {}
@@ -575,21 +614,31 @@
     });
 
     applyBtn?.addEventListener('click', () => {
-      writeAudioPrefs(state);
-      syncReadouts();
-      applyToEngine();
+      commitAndApply('Pengaturan audio diterapkan.');
       closeDialog();
-      notifyUser('Pengaturan audio diterapkan.');
     });
 
-    window.setAudioBufferSizeSamples = function(size) {
+    window.setAudioBufferSizeSamples = function (size) {
       if (BUFFER_SIZE_OPTIONS.includes(size)) {
         state.bufferSize = size;
-        writeAudioPrefs(state);
-        syncReadouts();
-        applyToEngine();
+        commitAndApply();
       }
     };
+
+    window.addEventListener('sigitalll:audio-updated', e => {
+      const detail = e?.detail;
+      if (detail && typeof detail.dropouts === 'number' && detail.dropouts !== state.dropouts) {
+        state.dropouts = detail.dropouts;
+        if (state.growAfterDropout && state.bufferSize === 'auto') {
+          state.queueCount = Math.min(5, Number(state.queueCount || 3) + 1);
+          if (typeof window.setBrowserJitterPreset === 'function') {
+            window.setBrowserJitterPreset(Math.min(0.16, (state.queueCount * 22) / 1000));
+          }
+        }
+        writeAudioPrefs(state);
+        syncReadouts();
+      }
+    });
 
     syncReadouts();
     applyToEngine();
