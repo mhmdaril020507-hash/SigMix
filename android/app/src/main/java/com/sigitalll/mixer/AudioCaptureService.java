@@ -61,7 +61,7 @@ public class MediaCaptureService extends Service {
         );
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Sigitalll Mixer")
+            .setContentTitle("SigMix")
             .setContentText("Audio browser aktif di mixer...")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(true)
@@ -97,7 +97,7 @@ public class MediaCaptureService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel serviceChannel = new NotificationChannel(
                 CHANNEL_ID,
-                "Media Capture Service Channel",
+                "SigMix Media Service",
                 NotificationManager.IMPORTANCE_LOW
             );
             NotificationManager manager = getSystemService(NotificationManager.class);
