@@ -1,18 +1,24 @@
-# MixAr Digital - Professional Console with Dual Meters & Modern Knobs
+# Sigitalll Mixer — Web & Android Audio Mixer
 
-MixAr Digital adalah simulasi konsol mixing audio digital berbasis web yang interaktif dan responsif. Aplikasi ini dirancang untuk memberikan pengalaman mencampur audio profesional langsung dari browser atau perangkat seluler, lengkap dengan fitur-fitur kelas studio seperti EQ Parametrik (PEQ), Dynamics (Gate & Compressor), Routing Matrix, Scribble Strip yang dapat dikustomisasi, serta metering real-time.
+Aplikasi konsol audio mixer berbasis web (Web Audio API) yang diintegrasikan dengan aplikasi Android (Capacitor + `MainActivity` + `MediaCaptureService`), lengkap dengan kontrol kanal, efek/insert, metering real-time, audio browser ke Channel 3, dan pengaturan latensi/USB.
 
-## 🚀 Fitur Utama
+## Fitur Utama
 
-- **16 Kanal Konfigurasi & Master LR:** Mendukung kanal mic, instrumen, music, FX return, hingga Master Bus.
-- **Parametric EQ (PEQ) & RTA Spectrum:** Visualisasi respons kurva EQ interaktif lengkap dengan analisis Real-Time Analyzer (RTA).
-- **Dynamics Processor (Gate & Compressor):** Pengaturan Threshold, Ratio, Attack, Release, dan Range yang dapat diubah secara visual maupun menggunakan kenop putar.
-- **Dual Metering & Routing Matrix:** Indikator level sinyal stereo (L/R) secara *real-time* serta fleksibilitas routing untuk Stream Out, Monitor, dan Main LR.
-- **Kustomisasi Scribble Strip:** Ubah nama kanal, warna label, hingga ikon instrumen sesuai kebutuhan sesi mixing Anda.
-- **Dukungan Audio Web (Live Input):** Mendukung penggunaan mikrofon eksternal/internal secara langsung melalui Web Audio API.
+- **Multi-Channel & Master Routing:** Mendukung kanal input/sumber audio (Mic 1–2, Browser/Stream Ch 3, Player Ch 4, PAD/Soundboard Ch 6, Guest Ch 11) serta Master output (Ch 5).
+- **Efek & Insert Real-Time:** Dilengkapi kontrol efek (Echo, Reverb, Chorus, Harmonics), insert kanal, noise gate pada input mic, dan auto-ducking.
+- **Metering Responsif:** Indikator level stereo (L/R) dengan *ballistics* cepat saat naik dan turun perlahan, serta indikator *clip*.
+- **Integrasi Browser & Android (`MainActivity` + `MediaCaptureService`):**
+  - *Split-view* browser tersemat yang meneruskan audio media ke Channel 3 via jembatan PCM.
+  - Sinkronisasi volume dua arah antara fader Channel 3 dan kontrol volume browser.
+  - Dukungan deteksi perangkat audio/USB dan *foreground service* (`MediaCaptureService`) agar audio tetap berjalan stabil.
+- **Dialog Pengaturan Audio:** Konfigurasi buffer, *sample rate*, *transfer length*, mode buffer, prioritas CPU, kalibrasi, dan uji latensi.
 
-## 💻 Cara Menjalankan
+## Struktur Proyek
 
-1. Unduh atau salin seluruh kode program di atas dan simpan dalam sebuah file berformat `.html` (misalnya `index.html`).
-2. Buka file tersebut menggunakan browser modern apa pun (disarankan Google Chrome, Microsoft Edge, atau Safari).
-3. Klik tombol **"▶ Aktifkan Mixer"** di bagian atas antarmuka untuk mengaktifkan mesin audio dan meter.
+```text
+├── index.html                  # Antarmuka utama mixer & dialog audio
+├── ...js                     # Logika Web Audio mixer, meter, efek, dan dialog audio
+└── android/
+    └── app/src/main/java/com/sigitalll/mixer/
+        ├── MainActivity.java         # Split-view WebView, audio focus, & JS bridge
+        └── MediaCaptureService.java  # Foreground service media playback
