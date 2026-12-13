@@ -995,6 +995,11 @@ private void applyVolumeToWebMedia(float safeVolume) {
             "ensureCtx();" +
             "scanAllMedia();" +
             "})();";
+            "  ['pause','emptied','waiting','stalled','suspend','volumechange','seeking','ratechange','loadstart'].forEach(function(t){" +
+"    document.addEventListener(t, function(e){" +
+"      if (e.target && (e.target.tagName==='VIDEO'||e.target.tagName==='AUDIO') && window.AndroidBridge && AndroidBridge.reportMediaEvent) AndroidBridge.reportMediaEvent(t);" +
+"    }, true);" +
+"  });" +
         view.evaluateJavascript(hookJs, null);
     }
 
@@ -1031,7 +1036,13 @@ private void applyVolumeToWebMedia(float safeVolume) {
         public void requestMicPermission() {
             runOnUiThread(MainActivity.this::ensureRecordAudioPermission);
         }
-
+@JavascriptInterface
+public void reportMediaEvent(String type) {
+    final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z]", "");
+    runOnUiThread(() -> evalMixerJs(
+        "var n=document.getElementById('youtubeNote');" +
+        "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"));
+}
         @JavascriptInterface
         public void recordUsbPermissionCanceled(String deviceKey) {
             markUsbDeviceCanceled(deviceKey);
