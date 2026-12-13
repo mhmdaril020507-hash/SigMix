@@ -34,7 +34,7 @@
       helpStep4: 'Channel 4: pilih file audio lokal untuk diputar lewat mixer.',
       helpStep5: 'Channel Pad dan Aux 1–4 mengatur level soundboard serta routing atau monitoring channel.',
       helpOk: 'MENGERTI',
-      settingsTitle: 'Pengaturan Mixer & Browser',
+      settingsTitle: 'Pengaturan SigMix & Browser',
       secAudioBrowser: 'Audio & Browser (Channel 3)',
       secUsbProfile: 'Profil Khusus Interface USB',
       usbProfileLabel: 'Perangkat USB Tersimpan',
@@ -61,7 +61,7 @@
       resetSettings: 'Reset Pengaturan',
       saveSettings: 'Simpan & Terapkan',
       resetMixToast: 'Semua level dan efek dikembalikan ke pengaturan awal.',
-      settingsSavedToast: 'Pengaturan mixer dan browser disimpan.',
+      settingsSavedToast: 'Pengaturan SigMix dan browser disimpan.',
       settingsResetToast: 'Pengaturan dikembalikan ke bawaan.',
       presetVocalToast: 'Preset Vocal / Live diterapkan.',
       presetDjToast: 'Preset DJ / Musik diterapkan.',
@@ -85,7 +85,7 @@
       helpStep4: 'Channel 4: select a local audio file to play through the mixer.',
       helpStep5: 'Pad and Aux 1–4 control soundboard level as well as channel routing and monitoring.',
       helpOk: 'GOT IT',
-      settingsTitle: 'Mixer & Browser Settings',
+      settingsTitle: 'SigMix & Browser Settings',
       secAudioBrowser: 'Audio & Browser (Channel 3)',
       secUsbProfile: 'USB Interface Custom Profile',
       usbProfileLabel: 'Saved USB Device',
@@ -112,7 +112,7 @@
       resetSettings: 'Reset Settings',
       saveSettings: 'Save & Apply',
       resetMixToast: 'All levels and effects have been reset to default.',
-      settingsSavedToast: 'Mixer and browser settings saved.',
+      settingsSavedToast: 'SigMix and browser settings saved.',
       settingsResetToast: 'Settings restored to default.',
       presetVocalToast: 'Vocal / Live preset applied.',
       presetDjToast: 'DJ / Music preset applied.',
@@ -122,6 +122,7 @@
 
   function initSettingsModule() {
     const dialog = document.getElementById('settingsDialog');
+    const resetBtn = document.getElementById('resetSettingsButton');
     const resetUsbProfileBtn = document.getElementById('resetUsbProfileButton');
 
     const elLang = document.getElementById('setLanguage');
@@ -402,10 +403,12 @@
         }
       }
 
-      window.__sigitalllMixerSettings = { ...cfg, browserGain: safeGain };
+      const normalizedCfg = { ...cfg, browserGain: safeGain };
+      window.__sigitalllMixerSettings = normalizedCfg;
 
       try {
-        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: { ...cfg, browserGain: safeGain } }));
+        window.dispatchEvent(new CustomEvent('sigmix:settings-updated', { detail: normalizedCfg }));
+        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: normalizedCfg }));
       } catch (_) {}
     }
 
@@ -491,7 +494,6 @@
       applyLanguage(elLang.value);
     });
 
-    // Event delegation agar tombol Settings tetap bekerja walau DOM diperbarui
     document.addEventListener('click', (event) => {
       const openTarget = event.target.closest('#openSettingsButton, .top-tab[data-tab="settings"]');
       if (openTarget) {
