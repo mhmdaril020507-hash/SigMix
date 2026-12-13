@@ -159,7 +159,7 @@ public class MainActivity extends BridgeActivity {
             splitDividerContainer = buildSplitDividerBar();
             splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(18)
+                dp(22)
             ));
 
             mainWebViewContainer = new FrameLayout(this);
@@ -219,9 +219,8 @@ public class MainActivity extends BridgeActivity {
             pillHandle.setBackgroundColor(Color.WHITE);
         }
 
-        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(96), dp(4));
-        pillParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        pillParams.bottomMargin = dp(2);
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(110), dp(5));
+        pillParams.gravity = Gravity.CENTER;
         container.addView(pillHandle, pillParams);
 
         return container;
@@ -468,6 +467,7 @@ public class MainActivity extends BridgeActivity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.parseColor("#1f2124"));
+        panel.setPadding(0, dp(24), 0, 0);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1201,6 +1201,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         pendingWebPermissionRequest = null;
         if (audioManager != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && audioDeviceCallback != null) {
