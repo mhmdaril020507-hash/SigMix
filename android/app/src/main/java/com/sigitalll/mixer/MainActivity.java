@@ -971,7 +971,13 @@ private void applyVolumeToWebMedia(float safeVolume) {
             "  document.addEventListener('loadedmetadata', startMediaEvt, true);" +
             "  document.addEventListener('pause', stopMediaEvt, true);" +
             "  document.addEventListener('ended', stopMediaEvt, true);" +
-            "  document.addEventListener('emptied', stopMediaEvt, true);" +
+          "      stopTimer = setTimeout(function() {" +
+"        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
+"        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 1500;" +
+"        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
+"          window.AndroidBridge.notifyBrowserMediaStopped();" +
+"        }" +
+"      }, 3000);" +
             "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 150); }, true);" +
             "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 500);" +
             "}" +
@@ -1118,15 +1124,17 @@ private void applyVolumeToWebMedia(float safeVolume) {
                 }
             });
         }
-
+        
         @JavascriptInterface
-        public void notifyBrowserMediaStopped() {
-            runOnUiThread(() -> {
-                pcmBridgeActive = false;
-                applyVolumeToWebMedia(currentBrowserVolume);
-                evalMixerJs("if(typeof window.stopBrowserPcm==='function'){window.stopBrowserPcm();}");
-            });
-        }
+public void notifyBrowserMediaStopped() {
+    runOnUiThread(() -> {
+        pcmBridgeActive = false;
+        applyVolumeToWebMedia(currentBrowserVolume);
+        evalMixerJs("if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}");
+    });
+}
+
+  
 
         @JavascriptInterface
         public void forwardBrowserPcm(String base64Audio, int sampleRate, int channels) {
