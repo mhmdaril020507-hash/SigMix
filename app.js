@@ -1528,12 +1528,11 @@
   // --------------------------------------------------
   // CHANNEL FADER
   // --------------------------------------------------
-
-  function browserLevelFromChannel3(channelLevel) {
+function browserLevelFromChannel3(channelLevel) {
   const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-  return n <= 0 ? 0 : 1.5; // trim tetap; level diatur fader CH 3
+  return n <= 0 ? 0 : 1.0;
 }
-
+  
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
     if (v <= 0) return 0;
