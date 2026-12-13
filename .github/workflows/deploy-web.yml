@@ -28,8 +28,12 @@ jobs:
         run: |
           test -f index.html
           mkdir -p _site
-          cp -r *.html *.js *.css _site/
-          for dir in assets audio sounds images img fonts; do
+          for ext in html js css json; do
+            for f in *."$ext"; do
+              [ -e "$f" ] && cp -r "$f" _site/
+            done
+          done
+          for dir in assets audio sounds images img fonts js css; do
             if [ -d "$dir" ]; then
               cp -r "$dir" _site/
             fi
