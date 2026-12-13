@@ -859,6 +859,17 @@ private void applyVolumeToWebMedia(float safeVolume) {
         String hookJs = "(function() {" +
             "var AudioCtx = window.AudioContext || window.webkitAudioContext;" +
             "if (!AudioCtx) return;" +
+"if (!window.__sigVolLock) {" +
+"  window.__sigVolLock = true;" +
+"  var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');" +
+"  if (vd && vd.set) {" +
+"    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {" +
+"      configurable: true," +
+"      get: function() { return vd.get.call(this); }," +
+"      set: function(v) { vd.set.call(this, 1.0); }" +
+"    });" +
+"  }" +
+"}" +
             "function ensureCtx() {" +
             "  if (!window.__sigitalllCtx || window.__sigitalllCtx.state === 'closed') {" +
             "    window.__sigitalllCtx = new AudioCtx();" +
