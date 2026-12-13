@@ -37,8 +37,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.SeekBar;
-import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -74,14 +72,11 @@ public class MainActivity extends BridgeActivity {
     private FrameLayout mainWebViewContainer;
     private EditText urlInput;
     private ProgressBar pageProgressBar;
-    private SeekBar browserVolumeBar;
-    private TextView browserVolumeLabel;
     private Button btnDesktopMode;
 
     private boolean isExpanded = false;
     private boolean isDesktopMode = false;
     private boolean pcmBridgeActive = false;
-    private boolean isSyncingVolumeFromMixer = false;
     private boolean directUsbEnabled = true;
 
     private float currentBrowserVolume = 1.0f;
@@ -537,48 +532,6 @@ public class MainActivity extends BridgeActivity {
             1f
         ));
 
-        LinearLayout volumeRow = new LinearLayout(this);
-        volumeRow.setOrientation(LinearLayout.HORIZONTAL);
-        volumeRow.setGravity(Gravity.CENTER_VERTICAL);
-        volumeRow.setBackgroundColor(Color.parseColor("#181b20"));
-        volumeRow.setPadding(dp(10), dp(4), dp(10), dp(4));
-
-        TextView iconLabel = new TextView(this);
-        iconLabel.setText("♪ CH 3");
-        iconLabel.setTextColor(Color.parseColor("#c7fa54"));
-        iconLabel.setTextSize(11f);
-        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        iconParams.setMarginEnd(dp(8));
-        volumeRow.addView(iconLabel, iconParams);
-
-        browserVolumeBar = new SeekBar(this);
-        browserVolumeBar.setMax(100);
-        browserVolumeBar.setProgress(100);
-        volumeRow.addView(browserVolumeBar, new LinearLayout.LayoutParams(
-            0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            1f
-        ));
-
-        browserVolumeLabel = new TextView(this);
-        browserVolumeLabel.setText("0.0 dB");
-        browserVolumeLabel.setTextColor(Color.parseColor("#d0d7de"));
-        browserVolumeLabel.setTextSize(11f);
-        LinearLayout.LayoutParams valParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        valParams.setMarginStart(dp(8));
-        volumeRow.addView(browserVolumeLabel, valParams);
-
-        panel.addView(volumeRow, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-
         btnBack.setOnClickListener(v -> {
             if (browserWebView != null && browserWebView.canGoBack()) browserWebView.goBack();
         });
@@ -615,25 +568,6 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
             return false;
-        });
-
-        browserVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                float vol = Math.max(0f, Math.min(1f, progress / 100f));
-                currentBrowserVolume = vol;
-                updateBrowserVolumeDbText(progress);
-                applyVolumeToWebMedia(vol);
-                if (fromUser && !isSyncingVolumeFromMixer) {
-                    notifyMixerBrowserLevel(vol);
-                }
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {}
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {}
         });
 
         return panel;
@@ -839,16 +773,6 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void updateBrowserVolumeDbText(int progress) {
-        if (browserVolumeLabel == null) return;
-        if (progress <= 0) {
-            browserVolumeLabel.setText("-∞ dB");
-            return;
-        }
-        double db = 20.0 * Math.log10(progress / 100.0);
-        browserVolumeLabel.setText(String.format(Locale.US, "%.1f dB", db));
-    }
-
     private void applyVolumeToWebMedia(float safeVolume) {
         if (browserWebView == null) return;
         float clampedVol = Math.max(0f, Math.min(1f, safeVolume));
@@ -869,13 +793,6 @@ public class MainActivity extends BridgeActivity {
         WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
         if (mixerWebView == null) return;
         mixerWebView.evaluateJavascript(script, null);
-    }
-
-    private void notifyMixerBrowserLevel(float level01) {
-        evalMixerJs(
-            "if(typeof window.syncChannel3FromBrowserVolume === 'function') { window.syncChannel3FromBrowserVolume(" + level01 + "); }" +
-            "else if(typeof window.setBrowserSourceLevel === 'function') { window.setBrowserSourceLevel(" + level01 + "); }"
-        );
     }
 
     private void injectBrowserAudioHook(WebView view) {
@@ -1159,18 +1076,8 @@ public class MainActivity extends BridgeActivity {
         public void setBrowserVolume(float volume) {
             final float safeVolume = Math.max(0f, Math.min(1f, volume));
             runOnUiThread(() -> {
-                isSyncingVolumeFromMixer = true;
-                try {
-                    currentBrowserVolume = safeVolume;
-                    int prog = Math.round(safeVolume * 100f);
-                    if (browserVolumeBar != null && browserVolumeBar.getProgress() != prog) {
-                        browserVolumeBar.setProgress(prog);
-                    }
-                    updateBrowserVolumeDbText(prog);
-                    applyVolumeToWebMedia(safeVolume);
-                } finally {
-                    isSyncingVolumeFromMixer = false;
-                }
+                currentBrowserVolume = safeVolume;
+                applyVolumeToWebMedia(safeVolume);
             });
         }
 
