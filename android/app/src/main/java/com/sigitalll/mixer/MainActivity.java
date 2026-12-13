@@ -204,7 +204,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
-    protected void onResume() {
+    public void onResume() {
         super.onResume();
         notifyNativeUsbDevicesChanged();
         if (browserWebView != null) {
@@ -258,8 +258,6 @@ public class MainActivity extends BridgeActivity {
                         if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                             evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
                         }
-                        // LOSS_TRANSIENT / LOSS_TRANSIENT_CAN_DUCK:
-                        // Pertahankan level mixer agar tidak turun otomatis saat notifikasi muncul.
                     })
                     .build();
             audioManager.requestAudioFocus(audioFocusRequest);
@@ -282,8 +280,7 @@ public class MainActivity extends BridgeActivity {
                             if (t == AudioDeviceInfo.TYPE_USB_DEVICE
                                     || t == AudioDeviceInfo.TYPE_USB_ACCESSORY
                                     || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_USB_HEADSET)) {
-                                String key = buildUsbDeviceKey(dev);
-                                clearUsbDeviceCanceled(key);
+                                clearUsbDeviceCanceled(buildUsbDeviceKey(dev));
                             }
                         }
                     }
@@ -307,6 +304,15 @@ public class MainActivity extends BridgeActivity {
         return name.isEmpty() ? ("usb_id_" + dev.getId()) : name;
     }
 
+    private int extractSampleRate(AudioDeviceInfo dev) {
+        if (dev == null) return 48000;
+        int[] rates = dev.getSampleRates();
+        if (rates != null && rates.length > 0) {
+            return rates[rates.length - 1];
+        }
+        return 48000;
+    }
+
     private void notifyNativeUsbDevicesChanged() {
         if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
 
@@ -327,10 +333,7 @@ public class MainActivity extends BridgeActivity {
                 hasUsb = true;
                 usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB Audio Interface";
                 usbKey = buildUsbDeviceKey(dev);
-                int[] rates = dev.getSampleRates();
-                if (rates != null && rates.length > 0) {
-                    sampleRate = rates[rates.length - 1];
-                }
+                sampleRate = extractSampleRate(dev);
                 break;
             } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET) {
                 hasWired = true;
@@ -346,6 +349,7 @@ public class MainActivity extends BridgeActivity {
                     hasUsb = true;
                     usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB DAC / Interface";
                     usbKey = buildUsbDeviceKey(dev);
+                    sampleRate = extractSampleRate(dev);
                     break;
                 } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
                     hasWired = true;
