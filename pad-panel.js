@@ -229,13 +229,12 @@
         meterAnalyser.smoothingTimeConstant = 0.65;
         meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
 
+        padTrimGain.connect(meterAnalyser);
         padTrimGain.connect(masterBusGain);
         if (channelPanner) {
           masterBusGain.connect(channelPanner);
-          channelPanner.connect(meterAnalyser);
           channelPanner.connect(input);
         } else {
-          masterBusGain.connect(meterAnalyser);
           masterBusGain.connect(input);
         }
         routedToCoreCh6 = true;
@@ -265,14 +264,14 @@
       meterAnalyser.smoothingTimeConstant = 0.65;
       meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
 
+      padTrimGain.connect(meterAnalyser);
       padTrimGain.connect(masterBusGain);
       if (channelPanner) {
         masterBusGain.connect(channelPanner);
-        channelPanner.connect(meterAnalyser);
+        channelPanner.connect(audioCtx.destination);
       } else {
-        masterBusGain.connect(meterAnalyser);
+        masterBusGain.connect(audioCtx.destination);
       }
-      meterAnalyser.connect(audioCtx.destination);
       updateOutputBusGain();
       updateChannel6Pan();
     }
@@ -325,10 +324,7 @@
   function updateOutputBusGain() {
     if (!masterBusGain || !audioCtx) return;
     const audible = isChannel6Audible();
-    // Jika sudah masuk ke channels.get(6).input, gain fader kanal 6 dikontrol oleh core mixer
-    const targetGain = !audible
-      ? 0
-      : (routedToCoreCh6 ? 1.0 : faderToLinearGain(faderPercent));
+    const targetGain = !audible ? 0 : faderToLinearGain(faderPercent);
     masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
   }
 
@@ -348,7 +344,7 @@
     function tick() {
       let levelPct = 0;
 
-      if (meterAnalyser && meterDataArray && activeVoices.size > 0 && isChannel6Audible() && faderPercent > 0.5) {
+      if (meterAnalyser && meterDataArray && activeVoices.size > 0) {
         meterAnalyser.getByteTimeDomainData(meterDataArray);
         let sumSq = 0;
         for (let i = 0; i < meterDataArray.length; i++) {
@@ -357,7 +353,9 @@
         }
         const rms = Math.sqrt(sumSq / meterDataArray.length);
         const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        levelPct = Math.max(0, Math.min(100, ((db + 48) / 48) * 100));
+        const rawPct = Math.max(0, Math.min(100, ((db + 48) / 48) * 100));
+        const gainScale = isChannel6Audible() ? Math.min(1, faderToLinearGain(faderPercent)) : 0;
+        levelPct = rawPct * gainScale;
       }
 
       if (meterL) meterL.style.height = `${levelPct.toFixed(1)}%`;
@@ -974,6 +972,7 @@
     try {
       const clamped = Math.max(0, Math.min(100, parseFloat(pct) || 0));
       faderPercent = clamped;
+      ensureAudioGraph();
       updateOutputBusGain();
 
       if (padMasterVol && source !== "panel") {
@@ -988,7 +987,7 @@
         ch6Fader.value = String(clamped);
       }
 
-      if (source === "panel") {
+      if (source === "panel" || source === "fader") {
         applyLevelToMixerCore(clamped);
       }
     } finally {
@@ -1001,6 +1000,9 @@
     if (ch6Fader) {
       setPadLevelPercent(ch6Fader.value, "fader");
       ch6Fader.addEventListener("input", () => {
+        setPadLevelPercent(ch6Fader.value, "fader");
+      });
+      ch6Fader.addEventListener("change", () => {
         setPadLevelPercent(ch6Fader.value, "fader");
       });
     }
