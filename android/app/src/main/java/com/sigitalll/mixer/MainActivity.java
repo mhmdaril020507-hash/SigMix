@@ -232,13 +232,13 @@ public class MainActivity extends BridgeActivity {
         notifyNativeUsbDevicesChanged();
     }
 
-    @Override
-    public void onPause() {
-        super.onPause();
-        if (browserWebView != null) {
-            browserWebView.onPause();
-        }
-    }
+   @Override
+public void onPause() {
+    super.onPause();
+    // Sengaja tidak memanggil browserWebView.onPause()
+    // supaya audio browser tetap berjalan saat app kehilangan fokus.
+}
+    
 
     private SharedPreferences getNativePrefs() {
         return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -859,10 +859,10 @@ public class MainActivity extends BridgeActivity {
             "  proc.onaudioprocess = function(ev) {" +
             "    if (el.paused || el.ended) return;" +
             "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
-            "    var now = Date.now();" +
-            "    if (now - window.__sigitalllLastBridgeAt < 32) return;" +
-            "    window.__sigitalllLastBridgeAt = now;" +
-            "    window.__sigitalllLastPcmAt = now;" +
+          "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+"    window.__sigitalllLastPcmAt = Date.now();" +
+            
+           
             "    var l = ev.inputBuffer.getChannelData(0);" +
             "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
             "    var len = l.length;" +
@@ -932,7 +932,7 @@ public class MainActivity extends BridgeActivity {
             "      if (stopTimer) clearTimeout(stopTimer);" +
             "      stopTimer = setTimeout(function() {" +
             "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
-            "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2500;" +
+            "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2600;" +
             "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
             "          window.AndroidBridge.notifyBrowserMediaStopped();" +
             "        }" +
