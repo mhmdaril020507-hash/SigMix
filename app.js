@@ -47,11 +47,6 @@
   let playerUrl = null;
   let toastTimer = 0;
 
-  let padBuffer = null;
-  let padActiveSource = null;
-  let padUrl = null;
-  let padRafId = 0;
-
   let browserInputGain = null;
   let browserSourceLevel = 1.5;
   let browserPcmNextTime = 0;
@@ -2097,18 +2092,23 @@
       source.connect(browserInputGain);
 
       let scheduledStart;
-      if (browserPcmNextTime <= 0 || browserPcmNextTime < now + 0.01) {
+      if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
         const streamWasFlowing =
-          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.8;
+          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.6;
         if (streamWasFlowing) {
-          browserPcmJitterTarget = Math.min(0.25, browserPcmJitterTarget + 0.02);
+          browserPcmJitterTarget = Math.min(0.12, browserPcmJitterTarget + 0.015);
           usbState.dropouts += 1;
           syncAudioDialogUI();
         }
         scheduledStart = now + browserPcmJitterTarget;
+      } else if (browserPcmNextTime > now + 0.22) {
+        browserPcmSources.forEach(stopBrowserSourceItem);
+        browserPcmSources = [];
+        scheduledStart = now + browserPcmJitterTarget;
       } else {
         scheduledStart = browserPcmNextTime;
       }
+
       lastBrowserPcmPushAt = now;
 
       source.start(scheduledStart);
@@ -2470,132 +2470,6 @@
     if (playPlayer) playPlayer.textContent = '▶';
     if (playerState) playerState.textContent = 'PLAYER READY';
   }
-
-  // --------------------------------------------------
-  // PAD / SOUNDBOARD (KHUSUS CHANNEL 6)
-  // --------------------------------------------------
-
-  function stopPadPlayback() {
-    if (padActiveSource) {
-      try {
-        padActiveSource.onended = null;
-        padActiveSource.stop();
-        padActiveSource.disconnect();
-      } catch (_) {}
-      padActiveSource = null;
-    }
-
-    cancelAnimationFrame(padRafId);
-
-    const bar = $('#padProgress');
-    const cur = $('#padCurrentTime');
-    const state = $('#padState');
-
-    if (bar) bar.style.width = '0%';
-    if (cur) cur.textContent = '0:00';
-    if (state && padBuffer) state.textContent = 'Ready';
-  }
-
-  $('#padAudioFile')?.addEventListener('change', async event => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!context) {
-      await startAudio();
-    }
-    if (!context) return;
-
-    stopPadPlayback();
-
-    if (padUrl) {
-      URL.revokeObjectURL(padUrl);
-    }
-    padUrl = URL.createObjectURL(file);
-
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      padBuffer = await context.decodeAudioData(arrayBuffer);
-
-      const nameEl = $('#padFileName');
-      const durEl = $('#padDuration');
-      const stateEl = $('#padState');
-
-      if (nameEl) nameEl.textContent = file.name;
-      if (durEl) durEl.textContent = timeText(padBuffer.duration);
-      if (stateEl) stateEl.textContent = 'Ready';
-
-      notify(`${file.name} siap dipicu di Channel PAD.`);
-    } catch (error) {
-      console.error(error);
-      notify('File audio PAD tidak dapat didekode.');
-    }
-  });
-
-  $('#triggerPad')?.addEventListener('click', async () => {
-    if (!padBuffer) {
-      notify('Pilih file SFX atau jingle terlebih dahulu.');
-      $('#padAudioFile')?.click();
-      return;
-    }
-
-    if (!context) {
-      await startAudio();
-    }
-    if (context?.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    const ch6 = channels.get(6);
-    if (!context || !ch6) return;
-
-    if (padActiveSource) {
-      try {
-        padActiveSource.onended = null;
-        padActiveSource.stop();
-        padActiveSource.disconnect();
-      } catch (_) {}
-    }
-    cancelAnimationFrame(padRafId);
-
-    const src = context.createBufferSource();
-    src.buffer = padBuffer;
-    src.connect(ch6.input);
-
-    const startedAt = context.currentTime;
-    const duration = padBuffer.duration;
-    src.start(startedAt);
-    padActiveSource = src;
-
-    const stateEl = $('#padState');
-    const bar = $('#padProgress');
-    const cur = $('#padCurrentTime');
-
-    if (stateEl) stateEl.textContent = 'Triggered';
-
-    const tickProgress = () => {
-      if (!padActiveSource || padActiveSource !== src || !context) return;
-      const elapsed = Math.max(0, context.currentTime - startedAt);
-      const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
-      if (bar) bar.style.width = `${pct}%`;
-      if (cur) cur.textContent = timeText(elapsed);
-      if (elapsed < duration) {
-        padRafId = requestAnimationFrame(tickProgress);
-      }
-    };
-    padRafId = requestAnimationFrame(tickProgress);
-
-    src.onended = () => {
-      if (padActiveSource === src) {
-        padActiveSource = null;
-      }
-      cancelAnimationFrame(padRafId);
-      if (bar) bar.style.width = '0%';
-      if (cur) cur.textContent = '0:00';
-      if (stateEl) stateEl.textContent = 'Ready';
-    };
-  });
-
-  $('#stopPad')?.addEventListener('click', stopPadPlayback);
 
   // --------------------------------------------------
   // USB INTERFACE ROUTING (IN 1 / IN 2) + GUEST POWER + AUDIO MODAL
@@ -3119,7 +2993,6 @@
   });
 
   $('#resetButton')?.addEventListener('click', () => {
-    stopPadPlayback();
     setMixerHiddenState(false);
     shortcutKeyOffset = 0;
 
@@ -3512,13 +3385,7 @@
     clearTimeout(usbState.refreshTimer);
     closeBottomLabelEditor();
     window.stopBrowserPcm();
-    stopPadPlayback();
     disconnectUsbInterfaceGraph();
-
-    if (padUrl) {
-      URL.revokeObjectURL(padUrl);
-      padUrl = null;
-    }
 
     for (const ch of micChannelIds) {
       disconnectChannelMic(ch);
