@@ -35,18 +35,11 @@ jobs:
           mkdir -p android/app/src/main/res/drawable
           cat << 'EOF' > android/app/src/main/res/drawable/bg_white_split_bar.xml
           <?xml version="1.0" encoding="utf-8"?>
-          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-              <item android:background="#14171c" />
-              <item
-                  android:width="112dp"
-                  android:height="5dp"
-                  android:gravity="center">
-                  <shape android:shape="rectangle">
-                      <solid android:color="#ffffff" />
-                      <corners android:radius="999dp" />
-                  </shape>
-              </item>
-          </layer-list>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#FFFFFF" />
+              <corners android:radius="999dp" />
+          </shape>
           EOF
 
           mkdir -p android/app/src/main/java/com/sigitalll/mixer
@@ -244,7 +237,7 @@ jobs:
 
               private WebView browserWebView;
               private LinearLayout browserPanel;
-              private View splitDivider;
+              private FrameLayout splitDivider;
               private FrameLayout mainWebViewContainer;
               private EditText urlInput;
               private ProgressBar pageProgressBar;
@@ -317,7 +310,7 @@ jobs:
 
                       LinearLayout splitRoot = new LinearLayout(this);
                       splitRoot.setOrientation(LinearLayout.VERTICAL);
-                      splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
+                      splitRoot.setBackgroundColor(Color.parseColor("#000000"));
 
                       browserPanel = buildBrowserPanel();
                       splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
@@ -326,24 +319,39 @@ jobs:
                           defaultSplitWeight
                       ));
 
-                      splitDivider = new View(this);
-                      splitDivider.setClickable(true);
-                      splitDivider.setFocusable(true);
-                      try {
-                          splitDivider.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
-                      } catch (Exception ignored) {
-                          splitDivider.setBackgroundColor(Color.parseColor("#3a404a"));
-                      }
-                      splitRoot.addView(splitDivider, new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          dp(22)
-                      ));
-
                       mainWebViewContainer = new FrameLayout(this);
+                      mainWebViewContainer.setBackgroundColor(Color.parseColor("#0d0f12"));
                       mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           ViewGroup.LayoutParams.MATCH_PARENT
                       ));
+
+                      splitDivider = new FrameLayout(this);
+                      splitDivider.setClickable(true);
+                      splitDivider.setFocusable(true);
+                      splitDivider.setBackgroundColor(Color.TRANSPARENT);
+
+                      View whitePill = new View(this);
+                      whitePill.setClickable(false);
+                      whitePill.setFocusable(false);
+                      try {
+                          whitePill.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
+                      } catch (Exception ignored) {
+                          whitePill.setBackgroundColor(Color.WHITE);
+                      }
+
+                      FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(56), dp(4));
+                      pillParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+                      pillParams.topMargin = dp(6);
+                      splitDivider.addView(whitePill, pillParams);
+
+                      FrameLayout.LayoutParams touchZoneParams = new FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          dp(24)
+                      );
+                      touchZoneParams.gravity = Gravity.TOP;
+                      mainWebViewContainer.addView(splitDivider, touchZoneParams);
+
                       splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           0,
@@ -615,6 +623,7 @@ jobs:
                   LinearLayout panel = new LinearLayout(this);
                   panel.setOrientation(LinearLayout.VERTICAL);
                   panel.setBackgroundColor(Color.parseColor("#1f2124"));
+                  panel.setPadding(0, dp(24), 0, 0);
 
                   LinearLayout toolbar = new LinearLayout(this);
                   toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -867,7 +876,7 @@ jobs:
 
                   splitDivider.setOnTouchListener((v, event) -> {
                       if (browserPanel.getVisibility() != View.VISIBLE) return false;
-                      View parent = (View) v.getParent();
+                      View parent = (View) mainWebViewContainer.getParent();
                       int parentHeight = parent != null ? parent.getHeight() : 0;
                       if (parentHeight <= 0) return false;
 
