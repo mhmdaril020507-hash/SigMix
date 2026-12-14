@@ -82,9 +82,9 @@
   let dragGhostEl = null;
   let activeDragState = null;
 
-  function getMixerCore() {
-    return window.__sigitalllCore || null;
-  }
+function getMixerCore() {
+  return window.__sigitalllPadCore || window.__sigitalllCore || null;
+}
 
   function getCoreChannel6Input() {
     const core = getMixerCore();
@@ -308,21 +308,24 @@
     return Math.pow(10, (over * 10) / 20);
   }
 
-  function updateOutputBusGain() {
-    if (!masterBusGain || !audioCtx) return;
-    const audible = isChannel6Audible();
-    const targetGain = !audible ? 0 : faderToLinearGain(faderPercent);
-    masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
+function updateOutputBusGain() {
+  if (!masterBusGain || !audioCtx) return;
+  const targetGain = routedToCoreCh6 ?
+    1 :
+    (isChannel6Audible() ? faderToLinearGain(faderPercent) : 0);
+  masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
+}
+function updateChannel6Pan() {
+  if (!channelPanner || !audioCtx) return;
+  if (routedToCoreCh6) {
+    channelPanner.pan.setTargetAtTime(0, audioCtx.currentTime, 0.015);
+    return;
   }
-
-  function updateChannel6Pan() {
-    if (!channelPanner || !audioCtx) return;
-    const panInput = document.querySelector('input[data-pan="6"]');
-    if (!panInput) return;
-    const panVal = Math.max(-1, Math.min(1, (parseFloat(panInput.value) || 0) / 100));
-    channelPanner.pan.setTargetAtTime(panVal, audioCtx.currentTime, 0.015);
-  }
-
+  const panInput = document.querySelector('input[data-pan="6"]');
+  if (!panInput) return;
+  const panVal = Math.max(-1, Math.min(1, (parseFloat(panInput.value) || 0) / 100));
+  channelPanner.pan.setTargetAtTime(panVal, audioCtx.currentTime, 0.015);
+}
   function startMeterLoop() {
     if (meterRafId) return;
     lastMeterTick = performance.now();
@@ -332,6 +335,10 @@
       const meterR = document.getElementById("meter6R");
       const dtSec = Math.max(0.001, Math.min(0.05, (now - lastMeterTick) / 1000));
       lastMeterTick = now;
+      if (routedToCoreCh6) {
+  meterRafId = requestAnimationFrame(tick);
+  return;
+}
 
       let targetPct = 0;
 
@@ -975,8 +982,8 @@
     try {
       const clamped = Math.max(0, Math.min(100, parseFloat(pct) || 0));
       faderPercent = clamped;
-      ensureAudioGraph();
-      updateOutputBusGain();
+      if (audioCtx) ensureAudioGraph();
+updateOutputBusGain();
 
       if (padMasterVol && source !== "panel") {
         padMasterVol.value = String(clamped);
@@ -1121,4 +1128,6 @@
   bindChannel6Controls();
   renderPads();
   startMeterLoop();
+  
+  
 })();
