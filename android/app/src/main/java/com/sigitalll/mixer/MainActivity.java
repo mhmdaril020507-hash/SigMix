@@ -120,77 +120,76 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
 
         // Jaga layar tetap menyala selama live streaming / mixing
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        setupAudioSystem();
-        setupBackNavigation();
+setupAudioSystem();
+setupBackNavigation();
 
-        try {
-            ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
-        } catch (Exception e) {
-            Log.e(TAG, "Gagal start MediaCaptureService", e);
-        }
+try {
+    ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
+} catch (Exception e) {
+    Log.e(TAG, "Gagal start MediaCaptureService", e);
+}
 
-        try {
-            ViewGroup contentRoot = findViewById(android.R.id.content);
-            if (contentRoot == null || contentRoot.getChildCount() == 0) {
-                return;
-            }
-
-            View originalCapRoot = contentRoot.getChildAt(0);
-            contentRoot.removeView(originalCapRoot);
-
-            LinearLayout splitRoot = new LinearLayout(this);
-            splitRoot.setOrientation(LinearLayout.VERTICAL);
-            splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
-
-            browserPanel = buildBrowserPanel();
-            splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                defaultSplitWeight
-            ));
-
-            splitDividerContainer = buildSplitDividerBar();
-            splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(22)
-            ));
-
-            mainWebViewContainer = new FrameLayout(this);
-            mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-            splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f - defaultSplitWeight
-            ));
-
-            contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-
-            setupSplitDivider();
-
-            splitRoot.post(() -> {
-                try {
-                    WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
-                    if (capWebView != null) {
-                        capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
-                    }
-                    initBrowserWebView();
-                    notifyNativeUsbDevicesChanged();
-                } catch (Exception e) {
-                    Log.e(TAG, "Gagal init WebView tertunda", e);
-                }
-            });
-        } catch (Exception e) {
-            Log.e(TAG, "Gagal inisialisasi MainActivity", e);
-        }
+try {
+    ViewGroup contentRoot = findViewById(android.R.id.content);
+    if (contentRoot == null || contentRoot.getChildCount() == 0) {
+        return;
     }
+
+    View originalCapRoot = contentRoot.getChildAt(0);
+    contentRoot.removeView(originalCapRoot);
+
+    LinearLayout splitRoot = new LinearLayout(this);
+    splitRoot.setOrientation(LinearLayout.VERTICAL);
+    splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
+
+    browserPanel = buildBrowserPanel();
+    splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        0,
+        defaultSplitWeight
+    ));
+
+    splitDividerContainer = buildSplitDividerBar();
+    splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        dp(22)
+    ));
+
+    mainWebViewContainer = new FrameLayout(this);
+    mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+    ));
+    splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        0,
+        1f - defaultSplitWeight
+    ));
+
+    contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT
+    ));
+
+    setupSplitDivider();
+
+    splitRoot.post(() -> {
+        try {
+            WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+            if (capWebView != null) {
+                capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
+            }
+            initBrowserWebView();
+            notifyNativeUsbDevicesChanged();
+        } catch (Exception e) {
+            Log.e(TAG, "Gagal init WebView tertunda", e);
+        }
+    });
+} catch (Exception e) {
+    Log.e(TAG, "Gagal inisialisasi MainActivity", e);
+}
 
     private View buildSplitDividerBar() {
         FrameLayout container = new FrameLayout(this);
