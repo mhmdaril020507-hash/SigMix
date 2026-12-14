@@ -71,6 +71,8 @@
   let meterDataArray = null;
   let meterRafId = null;
   let routedToCoreCh6 = false;
+  let peakHoldPct = 0;
+  let lastMeterTick = 0;
 
   let faderPercent = 78;
   let isSyncingLevel = false;
@@ -87,7 +89,7 @@
   function getCoreChannel6Input() {
     const core = getMixerCore();
     if (!core) return null;
-    const ctx = typeof core.getContext === "function" ? core.getContext() : null;
+    const ctx = typeof core.getContext === "function" ? core.getContext() : (core.context || null);
     const ch6 = core.channels && typeof core.channels.get === "function" ? core.channels.get(6) : null;
     if (ctx && ch6 && ch6.input) {
       return { ctx, input: ch6.input, ch6 };
@@ -213,31 +215,38 @@
     return dragGhostEl;
   }
 
+  function wireMeterAndBus(ctx, destinationNode, isCore) {
+    audioCtx = ctx;
+    routedToCoreCh6 = isCore;
+    padTrimGain = audioCtx.createGain();
+    masterBusGain = audioCtx.createGain();
+    channelPanner = typeof audioCtx.createStereoPanner === "function"
+      ? audioCtx.createStereoPanner()
+      : null;
+
+    meterAnalyser = audioCtx.createAnalyser();
+    meterAnalyser.fftSize = 256;
+    meterAnalyser.smoothingTimeConstant = 0.55;
+    meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
+
+    padTrimGain.connect(meterAnalyser);
+    padTrimGain.connect(masterBusGain);
+    if (channelPanner) {
+      masterBusGain.connect(channelPanner);
+      channelPanner.connect(destinationNode);
+    } else {
+      masterBusGain.connect(destinationNode);
+    }
+    updateOutputBusGain();
+    updateChannel6Pan();
+  }
+
   function ensureAudioGraph() {
     const coreTarget = getCoreChannel6Input();
     if (coreTarget) {
       const { ctx, input } = coreTarget;
       if (!audioCtx || audioCtx !== ctx || !routedToCoreCh6) {
-        audioCtx = ctx;
-        padTrimGain = audioCtx.createGain();
-        masterBusGain = audioCtx.createGain();
-        channelPanner = typeof audioCtx.createStereoPanner === "function"
-          ? audioCtx.createStereoPanner()
-          : null;
-        meterAnalyser = audioCtx.createAnalyser();
-        meterAnalyser.fftSize = 256;
-        meterAnalyser.smoothingTimeConstant = 0.65;
-        meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
-
-        padTrimGain.connect(meterAnalyser);
-        padTrimGain.connect(masterBusGain);
-        if (channelPanner) {
-          masterBusGain.connect(channelPanner);
-          channelPanner.connect(input);
-        } else {
-          masterBusGain.connect(input);
-        }
-        routedToCoreCh6 = true;
+        wireMeterAndBus(ctx, input, true);
       }
       if (audioCtx.state === "suspended") {
         audioCtx.resume().catch(() => {});
@@ -247,33 +256,11 @@
       return audioCtx;
     }
 
-    if (!audioCtx || routedToCoreCh6) {
+    if (!audioCtx || routedToCoreCh6 || audioCtx.state === "closed") {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
-      audioCtx = new Ctx();
-      routedToCoreCh6 = false;
-
-      padTrimGain = audioCtx.createGain();
-      masterBusGain = audioCtx.createGain();
-      channelPanner = typeof audioCtx.createStereoPanner === "function"
-        ? audioCtx.createStereoPanner()
-        : null;
-
-      meterAnalyser = audioCtx.createAnalyser();
-      meterAnalyser.fftSize = 256;
-      meterAnalyser.smoothingTimeConstant = 0.65;
-      meterDataArray = new Uint8Array(meterAnalyser.frequencyBinCount);
-
-      padTrimGain.connect(meterAnalyser);
-      padTrimGain.connect(masterBusGain);
-      if (channelPanner) {
-        masterBusGain.connect(channelPanner);
-        channelPanner.connect(audioCtx.destination);
-      } else {
-        masterBusGain.connect(audioCtx.destination);
-      }
-      updateOutputBusGain();
-      updateChannel6Pan();
+      const localCtx = new Ctx();
+      wireMeterAndBus(localCtx, localCtx.destination, false);
     }
 
     if (audioCtx.state === "suspended") {
@@ -338,28 +325,44 @@
 
   function startMeterLoop() {
     if (meterRafId) return;
-    const meterL = document.getElementById("meter6L");
-    const meterR = document.getElementById("meter6R");
+    lastMeterTick = performance.now();
 
-    function tick() {
-      let levelPct = 0;
+    function tick(now) {
+      const meterL = document.getElementById("meter6L");
+      const meterR = document.getElementById("meter6R");
+      const dtSec = Math.max(0.001, Math.min(0.05, (now - lastMeterTick) / 1000));
+      lastMeterTick = now;
+
+      let targetPct = 0;
 
       if (meterAnalyser && meterDataArray && activeVoices.size > 0) {
         meterAnalyser.getByteTimeDomainData(meterDataArray);
         let sumSq = 0;
+        let peakAbs = 0;
         for (let i = 0; i < meterDataArray.length; i++) {
           const v = (meterDataArray[i] - 128) / 128;
           sumSq += v * v;
+          const absV = Math.abs(v);
+          if (absV > peakAbs) peakAbs = absV;
         }
         const rms = Math.sqrt(sumSq / meterDataArray.length);
-        const db = 20 * Math.log10(Math.max(rms, 1e-5));
-        const rawPct = Math.max(0, Math.min(100, ((db + 48) / 48) * 100));
-        const gainScale = isChannel6Audible() ? Math.min(1, faderToLinearGain(faderPercent)) : 0;
-        levelPct = rawPct * gainScale;
+        const signalMetric = Math.max(rms * 1.45, peakAbs * 0.72);
+        const db = 20 * Math.log10(Math.max(signalMetric, 1e-5));
+        const rawPct = Math.max(0, Math.min(100, ((db + 58) / 58) * 100));
+        const gainScale = isChannel6Audible() ? Math.min(1.25, faderToLinearGain(faderPercent)) : 0;
+        targetPct = Math.min(100, rawPct * Math.max(0.15, gainScale));
       }
 
-      if (meterL) meterL.style.height = `${levelPct.toFixed(1)}%`;
-      if (meterR) meterR.style.height = `${(levelPct * 0.96).toFixed(1)}%`;
+      if (targetPct >= peakHoldPct) {
+        peakHoldPct = targetPct;
+      } else {
+        const decay = 1 - Math.exp(-dtSec / 0.22);
+        peakHoldPct = Math.max(targetPct, peakHoldPct - (peakHoldPct - targetPct) * decay);
+        if (peakHoldPct < 0.2) peakHoldPct = 0;
+      }
+
+      if (meterL) meterL.style.height = `${peakHoldPct.toFixed(1)}%`;
+      if (meterR) meterR.style.height = `${(peakHoldPct * 0.96).toFixed(1)}%`;
 
       meterRafId = requestAnimationFrame(tick);
     }
