@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
@@ -13,10 +14,12 @@ import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.util.Log;
 import android.view.Gravity;
@@ -39,6 +42,8 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -47,6 +52,10 @@ import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URLEncoder;
 import java.util.HashSet;
 import java.util.Locale;
@@ -73,6 +82,8 @@ public class MainActivity extends BridgeActivity {
     private EditText urlInput;
     private ProgressBar pageProgressBar;
     private Button btnDesktopMode;
+
+    private ActivityResultLauncher<String[]> audioFilePickerLauncher;
 
     private boolean isExpanded = false;
     private boolean isDesktopMode = false;
@@ -117,6 +128,11 @@ public class MainActivity extends BridgeActivity {
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        audioFilePickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            this::handlePickedAudioUri
+        );
+
         super.onCreate(savedInstanceState);
 
         // Jaga layar tetap menyala selama live streaming / mixing
@@ -192,6 +208,90 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void handlePickedAudioUri(Uri uri) {
+        if (uri == null || browserWebView == null) return;
+        try {
+            getContentResolver().takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+        } catch (Exception ignored) {}
+
+        String displayName = resolveAudioDisplayName(uri);
+        File cachedFile = copyUriToAudioCache(uri, displayName);
+        String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
+        String safeTitle = escapeHtml(displayName != null ? displayName : "File Audio");
+        String safeSrc = escapeHtml(mediaSrc);
+
+        String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
+            ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
+            "audio{width:100%;max-width:440px}</style></head><body>" +
+            "<div class='title'>" + safeTitle + "</div>" +
+            "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
+            "</body></html>";
+
+        resetBrowserAudioBridge();
+        if (urlInput != null) {
+            urlInput.setText(displayName != null ? displayName : mediaSrc);
+        }
+        browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
+    }
+
+    private String resolveAudioDisplayName(Uri uri) {
+        if (uri == null) return null;
+        try (Cursor cursor = getContentResolver().query(
+                uri,
+                new String[]{OpenableColumns.DISPLAY_NAME},
+                null,
+                null,
+                null
+        )) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    return cursor.getString(idx);
+                }
+            }
+        } catch (Exception ignored) {}
+        return uri.getLastPathSegment();
+    }
+
+    private File copyUriToAudioCache(Uri uri, String displayName) {
+        if (uri == null) return null;
+        try {
+            File cacheDir = new File(getCacheDir(), "picked_audio");
+            if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+                return null;
+            }
+            String cleanName = (displayName != null ? displayName : "audio_track")
+                    .replaceAll("[^a-zA-Z0-9._-]", "_");
+            File target = new File(cacheDir, cleanName);
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream out = new FileOutputStream(target)) {
+                if (in == null) return null;
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                }
+                out.flush();
+            }
+            return target;
+        } catch (Exception e) {
+            Log.e(TAG, "Gagal menyalin audio ke cache", e);
+            return null;
+        }
+    }
+
+    private String escapeHtml(String raw) {
+        if (raw == null) return "";
+        return raw.replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+                  .replace("\"", "&quot;");
+    }
+
     private View buildSplitDividerBar() {
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(Color.TRANSPARENT);
@@ -232,13 +332,12 @@ public class MainActivity extends BridgeActivity {
         notifyNativeUsbDevicesChanged();
     }
 
-   @Override
-public void onPause() {
-    super.onPause();
-    // Sengaja tidak memanggil browserWebView.onPause()
-    // supaya audio browser tetap berjalan saat app kehilangan fokus.
-}
-    
+    @Override
+    public void onPause() {
+        super.onPause();
+        // Sengaja tidak memanggil browserWebView.onPause()
+        // supaya audio browser tetap berjalan saat app kehilangan fokus.
+    }
 
     private SharedPreferences getNativePrefs() {
         return getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -485,6 +584,9 @@ public void onPause() {
         Button btnReload = makeNavButton("↻", 15f);
         Button btnHome = makeNavButton("⌂", 15f);
 
+        Button btnPickFile = makeNavButton("File", 10f);
+        btnPickFile.setTextColor(Color.parseColor("#c7fa54"));
+
         urlInput = new EditText(this);
         urlInput.setHint("Cari atau ketik URL...");
         urlInput.setHintTextColor(Color.parseColor("#9aa0a6"));
@@ -512,6 +614,7 @@ public void onPause() {
         toolbar.addView(btnForward, new LinearLayout.LayoutParams(dp(30), dp(34)));
         toolbar.addView(btnReload, new LinearLayout.LayoutParams(dp(30), dp(34)));
         toolbar.addView(btnHome, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        toolbar.addView(btnPickFile, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
         LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(0, dp(32), 1f);
         urlParams.setMargins(dp(4), 0, dp(4), 0);
@@ -553,6 +656,13 @@ public void onPause() {
             if (browserWebView != null) browserWebView.reload();
         });
         btnHome.setOnClickListener(v -> loadHomePage());
+
+        btnPickFile.setOnClickListener(v -> {
+            setBrowserPanelVisible(true);
+            if (audioFilePickerLauncher != null) {
+                audioFilePickerLauncher.launch(new String[]{"audio/*"});
+            }
+        });
 
         btnDesktopMode.setOnClickListener(v -> {
             isDesktopMode = !isDesktopMode;
@@ -859,10 +969,8 @@ public void onPause() {
             "  proc.onaudioprocess = function(ev) {" +
             "    if (el.paused || el.ended) return;" +
             "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
-          "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
-"    window.__sigitalllLastPcmAt = Date.now();" +
-            
-           
+            "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+            "    window.__sigitalllLastPcmAt = Date.now();" +
             "    var l = ev.inputBuffer.getChannelData(0);" +
             "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
             "    var len = l.length;" +
