@@ -47,13 +47,11 @@
   let playerUrl = null;
   let toastTimer = 0;
 
-  // State khusus Channel 6 (PAD / Soundboard)
   let padBuffer = null;
   let padActiveSource = null;
   let padUrl = null;
   let padRafId = 0;
 
-  // Bus khusus Channel 3 (Browser / Stream)
   let browserInputGain = null;
   let browserSourceLevel = 1.5;
   let browserPcmNextTime = 0;
@@ -61,10 +59,8 @@
   let browserPcmSources = [];
   let lastBrowserPcmPushAt = 0;
 
-  // Guard sinkronisasi 2 arah Fader Channel 3 <-> Volume Browser
   let isSyncingCh3Browser = false;
 
-  // Pengaturan tersimpan dari halaman Settings
   const SETTINGS_STORAGE_KEY = 'sigitalll_mixer_settings_v1';
   function readSavedMixerSettings() {
     try {
@@ -80,7 +76,6 @@
 
   const initialMixerSettings = readSavedMixerSettings();
 
-  // Target jitter rendah (60ms default) agar input PCM browser tidak telat
   let browserPcmJitterTarget = Math.max(
     0.02,
     Math.min(0.35, Number(initialMixerSettings.jitterPreset) || 0.06)
@@ -97,12 +92,348 @@
     mixerAutoResumeEnabled = Boolean(enabled);
   };
 
-  // State auto-ducking
   let currentDuckDepth = 0;
 
-  // Scratch buffer untuk menghindari alokasi memori berulang di loop meter/gate
   const meterScratchBuffer = new Float32Array(256);
   const gateScratchBuffer = new Float32Array(256);
+
+  // --------------------------------------------------
+  // MODUL TERPISAH UNTUK CHANNEL 1 & 2 (USB SPLIT, GATE & FX)
+  // --------------------------------------------------
+
+  let activeInputRoute = '1';
+
+  const ch12Module = {
+    ids: [1, 2],
+
+    getTargets(sourceCh = null) {
+      if (activeInputRoute === '2') return [2];
+      if (activeInputRoute === '1+2') return [1, 2];
+      return sourceCh === 2 ? [2] : [1];
+    },
+
+    wireUsbSplitter(ctx, sourceNode, splitterNode) {
+      if (!ctx || !sourceNode) return splitterNode;
+      const ch1 = channels.get(1);
+      const ch2 = channels.get(2);
+      if (!ch1 || !ch2) return splitterNode;
+
+      let splitter = splitterNode;
+      if (!splitter) {
+        splitter = ctx.createChannelSplitter(2);
+        sourceNode.connect(splitter);
+      }
+
+      try {
+        splitter.disconnect();
+      } catch (_) {}
+
+      if (activeInputRoute === '1') {
+        splitter.connect(ch1.input, 0);
+      } else if (activeInputRoute === '2') {
+        splitter.connect(ch2.input, 1);
+      } else {
+        splitter.connect(ch1.input, 0);
+        splitter.connect(ch2.input, 1);
+      }
+
+      return splitter;
+    },
+
+    buildGraph(ctx, number, sum) {
+      const input = ctx.createGain();
+
+      const humCut = ctx.createBiquadFilter();
+      humCut.type = 'highpass';
+      humCut.frequency.value = 80;
+      humCut.Q.value = 0.707;
+
+      const hissCut = ctx.createBiquadFilter();
+      hissCut.type = 'lowpass';
+      hissCut.frequency.value = 14500;
+      hissCut.Q.value = 0.707;
+
+      const micGuardComp = ctx.createDynamicsCompressor();
+      micGuardComp.threshold.value = -14;
+      micGuardComp.knee.value = 8;
+      micGuardComp.ratio.value = 4;
+      micGuardComp.attack.value = 0.003;
+      micGuardComp.release.value = 0.12;
+
+      const gateGain = ctx.createGain();
+      gateGain.gain.value = 1.0;
+
+      const gateAnalyser = ctx.createAnalyser();
+      gateAnalyser.fftSize = 256;
+      gateAnalyser.smoothingTimeConstant = 0.2;
+
+      input.connect(humCut);
+      humCut.connect(hissCut);
+      hissCut.connect(micGuardComp);
+      micGuardComp.connect(gateAnalyser);
+      micGuardComp.connect(gateGain);
+
+      const insertOut = ctx.createGain();
+
+      const stripHpf = ctx.createBiquadFilter();
+      stripHpf.type = 'highpass';
+      stripHpf.frequency.value = 90;
+      const stripComp = ctx.createDynamicsCompressor();
+      stripComp.threshold.value = -20;
+      stripComp.knee.value = 10;
+      stripComp.ratio.value = 3.5;
+      stripComp.attack.value = 0.004;
+      stripComp.release.value = 0.14;
+      stripHpf.connect(stripComp);
+
+      const tuneFilter = ctx.createBiquadFilter();
+      tuneFilter.type = 'peaking';
+      tuneFilter.frequency.value = 2800;
+      tuneFilter.Q.value = 1.6;
+      tuneFilter.gain.value = 3.5;
+
+      const distShaper = ctx.createWaveShaper();
+      const distCurve = new Float32Array(2048);
+      for (let i = 0; i < distCurve.length; i++) {
+        const x = (i * 2) / (distCurve.length - 1) - 1;
+        distCurve[i] = Math.tanh(x * 4.5);
+      }
+      distShaper.curve = distCurve;
+      distShaper.oversample = '2x';
+      const distTrim = ctx.createGain();
+      distTrim.gain.value = 0.65;
+      distShaper.connect(distTrim);
+
+      const megaFilter = ctx.createBiquadFilter();
+      megaFilter.type = 'bandpass';
+      megaFilter.frequency.value = 1400;
+      megaFilter.Q.value = 2.4;
+      const megaGain = ctx.createGain();
+      megaGain.gain.value = 1.8;
+      megaFilter.connect(megaGain);
+
+      const tremGain = ctx.createGain();
+      tremGain.gain.value = 1.0;
+      const tremLfo = ctx.createOscillator();
+      const tremDepth = ctx.createGain();
+      tremLfo.frequency.value = 5.5;
+      tremDepth.gain.value = 0.35;
+      tremLfo.connect(tremDepth);
+      tremDepth.connect(tremGain.gain);
+      tremLfo.start();
+
+      const insertAutoPan = ctx.createStereoPanner();
+      const panLfo = ctx.createOscillator();
+      const panDepth = ctx.createGain();
+      panLfo.frequency.value = 0.6;
+      panDepth.gain.value = 0.6;
+      panLfo.connect(panDepth);
+      panDepth.connect(insertAutoPan.pan);
+      panLfo.start();
+
+      const inserts = {
+        state: {
+          strip: false,
+          tune: false,
+          dist: false,
+          mega: false,
+          trem: false,
+          pan: false
+        },
+        nodes: {
+          strip: { in: stripHpf, out: stripComp },
+          tune: { in: tuneFilter, out: tuneFilter },
+          dist: { in: distShaper, out: distTrim },
+          mega: { in: megaFilter, out: megaGain },
+          trem: { in: tremGain, out: tremGain },
+          pan: { in: insertAutoPan, out: insertAutoPan }
+        },
+        insertOut,
+        rebuild() {
+          try {
+            gateGain.disconnect();
+            stripComp.disconnect();
+            tuneFilter.disconnect();
+            distTrim.disconnect();
+            megaGain.disconnect();
+            tremGain.disconnect();
+            insertAutoPan.disconnect();
+          } catch (_) {}
+
+          let cursor = gateGain;
+          const order = ['strip', 'tune', 'dist', 'mega', 'trem', 'pan'];
+          for (const key of order) {
+            if (this.state[key]) {
+              cursor.connect(this.nodes[key].in);
+              cursor = this.nodes[key].out;
+            }
+          }
+          cursor.connect(insertOut);
+        }
+      };
+
+      inserts.rebuild();
+      insertOut.connect(sum);
+
+      const delay = ctx.createDelay(1.0);
+      const feedback = ctx.createGain();
+      const echo = ctx.createGain();
+      delay.delayTime.value = 0.22;
+      feedback.gain.value = 0.22;
+      echo.gain.value = 0;
+      insertOut.connect(delay);
+      delay.connect(feedback);
+      feedback.connect(delay);
+      delay.connect(echo);
+      echo.connect(sum);
+
+      const reverb = ctx.createConvolver();
+      const reverbWet = ctx.createGain();
+      reverb.buffer = makeImpulse();
+      reverbWet.gain.value = 0;
+      insertOut.connect(reverb);
+      reverb.connect(reverbWet);
+      reverbWet.connect(sum);
+
+      const chorusDelay = ctx.createDelay(0.1);
+      const chorusWet = ctx.createGain();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      chorusDelay.delayTime.value = 0.024;
+      chorusWet.gain.value = 0;
+      lfo.frequency.value = 0.75;
+      depth.gain.value = 0.007;
+      lfo.connect(depth);
+      depth.connect(chorusDelay.delayTime);
+      lfo.start();
+      insertOut.connect(chorusDelay);
+      chorusDelay.connect(chorusWet);
+      chorusWet.connect(sum);
+
+      const shaper = ctx.createWaveShaper();
+      const harmWet = ctx.createGain();
+      const curve = new Float32Array(2048);
+      for (let i = 0; i < curve.length; i++) {
+        const x = (i * 2) / (curve.length - 1) - 1;
+        curve[i] = Math.tanh(x * 2.2);
+      }
+      shaper.curve = curve;
+      shaper.oversample = '2x';
+      harmWet.gain.value = 0;
+      insertOut.connect(shaper);
+      shaper.connect(harmWet);
+      harmWet.connect(sum);
+
+      return {
+        input,
+        gateGain,
+        gateAnalyser,
+        gateOpen: true,
+        inserts,
+        effects: {
+          echo,
+          reverb: reverbWet,
+          chorus: chorusWet,
+          harm: harmWet
+        }
+      };
+    },
+
+    updateGate(graph, dtSec) {
+      if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
+
+      const hasMic = graph.sources.some(item => item.kind === 'mic');
+      const hasUsbOnCh12 = usbState.connected && (graph.number === 1 || graph.number === 2);
+
+      if (!hasMic && !hasUsbOnCh12) {
+        graph.gateOpen = false;
+        graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
+        return;
+      }
+
+      const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
+        ? gateScratchBuffer
+        : new Float32Array(graph.gateAnalyser.fftSize);
+      graph.gateAnalyser.getFloatTimeDomainData(data);
+
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        sum += data[i] * data[i];
+      }
+      const rms = Math.sqrt(sum / data.length);
+
+      const openThreshold = 0.004;
+      const closeThreshold = 0.002;
+      const now = performance.now();
+
+      if (rms >= openThreshold) {
+        graph.gateOpen = true;
+        graph.gateHoldUntil = now + 240;
+      } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
+        graph.gateOpen = false;
+      }
+
+      const target = graph.gateOpen ? 1.0 : 0.0;
+      const tc = graph.gateOpen ? 0.003 : 0.08;
+      const current = graph.gateGain.gain.value;
+      const alpha = 1 - Math.exp(-dtSec / tc);
+      const next = current + (target - current) * alpha;
+
+      graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.003);
+    },
+
+    updateVisualState() {
+      this.ids.forEach(ch => {
+        const strip = $(`.channel-strip[data-channel="${ch}"]`);
+        if (!strip) return;
+        strip.classList.toggle('usb-connected', usbState.connected);
+        const bottomLabel = $('.channel-bottom-label', strip);
+        if (bottomLabel && !bottomLabel.dataset.customBg) {
+          bottomLabel.textContent = usbState.connected ? `MIC ${ch} · USB` : `MIC ${ch}`;
+        }
+      });
+    },
+
+    async autoEnable(enableMicStream = false) {
+      for (const n of this.ids) {
+        const strip = $(`.channel-strip[data-channel="${n}"]`);
+        const fader = $(`.channel-fader[data-channel="${n}"]`);
+        const muteBtn = strip ? $('.mix-toggle.mute-toggle', strip) : null;
+
+        if (muteBtn) {
+          muteBtn.classList.remove('active');
+        }
+
+        const targetLevel = Number(fader?.value || defaults[n]?.level || 78);
+        if (fader) {
+          fader.value = String(targetLevel);
+        }
+
+        const graph = channels.get(n);
+        if (graph) {
+          graph.mute = false;
+          graph.level = targetLevel;
+        }
+
+        setFader(n, targetLevel);
+      }
+
+      await startAudio().catch(() => {});
+      refreshChannelGains();
+      masterOutputGain();
+      syncShortcutPanelState();
+
+      if (enableMicStream) {
+        for (const n of this.ids) {
+          const graph = channels.get(n);
+          const hasMic = graph?.sources?.some(item => item.kind === 'mic');
+          if (!hasMic) {
+            await connectMic(n).catch(() => {});
+          }
+        }
+      }
+    }
+  };
 
   // --------------------------------------------------
   // NOTIFICATION
@@ -322,21 +653,9 @@
     return luminance > 0.42 ? '#14171b' : '#f3f5f7';
   }
 
-  // --------------------------------------------------
-  // INPUT TARGET ROUTE (IN 1 / IN 2 / IN 1+2)
-  // --------------------------------------------------
-
-  let activeInputRoute = '1';
-
-  function getTargetChannelsForRoute(sourceCh = null) {
-    if (activeInputRoute === '2') return [2];
-    if (activeInputRoute === '1+2') return [1, 2];
-    return sourceCh === 2 ? [2] : [1];
-  }
-
   function applyFxToRoute(fxName, value, sourceCh = null) {
     if (!fxName) return;
-    const targets = getTargetChannelsForRoute(sourceCh);
+    const targets = ch12Module.getTargets(sourceCh);
     for (const ch of targets) {
       const input = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxName}"]`);
       if (input) {
@@ -352,7 +671,7 @@
       await startAudio();
     }
 
-    const targets = getTargetChannelsForRoute(sourceCh);
+    const targets = ch12Module.getTargets(sourceCh);
     for (const ch of targets) {
       const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insertKey}"]`);
       const graph = channels.get(ch);
@@ -840,20 +1159,47 @@
   // --------------------------------------------------
 
   function makeChannel(number) {
-    const input = context.createGain();
     const sum = context.createGain();
-
     const panner = context.createStereoPanner();
     const splitter = context.createChannelSplitter(2);
 
     const left = context.createAnalyser();
     const right = context.createAnalyser();
 
-    // Smoothing rendah agar meter merespons cepat saat sinyal naik
     left.fftSize = right.fftSize = 256;
     left.smoothingTimeConstant = 0.12;
     right.smoothingTimeConstant = 0.12;
 
+    if (number === 1 || number === 2) {
+      const ch12 = ch12Module.buildGraph(context, number, sum);
+      const graph = {
+        number,
+        input: ch12.input,
+        sum,
+        panner,
+        splitter,
+        left,
+        right,
+        sources: [],
+        mute: false,
+        solo: false,
+        level: defaults[number]?.level ?? 78,
+        gateGain: ch12.gateGain,
+        gateAnalyser: ch12.gateAnalyser,
+        gateOpen: ch12.gateOpen,
+        inserts: ch12.inserts,
+        effects: ch12.effects
+      };
+
+      sum.connect(panner);
+      panner.connect(splitter);
+      splitter.connect(left, 0);
+      splitter.connect(right, 1);
+      panner.connect(masterGain);
+      return graph;
+    }
+
+    const input = context.createGain();
     input.connect(sum);
 
     const graph = {
@@ -872,7 +1218,6 @@
     };
 
     if (micChannelIds.includes(number)) {
-      // Filter bersih untuk memotong rumble/hum dan desis berlebih tanpa membunuh vokal
       const humCut = context.createBiquadFilter();
       humCut.type = 'highpass';
       humCut.frequency.value = 80;
@@ -883,7 +1228,6 @@
       hissCut.frequency.value = 14500;
       hissCut.Q.value = 0.707;
 
-      // Limiter/compressor lembut agar puncak mic tidak memecah/clipping
       const micGuardComp = context.createDynamicsCompressor();
       micGuardComp.threshold.value = -14;
       micGuardComp.knee.value = 8;
@@ -907,185 +1251,11 @@
       hissCut.connect(micGuardComp);
       micGuardComp.connect(gateAnalyser);
       micGuardComp.connect(gateGain);
+      gateGain.connect(sum);
 
       graph.gateGain = gateGain;
       graph.gateAnalyser = gateAnalyser;
       graph.gateOpen = false;
-
-      if (number === 1 || number === 2) {
-        const insertOut = context.createGain();
-
-        const stripHpf = context.createBiquadFilter();
-        stripHpf.type = 'highpass';
-        stripHpf.frequency.value = 90;
-        const stripComp = context.createDynamicsCompressor();
-        stripComp.threshold.value = -20;
-        stripComp.knee.value = 10;
-        stripComp.ratio.value = 3.5;
-        stripComp.attack.value = 0.004;
-        stripComp.release.value = 0.14;
-        stripHpf.connect(stripComp);
-
-        const tuneFilter = context.createBiquadFilter();
-        tuneFilter.type = 'peaking';
-        tuneFilter.frequency.value = 2800;
-        tuneFilter.Q.value = 1.6;
-        tuneFilter.gain.value = 3.5;
-
-        const distShaper = context.createWaveShaper();
-        const distCurve = new Float32Array(2048);
-        for (let i = 0; i < distCurve.length; i++) {
-          const x = (i * 2) / (distCurve.length - 1) - 1;
-          distCurve[i] = Math.tanh(x * 4.5);
-        }
-        distShaper.curve = distCurve;
-        distShaper.oversample = '2x';
-        const distTrim = context.createGain();
-        distTrim.gain.value = 0.65;
-        distShaper.connect(distTrim);
-
-        const megaFilter = context.createBiquadFilter();
-        megaFilter.type = 'bandpass';
-        megaFilter.frequency.value = 1400;
-        megaFilter.Q.value = 2.4;
-        const megaGain = context.createGain();
-        megaGain.gain.value = 1.8;
-        megaFilter.connect(megaGain);
-
-        const tremGain = context.createGain();
-        tremGain.gain.value = 1.0;
-        const tremLfo = context.createOscillator();
-        const tremDepth = context.createGain();
-        tremLfo.frequency.value = 5.5;
-        tremDepth.gain.value = 0.35;
-        tremLfo.connect(tremDepth);
-        tremDepth.connect(tremGain.gain);
-        tremLfo.start();
-
-        const insertAutoPan = context.createStereoPanner();
-        const panLfo = context.createOscillator();
-        const panDepth = context.createGain();
-        panLfo.frequency.value = 0.6;
-        panDepth.gain.value = 0.6;
-        panLfo.connect(panDepth);
-        panDepth.connect(insertAutoPan.pan);
-        panLfo.start();
-
-        graph.inserts = {
-          state: {
-            strip: false,
-            tune: false,
-            dist: false,
-            mega: false,
-            trem: false,
-            pan: false
-          },
-          nodes: {
-            strip: { in: stripHpf, out: stripComp },
-            tune: { in: tuneFilter, out: tuneFilter },
-            dist: { in: distShaper, out: distTrim },
-            mega: { in: megaFilter, out: megaGain },
-            trem: { in: tremGain, out: tremGain },
-            pan: { in: insertAutoPan, out: insertAutoPan }
-          },
-          insertOut,
-          rebuild() {
-            try {
-              gateGain.disconnect();
-              stripComp.disconnect();
-              tuneFilter.disconnect();
-              distTrim.disconnect();
-              megaGain.disconnect();
-              tremGain.disconnect();
-              insertAutoPan.disconnect();
-            } catch (_) {}
-
-            let cursor = gateGain;
-            const order = ['strip', 'tune', 'dist', 'mega', 'trem', 'pan'];
-            for (const key of order) {
-              if (this.state[key]) {
-                cursor.connect(this.nodes[key].in);
-                cursor = this.nodes[key].out;
-              }
-            }
-            cursor.connect(insertOut);
-          }
-        };
-
-        graph.inserts.rebuild();
-        insertOut.connect(sum);
-
-        // Feedback echo dibatasi agar tidak memicu howl/feedback loop
-        const delay = context.createDelay(1.0);
-        const feedback = context.createGain();
-        const echo = context.createGain();
-
-        delay.delayTime.value = 0.22;
-        feedback.gain.value = 0.22;
-        echo.gain.value = 0;
-
-        insertOut.connect(delay);
-        delay.connect(feedback);
-        feedback.connect(delay);
-        delay.connect(echo);
-        echo.connect(sum);
-
-        const reverb = context.createConvolver();
-        const reverbWet = context.createGain();
-
-        reverb.buffer = makeImpulse();
-        reverbWet.gain.value = 0;
-
-        insertOut.connect(reverb);
-        reverb.connect(reverbWet);
-        reverbWet.connect(sum);
-
-        const chorusDelay = context.createDelay(0.1);
-        const chorusWet = context.createGain();
-
-        const lfo = context.createOscillator();
-        const depth = context.createGain();
-
-        chorusDelay.delayTime.value = 0.024;
-        chorusWet.gain.value = 0;
-        lfo.frequency.value = 0.75;
-        depth.gain.value = 0.007;
-
-        lfo.connect(depth);
-        depth.connect(chorusDelay.delayTime);
-        lfo.start();
-
-        insertOut.connect(chorusDelay);
-        chorusDelay.connect(chorusWet);
-        chorusWet.connect(sum);
-
-        const shaper = context.createWaveShaper();
-        const harmWet = context.createGain();
-
-        const curve = new Float32Array(2048);
-
-        for (let i = 0; i < curve.length; i++) {
-          const x = (i * 2) / (curve.length - 1) - 1;
-          curve[i] = Math.tanh(x * 2.2);
-        }
-
-        shaper.curve = curve;
-        shaper.oversample = '2x';
-        harmWet.gain.value = 0;
-
-        insertOut.connect(shaper);
-        shaper.connect(harmWet);
-        harmWet.connect(sum);
-
-        graph.effects = {
-          echo,
-          reverb: reverbWet,
-          chorus: chorusWet,
-          harm: harmWet
-        };
-      } else {
-        gateGain.connect(sum);
-      }
     } else if (number === 3 || number === 4) {
       const insertOut = context.createGain();
 
@@ -1302,7 +1472,7 @@
     if (!input) return;
 
     const n = Number(input.dataset.channel);
-    if (n !== 1 && n !== 2) return;
+    if (!ch12Module.ids.includes(n)) return;
 
     const min = Number(input.min || 0);
     const max = Number(input.max || 100);
@@ -1379,7 +1549,6 @@
       }
 
       try {
-        // 'interactive' meminimalkan latensi input/output agar responsif
         context = new AudioContextClass({
           latencyHint: 'interactive'
         });
@@ -1684,7 +1853,6 @@
 
     if (!graph) return;
 
-    // Jika sudah terhubung, lepas terlebih dahulu agar tidak menumpuk & memicu feedback
     if (graph.sources.some(item => item.kind === 'mic')) {
       disconnectChannelMic(number);
       button?.classList.remove('connected');
@@ -1693,7 +1861,6 @@
       return;
     }
 
-    // Pastikan tidak ada mic lain yang ganda di channel yang sama
     disconnectChannelMic(number);
 
     if (button) button.disabled = true;
@@ -1886,7 +2053,6 @@
         return true;
       });
 
-      // Jika antrean terlalu menumpuk (> 0.25s di depan), lompat ke posisi dekat 'now' agar tidak telat
       if (browserPcmNextTime > now + 0.25) {
         browserPcmSources.forEach(stopBrowserSourceItem);
         browserPcmSources = [];
@@ -2022,10 +2188,10 @@
     }
 
     const rms = Math.sqrt(sum / data.length);
-    if (rms < 0.00005) return { level: 0, peak };
+    if (rms < 0.00002) return { level: 0, peak };
 
     const db = 20 * Math.log10(Math.min(1, rms));
-    const normalized = Math.max(0, Math.min(1, (db + 58) / 58));
+    const normalized = Math.max(0, Math.min(1, (db + 62) / 62));
 
     return {
       level: (normalized ** 1.05) * 100,
@@ -2036,10 +2202,14 @@
   function updateNoiseGate(graph, dtSec) {
     if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
 
-    const hasMic = graph.sources.some(item => item.kind === 'mic');
-    const hasUsbOnCh12 = usbState.connected && (graph.number === 1 || graph.number === 2);
+    if (graph.number === 1 || graph.number === 2) {
+      ch12Module.updateGate(graph, dtSec);
+      return;
+    }
 
-    if (!hasMic && !hasUsbOnCh12) {
+    const hasMic = graph.sources.some(item => item.kind === 'mic');
+
+    if (!hasMic) {
       graph.gateOpen = false;
       graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
       return;
@@ -2056,9 +2226,8 @@
     }
     const rms = Math.sqrt(sum / data.length);
 
-    // Threshold sedikit lebih tinggi dari floor noise agar noise diam teredam, tapi suara cepat terbuka
-    const openThreshold = 0.014;
-    const closeThreshold = 0.007;
+    const openThreshold = 0.004;
+    const closeThreshold = 0.002;
     const now = performance.now();
 
     if (rms >= openThreshold) {
@@ -2077,7 +2246,6 @@
     graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.004);
   }
 
-  // Meter NAIK cepat (attack singkat) dan TURUN perlahan (release panjang)
   function stepMeterBallistics(id, targetValue, dtSec) {
     const clampedTarget = Math.max(0, Math.min(100, Number(targetValue) || 0));
     const prev = meterDisplayState.get(id) ?? 0;
@@ -2430,50 +2598,6 @@
   $('#stopPad')?.addEventListener('click', stopPadPlayback);
 
   // --------------------------------------------------
-  // AUTO ENABLE CH 1-2 & UI CONTROLS
-  // --------------------------------------------------
-
-  async function autoEnableChannels1And2(enableMicStream = false) {
-    for (const n of [1, 2]) {
-      const strip = $(`.channel-strip[data-channel="${n}"]`);
-      const fader = $(`.channel-fader[data-channel="${n}"]`);
-      const muteBtn = strip ? $('.mix-toggle.mute-toggle', strip) : null;
-
-      if (muteBtn) {
-        muteBtn.classList.remove('active');
-      }
-
-      const targetLevel = Number(fader?.value || defaults[n]?.level || 78);
-      if (fader) {
-        fader.value = String(targetLevel);
-      }
-
-      const graph = channels.get(n);
-      if (graph) {
-        graph.mute = false;
-        graph.level = targetLevel;
-      }
-
-      setFader(n, targetLevel);
-    }
-
-    await startAudio().catch(() => {});
-    refreshChannelGains();
-    masterOutputGain();
-    syncShortcutPanelState();
-
-    if (enableMicStream) {
-      for (const n of [1, 2]) {
-        const graph = channels.get(n);
-        const hasMic = graph?.sources?.some(item => item.kind === 'mic');
-        if (!hasMic) {
-          await connectMic(n).catch(() => {});
-        }
-      }
-    }
-  }
-
-  // --------------------------------------------------
   // USB INTERFACE ROUTING (IN 1 / IN 2) + GUEST POWER + AUDIO MODAL
   // --------------------------------------------------
 
@@ -2519,28 +2643,11 @@
 
   function wireUsbSplitterToChannels() {
     if (!context || !usbState.sourceNode) return;
-
-    const ch1 = channels.get(1);
-    const ch2 = channels.get(2);
-    if (!ch1 || !ch2) return;
-
-    if (!usbState.splitterNode) {
-      usbState.splitterNode = context.createChannelSplitter(2);
-      usbState.sourceNode.connect(usbState.splitterNode);
-    }
-
-    try {
-      usbState.splitterNode.disconnect();
-    } catch (_) {}
-
-    if (activeInputRoute === '1') {
-      usbState.splitterNode.connect(ch1.input, 0);
-    } else if (activeInputRoute === '2') {
-      usbState.splitterNode.connect(ch2.input, 1);
-    } else {
-      usbState.splitterNode.connect(ch1.input, 0);
-      usbState.splitterNode.connect(ch2.input, 1);
-    }
+    usbState.splitterNode = ch12Module.wireUsbSplitter(
+      context,
+      usbState.sourceNode,
+      usbState.splitterNode
+    );
   }
 
   function populateAudioDeviceSelect() {
@@ -2574,17 +2681,7 @@
 
   function updateUsbVisualState() {
     updateEngine();
-
-    [1, 2].forEach(ch => {
-      const strip = $(`.channel-strip[data-channel="${ch}"]`);
-      if (!strip) return;
-      strip.classList.toggle('usb-connected', usbState.connected);
-      const bottomLabel = $('.channel-bottom-label', strip);
-      if (bottomLabel && !bottomLabel.dataset.customBg) {
-        bottomLabel.textContent = usbState.connected ? `MIC ${ch} · USB` : `MIC ${ch}`;
-      }
-    });
-
+    ch12Module.updateVisualState();
     populateAudioDeviceSelect();
     syncAudioDialogUI();
   }
@@ -2640,8 +2737,8 @@
 
       const audioConstraints = {
         deviceId: candidate.deviceId ? { exact: candidate.deviceId } : undefined,
-        echoCancellation: true,
-        noiseSuppression: true,
+        echoCancellation: false,
+        noiseSuppression: false,
         autoGainControl: false,
         channelCount: 2,
         latency: 0.01
@@ -3003,7 +3100,7 @@
   };
 
   function triggerAutoStartAudio() {
-    autoEnableChannels1And2(false).catch(() => {});
+    ch12Module.autoEnable(false).catch(() => {});
   }
 
   if (document.readyState === 'loading') {
@@ -3060,7 +3157,7 @@
         graph.solo = false;
       }
 
-      if (n === 1 || n === 2) {
+      if (ch12Module.ids.includes(n)) {
         for (const [effect, value] of Object.entries(defaults[n].effects)) {
           const control = $(`[data-fx="${effect}"][data-channel="${n}"]`);
           if (control) {
@@ -3263,7 +3360,7 @@
       const n = Number(button.dataset.channel);
       const key = button.dataset.insert;
 
-      if ((n === 1 || n === 2) && activeInputRoute === '1+2') {
+      if (ch12Module.ids.includes(n) && activeInputRoute === '1+2') {
         const nextState = !button.classList.contains('active');
         await toggleInsertOnRoute(key, nextState, n);
         return;
