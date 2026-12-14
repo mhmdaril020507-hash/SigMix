@@ -932,7 +932,7 @@ public class MainActivity extends BridgeActivity {
             "      if (stopTimer) clearTimeout(stopTimer);" +
             "      stopTimer = setTimeout(function() {" +
             "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
-            "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 1200;" +
+            "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2500;" +
             "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
             "          window.AndroidBridge.notifyBrowserMediaStopped();" +
             "        }" +
