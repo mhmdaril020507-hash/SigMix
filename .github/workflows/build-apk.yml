@@ -1347,6 +1347,48 @@ jobs:
       - name: Sync Capacitor Assets
         run: npx cap sync android
 
+      - name: Setup Gradle Mirror & Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Configure Maven Central Mirror Init Script
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      all { ArtifactRepository repo ->
+                          if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                              remove(repo)
+                          }
+                      }
+                      maven {
+                          url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                      mavenCentral()
+                  }
+              }
+              repositories {
+                  all { ArtifactRepository repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")) {
+                          remove(repo)
+                      }
+                  }
+                  maven {
+                      url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+                  mavenCentral()
+              }
+          }
+          EOF
+
       - name: Build Debug APK
         run: |
           cd android
