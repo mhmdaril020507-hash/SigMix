@@ -4,8 +4,9 @@
   "description": "MixAr Digital Console",
   "main": "index.html",
   "scripts": {
-    "build": "mkdir -p www && cp -f *.html *.css *.js www/",
-    "sync": "npx cap sync android"
+    "build": "rm -rf www && mkdir -p www && cp -f *.html *.css *.js www/ && for d in assets audio sounds images; do [ -d \"$d\" ] && cp -rf \"$d\" www/; done",
+    "sync": "npm run build && npx cap sync android",
+    "cap:add": "npx cap add android && npm run sync"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
