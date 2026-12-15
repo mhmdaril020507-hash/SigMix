@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SigMix — Record, Player & Scene</title>
+  <style>
+    :root {
+      --bg-main: #0d0f12;
+      --bg-card: #161a20;
+      --bg-card-2: #1e232b;
+      --border: #2a303a;
+      --text: #eef2f6;
+      --muted: #98a2b3;
+      --accent: #c7fa54;
+      --rec: #ff5a5f;
+      --cyan: #5bd6cf;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg-main);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      padding: 12px;
+      min-height: 100vh;
+    }
+
+    .app-shell {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .top-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      background: var(--bg-card);
+      padding: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .tab-btn.active {
+      background: var(--bg-card-2);
+      color: var(--accent);
+      border-color: rgba(199, 250, 84, 0.35);
+    }
+
+    /* Pada layar lebar tampilkan 3 kolom sekaligus; di layar sempit tampilkan per tab */
+    .panels-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--bg-card-2);
+      color: var(--cyan);
+      border: 1px solid var(--border);
+    }
+
+    .badge.live {
+      color: #fff;
+      background: rgba(255, 90, 95, 0.22);
+      border-color: var(--rec);
+    }
+
+    /* RECORD */
+    .rec-display {
+      background: var(--bg-card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .rec-timer-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .rec-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #475467;
+      display: inline-block;
+      margin-right: 6px;
+    }
+
+    .rec-dot.recording {
+      background: var(--rec);
+      box-shadow: 0 0 10px var(--rec);
+    }
+
+    .rec-time {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .meter-track {
+      height: 8px;
+      background: #0d0f12;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 24%;
+      background: linear-gradient(90deg, var(--accent), #ffd166, var(--rec));
+      transition: width 120ms linear;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .btn {
+      background: var(--bg-card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      border-color: #3f4756;
+    }
+
+    .btn.primary {
+      background: var(--accent);
+      color: #0d0f12;
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    .btn.rec-start {
+      background: var(--rec);
+      color: #fff;
+      border-color: var(--rec);
+    }
+
+    .list-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 165px;
+      overflow-y: auto;
+    }
+
+    .list-item {
+      background: var(--bg-card-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .list-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .list-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .list-sub {
+      font-size: 10px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .mini-btn {
+      background: #12151a;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* PLAYER */
+    .track-card {
+      background: var(--bg-card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .track-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .track-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .player-time {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* SCENE */
+    .scene-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .scene-card {
+      background: var(--bg-card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: left;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .scene-card.active {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+
+    .scene-num {
+      font-size: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--cyan);
+    }
+
+    .scene-name {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .scene-desc {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .footer-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .footer-bar strong {
+      color: var(--accent);
+    }
+
+    @media (max-width: 900px) {
+      .panels-grid {
+        grid-template-columns: 1fr;
+      }
+      .panel[data-panel]:not(.mobile-active) {
+        display: none;
+      }
+    }
+
+    @media (min-width: 901px) {
+      .top-tabs {
+        display: none;
+      }
+      .panel[data-panel] {
+        display: flex !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Tab navigasi untuk layar HP / split-screen sempit -->
+    <div class="top-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="record" onclick="switchMobileTab('record')">Record</button>
+      <button class="tab-btn" data-tab="player" onclick="switchMobileTab('player')">Player</button>
+      <button class="tab-btn" data-tab="scene" onclick="switchMobileTab('scene')">Scene</button>
+    </div>
+
+    <div class="panels-grid">
+      <!-- 1. RECORD -->
+      <section class="panel mobile-active" data-panel="record" aria-label="Record">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="rec-dot" id="recDot"></span>
+            Record Master
+          </div>
+          <span class="badge" id="recStatusBadge">STANDBY</span>
+        </div>
+
+        <div class="rec-display">
+          <div class="rec-timer-row">
+            <span class="rec-time" id="recTimer">00:00:00</span>
+            <span class="badge" id="recFormatBadge">WAV · 48kHz</span>
+          </div>
+          <div class="meter-track">
+            <div class="meter-fill" id="recMeter"></div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn rec-start" id="btnRecStart" onclick="startRecord()">● Rec</button>
+          <button class="btn" id="btnRecPause" onclick="togglePauseRecord()" disabled>❚❚ Pause</button>
+          <button class="btn" id="btnRecStop" onclick="stopRecord()" disabled>■ Stop</button>
+        </div>
+
+        <div class="list-box" id="recordingsList">
+          <div class="list-item">
+            <div class="list-meta">
+              <span class="list-name">Take_01_Rehearsal.wav</span>
+              <span class="list-sub">02:14 · 48kHz Stereo</span>
+            </div>
+            <button class="mini-btn" onclick="loadToPlayer('Take_01_Rehearsal.wav', '02:14')">Load</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. PLAYER -->
+      <section class="panel" data-panel="player" aria-label="Player">
+        <div class="panel-header">
+          <div class="panel-title">Audio Player</div>
+          <span class="badge" id="playerRouteBadge">CH 3 · BRIDGE</span>
+        </div>
+
+        <div class="track-card">
+          <div class="track-title" id="playerTrackTitle">Backing_Track_Main.mp3</div>
+          <div class="track-sub" id="playerTrackSub">Siap diputar ke mixer</div>
+          <input id="playerSeek" type="range" min="0" max="100" value="0" oninput="onSeekInput(this.value)" />
+          <div class="player-time">
+            <span id="playerCurTime">00:00</span>
+            <span id="playerDurTime">03:45</span>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary" id="btnPlayToggle" onclick="togglePlay()">▶ Play</button>
+          <button class="btn" id="btnLoopToggle" onclick="toggleLoop()">↻ Loop: Off</button>
+          <button class="btn" onclick="openNativeFileOrBrowser()">+ File/Web</button>
+        </div>
+
+        <div>
+          <div class="player-time" style="margin-bottom: 4px;">
+            <span>CH 3 GAIN</span>
+            <span id="playerVolLabel">100%</span>
+          </div>
+          <input id="playerVol" type="range" min="0" max="100" value="100" oninput="onPlayerVolume(this.value)" />
+        </div>
+      </section>
+
+      <!-- 3. SCENE -->
+      <section class="panel" data-panel="scene" aria-label="Scene">
+        <div class="panel-header">
+          <div class="panel-title">Scene Presets</div>
+          <span class="badge" id="activeSceneBadge">SCENE 1</span>
+        </div>
+
+        <div class="scene-grid" id="sceneGrid">
+          <button class="scene-card active" data-scene="1" onclick="selectScene(1, 'Live Band', 'FOH + Monitor seimbang')">
+            <span class="scene-num">SCENE 01</span>
+            <span class="scene-name">Live Band</span>
+            <span class="scene-desc">FOH + Monitor seimbang</span>
+          </button>
+          <button class="scene-card" data-scene="2" onclick="selectScene(2, 'Akustik', 'Vokal & gitar akustik hangat')">
+            <span class="scene-num">SCENE 02</span>
+            <span class="scene-name">Akustik</span>
+            <span class="scene-desc">Vokal & gitar akustik hangat</span>
+          </button>
+          <button class="scene-card" data-scene="3" onclick="selectScene(3, 'Karaoke / CH3', 'Prioritas backing track CH 3')">
+            <span class="scene-num">SCENE 03</span>
+            <span class="scene-name">Karaoke / CH3</span>
+            <span class="scene-desc">Prioritas backing track CH 3</span>
+          </button>
+          <button class="scene-card" data-scene="4" onclick="selectScene(4, 'MC / Podcast', 'Ducking musik saat bicara')">
+            <span class="scene-num">SCENE 04</span>
+            <span class="scene-name">MC / Podcast</span>
+            <span class="scene-desc">Ducking musik saat bicara</span>
+          </button>
+        </div>
+
+        <div class="btn-row" style="grid-template-columns: 1fr 1fr;">
+          <button class="btn" onclick="saveCurrentScene()">💾 Save Scene</button>
+          <button class="btn" onclick="toggleBrowserSplit()">🌐 Browser Split</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="footer-bar">
+      <span>ACTIVE SCENE: <strong id="footerScene">01 · Live Band</strong></span>
+      <span>STATE: <strong id="footerState">IDLE</strong></span>
+    </div>
+  </div>
+
+  <script>
+    let recInterval = null;
+    let recSeconds = 0;
+    let recPaused = false;
+    let takeCounter = 2;
+
+    let isPlaying = false;
+    let isLoop = false;
+    let playProgress = 0;
+    let playInterval = null;
+    let browserSplitOpen = false;
+
+    function formatHms(totalSec) {
+      const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function formatMs(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function switchMobileTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.panel[data-panel]').forEach(panel => {
+        panel.classList.toggle('mobile-active', panel.dataset.panel === tabName);
+      });
+    }
+
+    /* RECORD ACTIONS */
+    function startRecord() {
+      if (recInterval) return;
+      recPaused = false;
+      document.getElementById('recDot').classList.add('recording');
+      document.getElementById('recStatusBadge').textContent = 'RECORDING';
+      document.getElementById('recStatusBadge').classList.add('live');
+      document.getElementById('btnRecStart').disabled = true;
+      document.getElementById('btnRecPause').disabled = false;
+      document.getElementById('btnRecStop').disabled = false;
+      document.getElementById('footerState').textContent = 'RECORDING';
+
+      recInterval = setInterval(() => {
+        if (!recPaused) {
+          recSeconds += 1;
+          document.getElementById('recTimer').textContent = formatHms(recSeconds);
+          const lvl = 28 + Math.floor(Math.random() * 64);
+          document.getElementById('recMeter').style.width = `${lvl}%`;
+        }
+      }, 1000);
+    }
+
+    function togglePauseRecord() {
+      if (!recInterval) return;
+      recPaused = !recPaused;
+      document.getElementById('btnRecPause').textContent = recPaused ? '▶ Resume' : '❚❚ Pause';
+      document.getElementById('recStatusBadge').textContent = recPaused ? 'PAUSED' : 'RECORDING';
+      document.getElementById('footerState').textContent = recPaused ? 'REC PAUSED' : 'RECORDING';
+    }
+
+    function stopRecord() {
+      clearInterval(recInterval);
+      recInterval = null;
+      recPaused = false;
+
+      const durLabel = formatMs(recSeconds);
+      const fileName = `Take_0${takeCounter++}_Master.wav`;
+
+      const list = document.getElementById('recordingsList');
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      row.innerHTML = `
+        <div class="list-meta">
+          <span class="list-name">${fileName}</span>
+          <span class="list-sub">${durLabel} · 48kHz Stereo</span>
+        </div>
+        <button class="mini-btn" onclick="loadToPlayer('${fileName}', '${durLabel}')">Load</button>
+      `;
+      list.prepend(row);
+
+      recSeconds = 0;
+      document.getElementById('recTimer').textContent = '00:00:00';
+      document.getElementById('recMeter').style.width = '18%';
+      document.getElementById('recDot').classList.remove('recording');
+      document.getElementById('recStatusBadge').textContent = 'STANDBY';
+      document.getElementById('recStatusBadge').classList.remove('live');
+      document.getElementById('btnRecStart').disabled = false;
+      document.getElementById('btnRecPause').disabled = true;
+      document.getElementById('btnRecPause').textContent = '❚❚ Pause';
+      document.getElementById('btnRecStop').disabled = true;
+      document.getElementById('footerState').textContent = 'IDLE';
+    }
+
+    /* PLAYER ACTIONS */
+    function loadToPlayer(title, dur) {
+      document.getElementById('playerTrackTitle').textContent = title;
+      document.getElementById('playerTrackSub').textContent = 'Dimuat dari daftar rekaman';
+      document.getElementById('playerDurTime').textContent = dur || '02:14';
+      playProgress = 0;
+      document.getElementById('playerSeek').value = 0;
+      document.getElementById('playerCurTime').textContent = '00:00';
+      switchMobileTab('player');
+    }
+
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      const btn = document.getElementById('btnPlayToggle');
+      btn.textContent = isPlaying ? '❚❚ Pause' : '▶ Play';
+      document.getElementById('footerState').textContent = isPlaying ? 'PLAYING' : 'IDLE';
+
+      clearInterval(playInterval);
+      if (isPlaying) {
+        playInterval = setInterval(() => {
+          playProgress += 1;
+          if (playProgress > 100) {
+            if (isLoop) {
+              playProgress = 0;
+            } else {
+              playProgress = 100;
+              togglePlay();
+              return;
+            }
+          }
+          document.getElementById('playerSeek').value = playProgress;
+          const curSec = Math.floor((playProgress / 100) * 225);
+          document.getElementById('playerCurTime').textContent = formatMs(curSec);
+        }, 400);
+      }
+    }
+
+    function toggleLoop() {
+      isLoop = !isLoop;
+      document.getElementById('btnLoopToggle').textContent = `↻ Loop: ${isLoop ? 'On' : 'Off'}`;
+    }
+
+    function onSeekInput(val) {
+      playProgress = Number(val);
+      const curSec = Math.floor((playProgress / 100) * 225);
+      document.getElementById('playerCurTime').textContent = formatMs(curSec);
+    }
+
+    function onPlayerVolume(val) {
+      const pct = Number(val);
+      document.getElementById('playerVolLabel').textContent = `${pct}%`;
+      if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
+        window.AndroidBridge.setBrowserVolume(pct / 100);
+      }
+    }
+
+    function openNativeFileOrBrowser() {
+      if (window.AndroidBridge && typeof window.AndroidBridge.openBrowser === 'function') {
+        window.AndroidBridge.openBrowser('home');
+      }
+    }
+
+    /* SCENE ACTIONS */
+    function selectScene(num, name) {
+      document.querySelectorAll('.scene-card').forEach(card => {
+        card.classList.toggle('active', Number(card.dataset.scene) === num);
+      });
+      const padded = String(num).padStart(2, '0');
+      document.getElementById('activeSceneBadge').textContent = `SCENE ${num}`;
+      document.getElementById('footerScene').textContent = `${padded} · ${name}`;
+    }
+
+    function saveCurrentScene() {
+      const active = document.querySelector('.scene-card.active');
+      if (!active) return;
+      const nameEl = active.querySelector('.scene-name');
+      document.getElementById('footerState').textContent = `SAVED (${nameEl ? nameEl.textContent : 'Scene'})`;
+    }
+
+    function toggleBrowserSplit() {
+      browserSplitOpen = !browserSplitOpen;
+      if (window.AndroidBridge) {
+        if (browserSplitOpen && typeof window.AndroidBridge.openBrowser === 'function') {
+          window.AndroidBridge.openBrowser('home');
+        } else if (!browserSplitOpen && typeof window.AndroidBridge.closeBrowser === 'function') {
+          window.AndroidBridge.closeBrowser();
+        }
+      }
+    }
+  </script>
+</body>
+</html>
