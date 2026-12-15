@@ -1,652 +1,742 @@
 (() => {
   'use strict';
 
-  const AUDIO_PREFS_KEY = 'sigitalll_audio_dialog_v1';
-  const BUFFER_SIZE_OPTIONS = ['auto', 64, 96, 128, 160, 192, 256, 320, 384, 512];
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-  const defaultAudioState = {
-    directUsb: true,
-    lockLatency: false,
-    maonoUsb: true,
-    deviceId: '',
-    sampleRate: 'auto',
-    bufferSize: 'auto',
-    transferMs: 2,
-    raiseAuto: true,
+  const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
+  const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1', '2', '4'];
+  const VALID_MIC_PRESETS = ['unprocessed', 'voice', 'generic', 'camcorder'];
+  const VALID_BUFFER_MODES = ['stable', 'balanced', 'fast', 'fastest'];
+  const VALID_OUTPUT_PATHS = ['media', 'game'];
+
+  const DEFAULT_CONFIG = {
+    transferMs: 1,
     queueCount: 3,
     cpuPriority: 'max',
-    bufferMode: 'fast',
+    bufferMode: 'stable',
     micQueue: 'auto',
-    growAfterDropout: true,
     micPreset: 'unprocessed',
-    outputPath: 'media',
+    growAfterDropout: false,
     liveMode: true,
     lightMode: false,
-    interfaceGain: 1.0,
-    browserVolumePct: 78,
-    dropouts: 0
+    outputPath: 'media',
+    baseJitterSec: 0.25,
+    maxJitterSec: 0.85,
+    minJitterSec: 0.04
   };
 
-  function readAudioPrefs() {
+  function clampNumber(val, fallback, min = -Infinity, max = Infinity) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function normalizeMicQueue(val) {
+    const raw = String(val ?? 'auto').trim();
+    const mapped = raw === '1/4' ? '0.25' : raw === '1/2' ? '0.5' : raw;
+    return VALID_MIC_QUEUES.includes(mapped) ? mapped : DEFAULT_CONFIG.micQueue;
+  }
+
+  function normalizeMicPreset(val) {
+    const raw = String(val ?? 'unprocessed').trim().toLowerCase();
+    return VALID_MIC_PRESETS.includes(raw) ? raw : DEFAULT_CONFIG.micPreset;
+  }
+
+  function getMicQueueMultiplier(micQueueVal = 'auto') {
+    const norm = normalizeMicQueue(micQueueVal);
+    if (norm === 'auto') return 1;
+    const num = Number(norm);
+    return Number.isFinite(num) && num > 0 ? num : 1;
+  }
+
+  function loadConfig() {
     try {
-      const raw = localStorage.getItem(AUDIO_PREFS_KEY);
-      if (!raw) return { ...defaultAudioState };
-      return { ...defaultAudioState, ...JSON.parse(raw) };
-    } catch (_) {
-      return { ...defaultAudioState };
-    }
-  }
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { ...DEFAULT_CONFIG };
+      const parsed = JSON.parse(raw);
 
-  function writeAudioPrefs(state) {
-    try {
-      localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(state));
-    } catch (_) {}
-  }
-
-  function formatDbFromPct(pct) {
-    const val = Number(pct);
-    if (!Number.isFinite(val) || val <= 0) return '-∞ dB';
-    const norm = Math.max(0.001, val / 78);
-    const db = 20 * Math.log10(norm);
-    return `${db >= 0 ? '+' : ''}${db.toFixed(1)} dB`;
-  }
-
-  function initAudioDialogModule() {
-    const dialog = document.getElementById('audioDialog');
-    const openBtn = document.querySelector('.top-tab[data-tab="audio"]');
-    const closeBtn = document.getElementById('closeAudioButton');
-    const applyBtn = document.getElementById('applyAudioButton');
-
-    if (!dialog) return;
-
-    const core = window.__sigitalllCore || null;
-    let state = readAudioPrefs();
-    let previousTab = 'scene';
-    let lastDeviceChangeAt = 0;
-
-    const elDirectUsbToggle = document.getElementById('audioDirectUsbToggle');
-    const elDirectUsbTitle = document.getElementById('audioDirectUsbTitle');
-    const elDirectUsbSpec = document.getElementById('audioDirectUsbSpec');
-    const elLockLatencyToggle = document.getElementById('audioLockLatencyToggle');
-    const elMaonoUsbToggle = document.getElementById('audioMaonoUsbToggle');
-    const elDeviceSelect = document.getElementById('audioDeviceSelect');
-    const elSampleRateSelect = document.getElementById('audioSampleRateSelect');
-    const elUsbProfileStatus = document.getElementById('audioUsbProfileStatus');
-    const elResetUsbProfileBtn = document.getElementById('resetUsbProfileButton');
-
-    const elRaiseAutoToggle = document.getElementById('audioRaiseAutoToggle');
-    const elBufferReadout = document.getElementById('audioBufferReadout');
-    const elCpuPriorityDesc = document.getElementById('audioCpuPriorityDesc');
-    const elGrowAfterDropoutToggle = document.getElementById('audioGrowAfterDropoutToggle');
-    const elGrowReadout = document.getElementById('audioGrowReadout');
-
-    const elCalibStatus = document.getElementById('audioCalibStatus');
-    const elRunCalibBtn = document.getElementById('runCalibrationButton');
-    const elLiveModeToggle = document.getElementById('audioLiveModeToggle');
-    const elLightModeToggle = document.getElementById('audioLightModeToggle');
-
-    const elSampleRateVal = document.getElementById('audioSampleRateVal');
-    const elInputChVal = document.getElementById('audioInputChVal');
-    const elBurstVal = document.getElementById('audioBurstVal');
-    const elBufferFramesVal = document.getElementById('audioBufferFramesVal');
-    const elDropoutsVal = document.getElementById('audioDropoutsVal');
-    const elLatencyVal = document.getElementById('audioLatencyVal');
-    const elEngineAppVal = document.getElementById('audioEngineAppVal');
-    const elMmapVal = document.getElementById('audioMmapVal');
-    const elRouteReadout = document.getElementById('audioRouteReadout');
-
-    const elLoadPerPartVal = document.getElementById('audioLoadPerPartVal');
-    const elDirectUsbStatusVal = document.getElementById('audioDirectUsbStatusVal');
-    const elCpuStatusVal = document.getElementById('audioCpuStatusVal');
-    const elHookBrowserVal = document.getElementById('audioHookBrowserVal');
-
-    const elLatencyTestStatus = document.getElementById('audioLatencyTestStatus');
-    const elRunLatencyTestBtn = document.getElementById('runLatencyTestButton');
-    const elInterfaceGainSelect = document.getElementById('audioInterfaceGainSelect');
-
-    const elBrowserVolSlider = document.getElementById('audioBrowserVolumeSlider');
-    const elBrowserVolReadout = document.getElementById('audioBrowserVolumeReadout');
-
-    function notifyUser(msg) {
-      if (!msg) return;
-      if (typeof core?.notify === 'function') {
-        core.notify(msg);
-        return;
-      }
-      const toastEl = document.getElementById('toast');
-      if (toastEl) {
-        toastEl.textContent = msg;
-        toastEl.classList.add('show');
-        clearTimeout(toastEl._t);
-        toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2400);
-      }
-    }
-
-    function getCurrentTab() {
-      const active = document.querySelector('.top-tab[data-tab].active');
-      const tab = active?.dataset.tab || 'scene';
-      return tab === 'audio' || tab === 'settings' ? 'scene' : tab;
-    }
-
-    function setActiveTab(name) {
-      const tabs = document.querySelectorAll('.top-tab[data-tab]');
-      if (!tabs.length) return;
-      const exists = [...tabs].some(t => t.dataset.tab === name);
-      const target = exists ? name : tabs[0].dataset.tab;
-      tabs.forEach(t => {
-        const match = t.dataset.tab === target;
-        t.classList.toggle('active', match);
-        t.setAttribute('aria-pressed', String(match));
-      });
-    }
-
-    function computeMetrics() {
-      const sr = state.sampleRate === 'auto' ? 48000 : Number(state.sampleRate) || 48000;
-      const modeFactor =
-        state.bufferMode === 'ultra' || state.bufferMode === 'low'
-          ? 0.65
-          : state.bufferMode === 'fast'
-          ? 0.78
-          : state.bufferMode === 'balanced'
-          ? 0.92
-          : 1.05;
-
-      const transferMs = Math.max(1, Number(state.transferMs) || 2);
-      const queueCount = Math.max(1, Number(state.queueCount) || 3);
-      const transferFrames = Math.max(16, Math.round((sr * transferMs) / 1000));
-
-      const baseFrames =
-        state.bufferSize === 'auto'
-          ? Math.max(64, Math.min(256, Math.round(transferFrames * queueCount * modeFactor)))
-          : Number(state.bufferSize);
-
-      const burstFrames =
-        state.bufferSize === 'auto'
-          ? Math.min(256, Math.max(64, transferFrames))
-          : Math.min(baseFrames, Math.max(64, transferFrames));
-
-      const lockMultiplier = state.lockLatency ? 1.05 : 1.0;
-      const bufferFrames = Math.round(baseFrames * lockMultiplier);
-      const bufferMs = (bufferFrames / sr) * 1000;
-      const engineAppMs = (burstFrames / sr) * 1000;
-      const outputOverheadMs = state.outputPath === 'game' ? 0.9 : 1.5;
-      const latencyMs = bufferMs + outputOverheadMs;
-      const loadPerPartPct = Math.min(
-        45,
-        Math.max(1, Math.round((transferMs * queueCount) / (state.cpuPriority === 'max' ? 1.4 : 1.1)))
+      const minJitter = clampNumber(
+        parsed.minJitterSec,
+        DEFAULT_CONFIG.minJitterSec,
+        0.01,
+        0.5
+      );
+      const maxJitter = clampNumber(
+        parsed.maxJitterSec,
+        DEFAULT_CONFIG.maxJitterSec,
+        Math.max(0.1, minJitter + 0.05),
+        2.0
       );
 
       return {
-        sr,
-        burstFrames,
-        bufferFrames,
-        bufferMs,
-        engineAppMs,
-        latencyMs,
-        loadPerPartPct
+        ...DEFAULT_CONFIG,
+        ...parsed,
+        transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
+        queueCount: clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32),
+        cpuPriority:
+          typeof parsed.cpuPriority === 'string' && parsed.cpuPriority.trim()
+            ? parsed.cpuPriority.trim()
+            : DEFAULT_CONFIG.cpuPriority,
+        bufferMode: VALID_BUFFER_MODES.includes(String(parsed.bufferMode))
+          ? String(parsed.bufferMode)
+          : DEFAULT_CONFIG.bufferMode,
+        micQueue: normalizeMicQueue(parsed.micQueue),
+        micPreset: normalizeMicPreset(parsed.micPreset),
+        outputPath: VALID_OUTPUT_PATHS.includes(String(parsed.outputPath))
+          ? String(parsed.outputPath)
+          : DEFAULT_CONFIG.outputPath,
+        minJitterSec: minJitter,
+        maxJitterSec: maxJitter,
+        baseJitterSec: clampNumber(
+          parsed.baseJitterSec,
+          DEFAULT_CONFIG.baseJitterSec,
+          minJitter,
+          maxJitter
+        ),
+        growAfterDropout:
+          typeof parsed.growAfterDropout === 'boolean'
+            ? parsed.growAfterDropout
+            : DEFAULT_CONFIG.growAfterDropout,
+        liveMode:
+          typeof parsed.liveMode === 'boolean'
+            ? parsed.liveMode
+            : DEFAULT_CONFIG.liveMode,
+        lightMode:
+          typeof parsed.lightMode === 'boolean'
+            ? parsed.lightMode
+            : DEFAULT_CONFIG.lightMode
       };
+    } catch (_) {
+      return { ...DEFAULT_CONFIG };
+    }
+  }
+
+  function saveConfig(cfg) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+    } catch (_) {}
+  }
+
+  const state = loadConfig();
+  let runtimeJitterBoostSec = 0;
+
+  function computeEffectiveJitterSec() {
+    const modeMultiplier =
+      {
+        stable: 1.25,
+        balanced: 1.0,
+        fast: 0.75,
+        fastest: 0.55
+      }[state.bufferMode] ?? 1.0;
+
+    const queueMultiplier = Math.max(0.65, Math.min(2.0, state.queueCount / 3));
+    const transferMultiplier = Math.max(0.75, Math.min(1.6, state.transferMs / 1));
+
+    const target =
+      state.baseJitterSec * modeMultiplier * queueMultiplier * transferMultiplier +
+      runtimeJitterBoostSec;
+
+    return Math.max(state.minJitterSec, Math.min(state.maxJitterSec, Number(target.toFixed(3))));
+  }
+
+  function syncModesToCore() {
+    if (window.__sigitalllPadCore && typeof window.__sigitalllPadCore.applyAudioModesFromController === 'function') {
+      window.__sigitalllPadCore.applyAudioModesFromController();
+    }
+  }
+
+  function applyToMixerEngine(triggerRouteRefresh = false) {
+    const effectiveSec = computeEffectiveJitterSec();
+
+    if (typeof window.setBrowserJitterPreset === 'function') {
+      window.setBrowserJitterPreset(effectiveSec);
     }
 
-    function syncSegmentedGroups() {
-      const map = [
-        ['#audioTransferLengthGroup [data-transfer-ms]', 'transferMs', String(state.transferMs)],
-        ['#audioQueueGroup [data-queue]', 'queueCount', String(state.queueCount)],
-        ['#audioCpuPriorityGroup [data-cpu-priority]', 'cpuPriority', String(state.cpuPriority)],
-        ['#audioBufferModeGroup [data-buffer-mode]', 'bufferMode', String(state.bufferMode)],
-        ['#audioMicQueueGroup [data-mic-queue]', 'micQueue', String(state.micQueue)],
-        ['#audioMicPresetGroup [data-mic-preset]', 'micPreset', String(state.micPreset)],
-        ['#audioOutputPathGroup [data-output-path]', 'outputPath', String(state.outputPath)]
-      ];
-
-      map.forEach(([selector, , currentVal]) => {
-        document.querySelectorAll(selector).forEach(btn => {
-          const attrVal =
-            btn.dataset.transferMs ??
-            btn.dataset.queue ??
-            btn.dataset.cpuPriority ??
-            btn.dataset.bufferMode ??
-            btn.dataset.micQueue ??
-            btn.dataset.micPreset ??
-            btn.dataset.outputPath;
-          const active = String(attrVal) === currentVal;
-          btn.classList.toggle('active', active);
-          btn.setAttribute('aria-pressed', String(active));
-        });
-      });
-    }
-
-    function syncReadouts() {
-      const m = computeMetrics();
-
-      if (elDirectUsbToggle) elDirectUsbToggle.checked = Boolean(state.directUsb);
-      if (elLockLatencyToggle) elLockLatencyToggle.checked = Boolean(state.lockLatency);
-      if (elMaonoUsbToggle) elMaonoUsbToggle.checked = Boolean(state.maonoUsb);
-      if (elSampleRateSelect) elSampleRateSelect.value = String(state.sampleRate);
-      if (elRaiseAutoToggle) elRaiseAutoToggle.checked = Boolean(state.raiseAuto);
-      if (elGrowAfterDropoutToggle) elGrowAfterDropoutToggle.checked = Boolean(state.growAfterDropout);
-      if (elLiveModeToggle) elLiveModeToggle.checked = Boolean(state.liveMode);
-      if (elLightModeToggle) elLightModeToggle.checked = Boolean(state.lightMode);
-      if (elInterfaceGainSelect) elInterfaceGainSelect.value = String(state.interfaceGain);
-
-      if (elBrowserVolSlider) {
-        elBrowserVolSlider.value = String(state.browserVolumePct);
-      }
-      if (elBrowserVolReadout) {
-        elBrowserVolReadout.textContent = `Browser ${formatDbFromPct(state.browserVolumePct)}`;
-      }
-
-      const activeProfile = typeof window.getActiveUsbProfile === 'function' ? window.getActiveUsbProfile() : null;
-      if (elUsbProfileStatus) {
-        elUsbProfileStatus.textContent = activeProfile
-          ? `Aktif: ${activeProfile.label}`
-          : 'Otomatis tersimpan';
-      }
-
-      if (elDirectUsbTitle) {
-        elDirectUsbTitle.textContent = state.directUsb ? 'Direct USB · Aktif' : 'Direct USB · Nonaktif';
-      }
-      if (elDirectUsbSpec) {
-        const bufLabel = state.bufferSize === 'auto' ? `Auto (${m.bufferFrames} fr)` : `${state.bufferSize} fr`;
-        elDirectUsbSpec.textContent = state.directUsb
-          ? `Buffer ${bufLabel} · Transfer ${state.transferMs} ms · Antrean ${state.queueCount}`
-          : 'Menggunakan jalur standar perangkat';
-      }
-
-      if (elBufferReadout) {
-        const bufText = state.bufferSize === 'auto' ? `Auto (${m.bufferFrames} sample)` : `${state.bufferSize} sample`;
-        elBufferReadout.textContent = `Aktif: Buffer ${bufText}, ${m.sr} Hz, transfer ${Number(state.transferMs).toFixed(1).replace('.', ',')} ms × ${state.queueCount}`;
-      }
-
-      if (elCpuPriorityDesc) {
-        const cpuMap = {
-          automatic: 'Mode Automatic aktif · Respons cepat & seimbang',
-          'pin-big': 'Mode Pin big cores aktif · Mengarahkan thread audio ke core performa tinggi',
-          off: 'Mode Off aktif · Prioritas thread standar sistem',
-          max: 'Mode Max aktif · Prioritas audio tinggi & latensi rendah'
-        };
-        elCpuPriorityDesc.textContent = cpuMap[state.cpuPriority] || cpuMap.max;
-      }
-
-      if (elGrowReadout) {
-        elGrowReadout.textContent = `Aktif sekarang: output buffer ${m.bufferMs.toFixed(1).replace('.', ',')} ms, antrean mic ${state.micQueue}`;
-      }
-
-      if (elSampleRateVal) elSampleRateVal.textContent = `${m.sr} Hz`;
-      if (elInputChVal) elInputChVal.textContent = state.directUsb ? '2 ch' : '1 ch';
-      if (elBurstVal) elBurstVal.textContent = `${m.burstFrames} fr`;
-      if (elBufferFramesVal) elBufferFramesVal.textContent = `${m.bufferFrames} fr (${m.bufferMs.toFixed(1).replace('.', ',')} ms)`;
-      if (elDropoutsVal) elDropoutsVal.textContent = String(state.dropouts);
-      if (elLatencyVal) elLatencyVal.textContent = `${m.latencyMs.toFixed(1).replace('.', ',')} ms`;
-      if (elEngineAppVal) elEngineAppVal.textContent = `${m.engineAppMs.toFixed(2).replace('.', ',')} ms`;
-      if (elMmapVal) elMmapVal.textContent = state.directUsb ? 'low-lat / usb' : 'no / no';
-      if (elRouteReadout) elRouteReadout.textContent = `${state.outputPath}, ${state.bufferMode}`;
-
-      if (elLoadPerPartVal) {
-        elLoadPerPartVal.textContent = `~${m.loadPerPartPct}%`;
-      }
-      if (elDirectUsbStatusVal) {
-        elDirectUsbStatusVal.textContent = `${state.directUsb ? 'Siaga / Aktif' : 'Nonaktif'} · dropouts ${state.dropouts}`;
-      }
-      if (elCpuStatusVal) {
-        const peak = state.cpuPriority === 'max' ? '~10%' : state.lightMode ? '~5%' : '~8%';
-        elCpuStatusVal.textContent = `${state.cpuPriority} · ${peak}`;
-      }
-      if (elHookBrowserVal) {
-        const jitterMs = Math.max(25, Math.min(140, Math.round(m.bufferMs + state.transferMs * state.queueCount * 4)));
-        elHookBrowserVal.textContent = `PCM bus (${jitterMs} ms) → Channel 3`;
-      }
-
-      syncSegmentedGroups();
-    }
-
-    function syncBrowserVolumeImmediate(pct) {
-      const clampedPct = Math.max(0, Math.min(100, Number(pct) || 0));
-      state.browserVolumePct = clampedPct;
-      if (elBrowserVolReadout) {
-        elBrowserVolReadout.textContent = `Browser ${formatDbFromPct(clampedPct)}`;
-      }
-
-      if (typeof window.syncChannel3FromBrowserVolume === 'function') {
-        window.syncChannel3FromBrowserVolume(clampedPct / 100);
-      } else {
-        const ch3Fader =
-          document.getElementById('faderCh3') ||
-          document.querySelector('.channel-fader[data-channel="3"]');
-        if (ch3Fader && Number(ch3Fader.value) !== clampedPct) {
-          ch3Fader.value = String(clampedPct);
-          ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-      }
-    }
-
-    function applyToEngine() {
-      const m = computeMetrics();
-
-      // Sinkronkan target jitter PCM browser agar tidak telat namun tetap mulus
-      const jitterSec = Math.max(
-        0.025,
-        Math.min(0.14, (m.bufferMs + Number(state.transferMs || 2) * Number(state.queueCount || 3) * 4) / 1000)
-      );
-      if (typeof window.setBrowserJitterPreset === 'function') {
-        window.setBrowserJitterPreset(jitterSec);
-      }
-
-      if (typeof window.setMixerAutoResume === 'function') {
-        window.setMixerAutoResume(Boolean(state.liveMode));
-      }
-
-      syncBrowserVolumeImmediate(state.browserVolumePct);
-
-      // Light mode: matikan insert berat pada Mic 1 & Mic 2 bila aktif
-      if (state.lightMode) {
-        [1, 2].forEach(ch => {
-          ['mega', 'trem', 'pan'].forEach(ins => {
-            const slot = document.querySelector(`.insert-slot[data-channel="${ch}"][data-insert="${ins}"]`);
-            if (slot?.classList.contains('active')) slot.click();
-          });
-        });
-      }
-
-      // Kirim ke bridge Android jika tersedia
-      if (window.AndroidBridge) {
-        try {
-          window.AndroidBridge.setDirectUsbEnabled?.(Boolean(state.directUsb));
-          window.AndroidBridge.setAudioBufferConfig?.(
-            String(state.bufferSize),
-            Number(state.transferMs),
-            Number(state.queueCount),
-            String(state.bufferMode),
-            String(state.cpuPriority)
-          );
-          window.AndroidBridge.setAudioOutputPath?.(String(state.outputPath));
-          window.AndroidBridge.setBrowserVolume?.(Math.max(0, Math.min(1, Number(state.browserVolumePct) / 100)));
-        } catch (_) {}
-      }
-
-      if (typeof window.refreshAudioOutputRoute === 'function') {
-        window.refreshAudioOutputRoute().catch(() => {});
-      }
-
-      window.__sigitalllAudioState = { ...state, metrics: m };
+    if (window.AndroidBridge && typeof window.AndroidBridge.setAudioOutputPath === 'function') {
       try {
-        window.dispatchEvent(new CustomEvent('sigitalll:audio-updated', { detail: { ...state, metrics: m } }));
+        window.AndroidBridge.setAudioOutputPath(state.outputPath);
       } catch (_) {}
     }
 
-    function commitAndApply(notifyMsg = '') {
-      writeAudioPrefs(state);
-      syncReadouts();
-      applyToEngine();
-      if (notifyMsg) notifyUser(notifyMsg);
-    }
-
-    async function refreshInputDevices() {
-      if (!elDeviceSelect || !navigator.mediaDevices?.enumerateDevices) return;
+    if (window.AndroidBridge && typeof window.AndroidBridge.setAudioBufferConfig === 'function') {
       try {
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const inputs = devices.filter(d => d.kind === 'audioinput');
-        const prev = state.deviceId || elDeviceSelect.value || '';
-
-        elDeviceSelect.innerHTML = '<option value="">Default / Otomatis</option>';
-        inputs.forEach((dev, idx) => {
-          const opt = document.createElement('option');
-          opt.value = dev.deviceId || '';
-          opt.textContent = dev.label || `Audio Input ${idx + 1}`;
-          elDeviceSelect.appendChild(opt);
-
-          if (/usb|maono|interface|uac/i.test(dev.label || '')) {
-            window.registerUsbDeviceProfile?.({
-              deviceId: dev.deviceId,
-              label: dev.label
-            });
-          }
-        });
-
-        if (prev && [...elDeviceSelect.options].some(o => o.value === prev)) {
-          elDeviceSelect.value = prev;
-        }
+        window.AndroidBridge.setAudioBufferConfig(
+          JSON.stringify({
+            transferMs: state.transferMs,
+            queueCount: state.queueCount,
+            bufferMode: state.bufferMode,
+            micQueue: state.micQueue,
+            micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
+            micPreset: state.micPreset,
+            cpuPriority: state.cpuPriority,
+            growAfterDropout: state.growAfterDropout,
+            liveMode: state.liveMode,
+            lightMode: state.lightMode,
+            outputPath: state.outputPath,
+            browserJitterMs: Math.round(effectiveSec * 1000)
+          })
+        );
       } catch (_) {}
     }
 
-    function openDialog() {
-      previousTab = getCurrentTab();
-      setActiveTab('audio');
-      syncReadouts();
-      refreshInputDevices();
-      if (typeof dialog.showModal === 'function') {
-        if (!dialog.open) dialog.showModal();
-      } else {
-        dialog.setAttribute('open', '');
-      }
+    updateDialogReadouts(effectiveSec);
+    saveConfig(state);
+
+    if (triggerRouteRefresh && typeof window.refreshAudioOutputRoute === 'function') {
+      window.refreshAudioOutputRoute().catch(() => {});
     }
+  }
 
-    function closeDialog() {
-      if (typeof dialog.close === 'function') {
-        if (dialog.open) dialog.close();
-      } else {
-        dialog.removeAttribute('open');
-      }
-      setActiveTab(previousTab || 'scene');
-    }
+  function syncAudioStatusGrid() {
+    const diag = window.__sigitalllPadCore?.getAudioDiagnostics?.();
+    if (!diag) return;
 
-    // Event bindings (langsung aktif saat diubah + tersimpan)
-    openBtn?.addEventListener('click', openDialog);
-    closeBtn?.addEventListener('click', closeDialog);
-    dialog.addEventListener('close', () => setActiveTab(previousTab || 'scene'));
-
-    elDirectUsbToggle?.addEventListener('change', () => {
-      const wasDirect = state.directUsb;
-      state.directUsb = Boolean(elDirectUsbToggle.checked);
-      if (wasDirect && !state.directUsb) {
-        lastDeviceChangeAt = Date.now();
-      } else if (!wasDirect && state.directUsb) {
-        const elapsed = Date.now() - lastDeviceChangeAt;
-        if (elapsed > 0 && elapsed < 15000) {
-          notifyUser('Direct USB dinyalakan ulang — izin perangkat dapat diminta kembali.');
-        }
-      }
-      commitAndApply();
-    });
-
-    elLockLatencyToggle?.addEventListener('change', () => {
-      state.lockLatency = Boolean(elLockLatencyToggle.checked);
-      commitAndApply();
-    });
-
-    elMaonoUsbToggle?.addEventListener('change', () => {
-      state.maonoUsb = Boolean(elMaonoUsbToggle.checked);
-      commitAndApply();
-    });
-
-    elDeviceSelect?.addEventListener('change', () => {
-      state.deviceId = elDeviceSelect.value || '';
-      const selectedText = elDeviceSelect.options[elDeviceSelect.selectedIndex]?.textContent || '';
-      if (state.deviceId || /usb|maono|interface/i.test(selectedText)) {
-        window.registerUsbDeviceProfile?.({
-          deviceId: state.deviceId,
-          label: selectedText
-        });
-      }
-      commitAndApply();
-    });
-
-    elSampleRateSelect?.addEventListener('change', () => {
-      state.sampleRate = elSampleRateSelect.value || 'auto';
-      commitAndApply();
-    });
-
-    elResetUsbProfileBtn?.addEventListener('click', () => {
-      window.resetActiveUsbProfile?.();
-      state.deviceId = '';
-      if (elDeviceSelect) elDeviceSelect.value = '';
-      commitAndApply('Profil perangkat USB direset.');
-    });
-
-    document.querySelector('#audioTransferLengthGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-transfer-ms]');
-      if (!btn) return;
-      state.transferMs = Number(btn.dataset.transferMs);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioQueueGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-queue]');
-      if (!btn) return;
-      state.queueCount = Number(btn.dataset.queue);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioCpuPriorityGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-cpu-priority]');
-      if (!btn) return;
-      state.cpuPriority = String(btn.dataset.cpuPriority);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioBufferModeGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-buffer-mode]');
-      if (!btn) return;
-      state.bufferMode = String(btn.dataset.bufferMode);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioMicQueueGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-mic-queue]');
-      if (!btn) return;
-      state.micQueue = btn.dataset.micQueue === 'auto' ? 'auto' : Number(btn.dataset.micQueue);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioMicPresetGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-mic-preset]');
-      if (!btn) return;
-      state.micPreset = String(btn.dataset.micPreset);
-      commitAndApply();
-    });
-
-    document.querySelector('#audioOutputPathGroup')?.addEventListener('click', e => {
-      const btn = e.target.closest('[data-output-path]');
-      if (!btn) return;
-      state.outputPath = String(btn.dataset.outputPath);
-      commitAndApply();
-    });
-
-    elRaiseAutoToggle?.addEventListener('change', () => {
-      state.raiseAuto = Boolean(elRaiseAutoToggle.checked);
-      commitAndApply();
-    });
-
-    elGrowAfterDropoutToggle?.addEventListener('change', () => {
-      state.growAfterDropout = Boolean(elGrowAfterDropoutToggle.checked);
-      commitAndApply();
-    });
-
-    elLiveModeToggle?.addEventListener('change', () => {
-      state.liveMode = Boolean(elLiveModeToggle.checked);
-      commitAndApply();
-    });
-
-    elLightModeToggle?.addEventListener('change', () => {
-      state.lightMode = Boolean(elLightModeToggle.checked);
-      commitAndApply();
-    });
-
-    elInterfaceGainSelect?.addEventListener('change', () => {
-      state.interfaceGain = Number(elInterfaceGainSelect.value) || 1.0;
-      commitAndApply();
-    });
-
-    elBrowserVolSlider?.addEventListener('input', () => {
-      syncBrowserVolumeImmediate(elBrowserVolSlider.value);
-    });
-
-    elBrowserVolSlider?.addEventListener('change', () => {
-      syncBrowserVolumeImmediate(elBrowserVolSlider.value);
-      writeAudioPrefs(state);
-      applyToEngine();
-    });
-
-    elRunCalibBtn?.addEventListener('click', () => {
-      const m = computeMetrics();
-      if (state.bufferSize === 'auto') {
-        state.queueCount = Math.max(2, Math.min(4, state.queueCount));
-      }
-      if (elCalibStatus) {
-        elCalibStatus.textContent = `Kalibrasi selesai · Buffer optimal ${m.bufferFrames} fr (${m.bufferMs.toFixed(1).replace('.', ',')} ms)`;
-      }
-      commitAndApply('Kalibrasi audio selesai.');
-    });
-
-    elRunLatencyTestBtn?.addEventListener('click', async () => {
-      if (elLatencyTestStatus) {
-        elLatencyTestStatus.textContent = 'Mengukur 4 pulsa tick...';
-      }
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx({ latencyHint: 'interactive' });
-          const t0 = ctx.currentTime;
-          for (let i = 0; i < 4; i++) {
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.frequency.value = 1000;
-            gain.gain.value = 0.03;
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(t0 + i * 0.1);
-            osc.stop(t0 + i * 0.1 + 0.025);
-          }
-          setTimeout(() => {
-            ctx.close().catch(() => {});
-            const m = computeMetrics();
-            if (elLatencyTestStatus) {
-              elLatencyTestStatus.textContent = `Selesai · Estimasi round-trip ~${m.latencyMs.toFixed(1).replace('.', ',')} ms`;
-            }
-          }, 460);
-          return;
-        }
-      } catch (_) {}
-
-      const m = computeMetrics();
-      if (elLatencyTestStatus) {
-        elLatencyTestStatus.textContent = `Selesai · Estimasi round-trip ~${m.latencyMs.toFixed(1).replace('.', ',')} ms`;
-      }
-    });
-
-    applyBtn?.addEventListener('click', () => {
-      commitAndApply('Pengaturan audio diterapkan.');
-      closeDialog();
-    });
-
-    window.setAudioBufferSizeSamples = function (size) {
-      if (BUFFER_SIZE_OPTIONS.includes(size)) {
-        state.bufferSize = size;
-        commitAndApply();
+    const setText = (sel, val) => {
+      const el = $(sel);
+      if (el && val !== undefined && val !== null) {
+        el.textContent = String(val);
       }
     };
 
-    window.addEventListener('sigitalll:audio-updated', e => {
-      const detail = e?.detail;
-      if (detail && typeof detail.dropouts === 'number' && detail.dropouts !== state.dropouts) {
-        state.dropouts = detail.dropouts;
-        if (state.growAfterDropout && state.bufferSize === 'auto') {
-          state.queueCount = Math.min(5, Number(state.queueCount || 3) + 1);
-          if (typeof window.setBrowserJitterPreset === 'function') {
-            window.setBrowserJitterPreset(Math.min(0.16, (state.queueCount * 22) / 1000));
+    setText('#audioSampleRateVal', `${diag.sampleRate} Hz`);
+    setText('#audioInputChVal', `${diag.inputChannels} ch`);
+    setText('#audioBurstVal', `${diag.burstFrames} fr`);
+    setText('#audioBufferFramesVal', `${diag.bufferFrames} fr (${diag.bufferMs} ms)`);
+    setText('#audioDropoutsVal', String(diag.dropouts));
+    setText('#audioLatencyVal', `${diag.latencyMs} ms`);
+    setText('#audioEngineAppVal', diag.engineAppMs);
+    setText('#audioMmapVal', diag.mmapStatus);
+    setText('#audioLoadPerPartVal', diag.loadSummary);
+    setText('#audioDirectUsbStatusVal', diag.usbStatus);
+    setText('#audioCpuStatusVal', diag.cpuStatus);
+  }
+
+  function updateDialogReadouts(effectiveSec = computeEffectiveJitterSec()) {
+    const bufferMs = (effectiveSec * 1000).toFixed(1);
+    const totalQueueMs = (state.transferMs * state.queueCount).toFixed(1);
+
+    const bufferReadout = $('#audioBufferReadout');
+    if (bufferReadout) {
+      bufferReadout.textContent =
+        `Browser CH3: ${bufferMs} ms (${state.bufferMode}) · Antrean: ${state.transferMs} ms × ${state.queueCount} (${totalQueueMs} ms) · Jalur: ${state.outputPath.toUpperCase()}`;
+    }
+
+    const growReadout = $('#audioGrowReadout');
+    if (growReadout) {
+      growReadout.textContent =
+        `Aktif sekarang: jitter browser ${bufferMs} ms · auto-grow ${state.growAfterDropout ? 'ON' : 'OFF'} · antrean mic ${state.micQueue} · preset ${state.micPreset}`;
+    }
+
+    const cpuDesc = $('#audioCpuPriorityDesc');
+    if (cpuDesc) {
+      cpuDesc.textContent =
+        `Mode ${state.cpuPriority} aktif · Live ${state.liveMode ? 'ON' : 'OFF'} · Light ${state.lightMode ? 'ON' : 'OFF'}`;
+    }
+
+    const hookBrowserEl = $('#audioHookBrowserVal');
+    if (hookBrowserEl) {
+      hookBrowserEl.textContent = `PCM bus → Channel 3 (${bufferMs} ms · ${state.bufferMode})`;
+    }
+
+    const routeEl = $('#audioRouteReadout');
+    if (routeEl) {
+      routeEl.textContent = `${state.outputPath}, ${state.bufferMode}`;
+    }
+
+    syncAudioStatusGrid();
+  }
+
+  function formatBrowserSliderDb(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return 'Browser -∞ dB';
+    const db = (20 * Math.log10(n / 78)).toFixed(1);
+    const sign = Number(db) > 0 ? '+' : '';
+    return `Browser ${sign}${db} dB`;
+  }
+
+  function syncBrowserSliderFromCh3() {
+    const browserSlider = $('#audioBrowserVolumeSlider');
+    const browserDbReadout = $('#audioBrowserVolumeReadout');
+    const ch3Fader = $('#faderCh3');
+    if (!browserSlider) return;
+
+    if (ch3Fader) {
+      browserSlider.value = String(ch3Fader.value);
+    }
+    if (browserDbReadout) {
+      browserDbReadout.textContent = formatBrowserSliderDb(browserSlider.value);
+    }
+  }
+
+  function syncControlsFromState() {
+    const setActiveInGroup = (selector, attrName, currentValue) => {
+      $$(selector).forEach(btn => {
+        const val = btn.dataset[attrName];
+        btn.classList.toggle('active', String(val) === String(currentValue));
+      });
+    };
+
+    setActiveInGroup('#audioTransferLengthGroup .seg-btn', 'transferMs', state.transferMs);
+    setActiveInGroup('#audioQueueGroup .seg-btn', 'queue', state.queueCount);
+    setActiveInGroup('#audioCpuPriorityGroup .seg-btn', 'cpuPriority', state.cpuPriority);
+    setActiveInGroup('#audioBufferModeGroup .seg-btn', 'bufferMode', state.bufferMode);
+    setActiveInGroup('#audioMicQueueGroup .seg-btn', 'micQueue', state.micQueue);
+    setActiveInGroup('#audioMicPresetGroup .seg-btn', 'micPreset', state.micPreset);
+    setActiveInGroup('#audioOutputPathGroup .seg-btn', 'outputPath', state.outputPath);
+
+    const growToggle = $('#audioGrowAfterDropoutToggle');
+    if (growToggle) {
+      growToggle.checked = Boolean(state.growAfterDropout);
+    }
+
+    const liveToggle = $('#audioLiveModeToggle');
+    if (liveToggle) {
+      liveToggle.checked = Boolean(state.liveMode);
+    }
+
+    const lightToggle = $('#audioLightModeToggle');
+    if (lightToggle) {
+      lightToggle.checked = Boolean(state.lightMode);
+    }
+
+    syncBrowserSliderFromCh3();
+    updateDialogReadouts();
+  }
+
+  function findCalibrationStartButton() {
+    return (
+      $('#runCalibrationButton') ||
+      $('#startAutoCalibrateBtn') ||
+      $('#autoCalibrateStart') ||
+      $('[data-action="start-calibration"]') ||
+      null
+    );
+  }
+
+  function setCalibrationStatus(text, isError = false) {
+    const el =
+      $('#audioCalibStatus') ||
+      $('#autoCalibrateStatus') ||
+      $('#calibrationStatus') ||
+      $('[data-calibration-status]');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = isError ? '#ff6b6b' : '';
+  }
+
+  async function startAutoCalibration(durationMs = 2500) {
+    const btn = findCalibrationStartButton();
+    if (btn) btn.disabled = true;
+
+    setCalibrationStatus('Mengukur stabilitas aliran audio & noise lantai…');
+
+    try {
+      const core = window.__sigitalllPadCore;
+      let ctx = core?.getContext?.();
+
+      if (!ctx || ctx.state === 'closed') {
+        const startBtn = $('#audioStart');
+        if (startBtn) {
+          startBtn.click();
+          for (let i = 0; i < 10; i++) {
+            await new Promise(r => setTimeout(r, 50));
+            ctx = window.__sigitalllPadCore?.getContext?.();
+            if (ctx && ctx.state !== 'closed') break;
           }
         }
-        writeAudioPrefs(state);
-        syncReadouts();
       }
+
+      if (!ctx) {
+        setCalibrationStatus('Audio engine belum aktif.', true);
+        return;
+      }
+
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
+      const ch1 = core?.channels?.get?.(1) || core?.channels?.get?.(2);
+      const analyser = ch1?.gateAnalyser || ch1?.left;
+
+      if (!analyser) {
+        setCalibrationStatus('Analyser channel tidak ditemukan.', true);
+        return;
+      }
+
+      const buf = new Float32Array(analyser.fftSize);
+      let sumRms = 0;
+      let samples = 0;
+      const t0 = performance.now();
+
+      await new Promise(resolve => {
+        function step(now) {
+          analyser.getFloatTimeDomainData(buf);
+          let sq = 0;
+          for (let i = 0; i < buf.length; i++) {
+            sq += buf[i] * buf[i];
+          }
+          sumRms += Math.sqrt(sq / buf.length);
+          samples += 1;
+
+          const elapsed = now - t0;
+          const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+          setCalibrationStatus(`Kalibrasi berjalan (${pct}%)…`);
+
+          if (elapsed < durationMs) {
+            requestAnimationFrame(step);
+          } else {
+            resolve();
+          }
+        }
+        requestAnimationFrame(step);
+      });
+
+      const avgRms = samples > 0 ? sumRms / samples : 0;
+      const suggestedJitterSec =
+        runtimeJitterBoostSec > 0.08
+          ? Math.min(state.maxJitterSec, Number((computeEffectiveJitterSec() + 0.04).toFixed(3)))
+          : state.baseJitterSec;
+
+      window.BrowserAudioController.configure({
+        jitterSec: suggestedJitterSec
+      });
+
+      setCalibrationStatus(
+        `Selesai · RMS: ${avgRms.toFixed(4)} · Jitter: ${(computeEffectiveJitterSec() * 1000).toFixed(1)} ms`
+      );
+    } catch (err) {
+      console.error(err);
+      setCalibrationStatus('Kalibrasi gagal.', true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function setLatencyTestStatus(text, isError = false) {
+    const el = $('#audioLatencyTestStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = isError ? '#ff6b6b' : '';
+  }
+
+  async function runRoundTripLatencyTest() {
+    const btn = $('#runLatencyTestButton');
+    if (btn) btn.disabled = true;
+
+    setLatencyTestStatus('Menyiapkan audio engine & mengirim 4 pulsa tick…');
+
+    try {
+      const core = window.__sigitalllPadCore;
+      let ctx = core?.getContext?.();
+
+      if (!ctx || ctx.state === 'closed') {
+        const startBtn = $('#audioStart');
+        if (startBtn) {
+          startBtn.click();
+          for (let i = 0; i < 10; i++) {
+            await new Promise(r => setTimeout(r, 50));
+            ctx = window.__sigitalllPadCore?.getContext?.();
+            if (ctx && ctx.state !== 'closed') break;
+          }
+        }
+      }
+
+      if (!ctx) {
+        setLatencyTestStatus('Audio engine belum aktif.', true);
+        return;
+      }
+
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
+
+      const outputTarget = ctx.destination;
+      const pulseCount = 4;
+      const stepSec = 0.14;
+      const pulseDurSec = 0.03;
+
+      const perfStart = performance.now();
+      const ctxStart = ctx.currentTime;
+
+      for (let i = 0; i < pulseCount; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1200, ctxStart + i * stepSec);
+
+        const tOn = ctxStart + i * stepSec;
+        const tOff = tOn + pulseDurSec;
+
+        gain.gain.setValueAtTime(0.0001, tOn);
+        gain.gain.exponentialRampToValueAtTime(0.06, tOn + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, tOff);
+
+        osc.connect(gain);
+        gain.connect(outputTarget);
+
+        osc.start(tOn);
+        osc.stop(tOff + 0.01);
+      }
+
+      const totalScheduleMs = (pulseCount - 1) * stepSec * 1000 + pulseDurSec * 1000;
+      await new Promise(resolve => setTimeout(resolve, Math.round(totalScheduleMs + 140)));
+
+      const elapsedMs = performance.now() - perfStart;
+      const baseLatMs = Math.max(0, (ctx.baseLatency || 0) * 1000);
+      const outLatMs = Math.max(0, (ctx.outputLatency || 0) * 1000);
+      const jitterMs = computeEffectiveJitterSec() * 1000;
+
+      const measuredDeltaMs = Math.max(1, elapsedMs - totalScheduleMs);
+      const roundTripMs = Math.max(
+        2,
+        Math.round(measuredDeltaMs + baseLatMs + outLatMs)
+      );
+
+      const latValEl = $('#audioLatencyVal');
+      if (latValEl) {
+        latValEl.textContent = `${roundTripMs} ms`;
+      }
+
+      setLatencyTestStatus(
+        `Selesai · Round-trip: ${roundTripMs} ms (base ${baseLatMs.toFixed(1)} ms · jitter CH3 ${jitterMs.toFixed(1)} ms)`
+      );
+    } catch (err) {
+      console.error('Latency test error:', err);
+      setLatencyTestStatus('Uji latency gagal dijalankan.', true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function bindSegmentedControls() {
+    $$('#audioTransferLengthGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const parsed = Number(btn.dataset.transferMs);
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        state.transferMs = parsed;
+        runtimeJitterBoostSec = 0;
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
     });
 
-    syncReadouts();
-    applyToEngine();
+    $$('#audioQueueGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const parsed = Number(btn.dataset.queue);
+        if (!Number.isFinite(parsed) || parsed <= 0) return;
+        state.queueCount = parsed;
+        runtimeJitterBoostSec = 0;
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
+    });
+
+    $$('#audioCpuPriorityGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.cpuPriority) return;
+        state.cpuPriority = btn.dataset.cpuPriority;
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
+    });
+
+    $$('#audioBufferModeGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.bufferMode) return;
+        state.bufferMode = btn.dataset.bufferMode;
+        runtimeJitterBoostSec = 0;
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
+    });
+
+    $$('#audioMicQueueGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.micQueue) return;
+        state.micQueue = normalizeMicQueue(btn.dataset.micQueue);
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
+    });
+
+    $$('#audioMicPresetGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.micPreset) return;
+        state.micPreset = normalizeMicPreset(btn.dataset.micPreset);
+        syncControlsFromState();
+        applyToMixerEngine(false);
+      });
+    });
+
+    $$('#audioOutputPathGroup .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!btn.dataset.outputPath) return;
+        state.outputPath = btn.dataset.outputPath;
+        syncControlsFromState();
+        applyToMixerEngine(true);
+      });
+    });
+
+    $('#audioGrowAfterDropoutToggle')?.addEventListener('change', e => {
+      state.growAfterDropout = Boolean(e.target.checked);
+      if (!state.growAfterDropout) {
+        runtimeJitterBoostSec = 0;
+      }
+      applyToMixerEngine(false);
+    });
+
+    $('#audioLiveModeToggle')?.addEventListener('change', e => {
+      state.liveMode = Boolean(e.target.checked);
+      if (state.liveMode && runtimeJitterBoostSec > 0.04) {
+        runtimeJitterBoostSec = 0.04;
+      }
+      syncControlsFromState();
+      applyToMixerEngine(false);
+      syncModesToCore();
+    });
+
+    $('#audioLightModeToggle')?.addEventListener('change', e => {
+      state.lightMode = Boolean(e.target.checked);
+      syncControlsFromState();
+      applyToMixerEngine(false);
+      syncModesToCore();
+    });
+
+    const browserSlider = $('#audioBrowserVolumeSlider');
+    const browserDbReadout = $('#audioBrowserVolumeReadout');
+    const ch3Fader = $('#faderCh3');
+
+    if (browserSlider && browserSlider.dataset.ch3Bound !== '1') {
+      browserSlider.dataset.ch3Bound = '1';
+      syncBrowserSliderFromCh3();
+
+      browserSlider.addEventListener('input', () => {
+        const val = Number(browserSlider.value);
+        if (browserDbReadout) {
+          browserDbReadout.textContent = formatBrowserSliderDb(val);
+        }
+        if (ch3Fader && Number(ch3Fader.value) !== val) {
+          ch3Fader.value = String(val);
+          ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
+        } else if (window.__sigitalllPadCore?.applyLevel) {
+          window.__sigitalllPadCore.applyLevel(3, val);
+        }
+      });
+    }
+
+    if (ch3Fader && browserSlider && ch3Fader.dataset.browserSliderBound !== '1') {
+      ch3Fader.dataset.browserSliderBound = '1';
+      ch3Fader.addEventListener('input', () => {
+        syncBrowserSliderFromCh3();
+      });
+    }
+
+    const calBtn = findCalibrationStartButton();
+    if (calBtn && calBtn.dataset.calBound !== '1') {
+      calBtn.dataset.calBound = '1';
+      calBtn.addEventListener('click', () => {
+        startAutoCalibration(2500);
+      });
+    }
+
+    const latencyBtn = $('#runLatencyTestButton');
+    if (latencyBtn && latencyBtn.dataset.latencyBound !== '1') {
+      latencyBtn.dataset.latencyBound = '1';
+      latencyBtn.addEventListener('click', () => {
+        runRoundTripLatencyTest();
+      });
+    }
+
+    $('.top-tab[data-tab="audio"]')?.addEventListener('click', () => {
+      syncControlsFromState();
+      applyToMixerEngine(false);
+    });
+
+    $('#applyAudioButton')?.addEventListener('click', () => {
+      applyToMixerEngine(true);
+      syncModesToCore();
+    });
+  }
+
+  window.BrowserAudioController = {
+    getConfig() {
+      return {
+        ...state,
+        micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
+        effectiveJitterSec: computeEffectiveJitterSec()
+      };
+    },
+    getEffectiveJitterSec() {
+      return computeEffectiveJitterSec();
+    },
+    getMicQueueMultiplier() {
+      return getMicQueueMultiplier(state.micQueue);
+    },
+    getMicPreset() {
+      return state.micPreset;
+    },
+    configure(nextCfg = {}) {
+      if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
+      if (typeof nextCfg.bufferMode === 'string' && VALID_BUFFER_MODES.includes(nextCfg.bufferMode)) {
+        state.bufferMode = nextCfg.bufferMode;
+      }
+      if (typeof nextCfg.micQueue === 'string') {
+        state.micQueue = normalizeMicQueue(nextCfg.micQueue);
+      }
+      if (typeof nextCfg.micPreset === 'string') {
+        state.micPreset = normalizeMicPreset(nextCfg.micPreset);
+      }
+      if (typeof nextCfg.outputPath === 'string' && VALID_OUTPUT_PATHS.includes(nextCfg.outputPath)) {
+        state.outputPath = nextCfg.outputPath;
+      }
+      if (typeof nextCfg.liveMode === 'boolean') {
+        state.liveMode = nextCfg.liveMode;
+      }
+      if (typeof nextCfg.lightMode === 'boolean') {
+        state.lightMode = nextCfg.lightMode;
+      }
+      if (typeof nextCfg.jitterSec === 'number' && Number.isFinite(nextCfg.jitterSec)) {
+        state.baseJitterSec = clampNumber(
+          nextCfg.jitterSec,
+          state.baseJitterSec,
+          state.minJitterSec,
+          state.maxJitterSec
+        );
+      }
+      syncControlsFromState();
+      applyToMixerEngine(false);
+      syncModesToCore();
+      return this.getConfig();
+    },
+    onStreamUnderrun() {
+      const increment = state.growAfterDropout ? 0.06 : 0.015;
+      runtimeJitterBoostSec = Math.min(0.4, Number((runtimeJitterBoostSec + increment).toFixed(3)));
+      const nextEffective = computeEffectiveJitterSec();
+      if (typeof window.setBrowserJitterPreset === 'function') {
+        window.setBrowserJitterPreset(nextEffective);
+      }
+      updateDialogReadouts(nextEffective);
+      return nextEffective;
+    },
+    resetToDefaults() {
+      Object.assign(state, DEFAULT_CONFIG);
+      runtimeJitterBoostSec = 0;
+      syncControlsFromState();
+      applyToMixerEngine(true);
+      syncModesToCore();
+    }
+  };
+
+  function init() {
+    syncControlsFromState();
+    bindSegmentedControls();
+    applyToMixerEngine(false);
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initAudioDialogModule, { once: true });
+    document.addEventListener('DOMContentLoaded', init, { once: true });
   } else {
-    initAudioDialogModule();
+    init();
   }
 })();
