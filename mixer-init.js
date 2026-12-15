@@ -42,7 +42,7 @@
   }
 
   function resumeContextIfSuspended() {
-    const context = core.getContext();
+    const context = core.getContext?.();
     if (context && context.state === 'suspended') {
       context.resume().catch(() => {});
     }
@@ -61,79 +61,82 @@
   $('#helpButton')?.addEventListener('click', () => $('#helpDialog')?.showModal());
 
   $('#resetButton')?.addEventListener('click', () => {
-    const usbState = hooks.getUsbState();
-    stopPadPlayback();
-    hooks.setMixerHiddenState(false);
-    hooks.resetShortcutKeyOffset();
+    const usbState = hooks?.getUsbState?.();
+    stopPadPlayback?.();
+    hooks?.setMixerHiddenState?.(false);
+    hooks?.resetShortcutKeyOffset?.();
     if (usbState) {
       usbState.interfaceGain = 1.0;
       usbState.sampleRateOverride = 'auto';
     }
 
-    for (const ch of micChannelIds) disconnectChannelMic(ch);
-    hooks.syncGuestPowerButtons(11);
+    for (const ch of micChannelIds || []) disconnectChannelMic?.(ch);
+    hooks?.syncGuestPowerButtons?.(11);
 
     window.__sigitalllAudioDialog?.setActiveInputRoute?.('1');
     $$('.input-target-select').forEach(sel => {
       sel.value = '1';
     });
 
-    for (const n of [...activeChannelIds, 5]) {
+    for (const n of [...(activeChannelIds || []), 5]) {
       const strip = $(`.channel-strip[data-channel="${n}"]`);
       const fader = $(`.channel-fader[data-channel="${n}"]`);
+      const def = defaults?.[n];
 
-      if (strip && fader) {
-        fader.value = defaults[n].level;
-        applyLevel(n, fader.value);
+      if (strip && fader && def) {
+        fader.value = def.level;
+        applyLevel?.(n, fader.value);
         strip.querySelectorAll('.mix-toggle').forEach(button => {
           button.classList.remove('active');
-          setPressed(button, false);
+          setPressed?.(button, false);
         });
       }
 
       const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
       if (pan) {
         pan.value = 0;
-        updatePan(pan);
+        updatePan?.(pan);
       }
 
-      const graph = channels.get(n);
+      const graph = channels?.get?.(n);
       if (graph) {
         graph.mute = false;
         graph.solo = false;
       }
 
-      if (n === 1 || n === 2) {
-        for (const [effect, value] of Object.entries(defaults[n].effects)) {
+      if ((n === 1 || n === 2) && def?.effects) {
+        for (const [effect, value] of Object.entries(def.effects)) {
           const control = $(`[data-fx="${effect}"][data-channel="${n}"]`);
-          if (control) applyEffect(control, value);
+          if (control) applyEffect?.(control, value);
         }
-        if (graph?.inserts) {
+        if (graph?.inserts?.state) {
           for (const insKey of Object.keys(graph.inserts.state)) {
             window.__sigitalllAudioDialog?.setSingleInsertState?.(n, insKey, false);
           }
         }
       }
 
-      if ((n === 3 || n === 4) && graph?.inserts && defaults[n].inserts) {
-        for (const [insKey, insVal] of Object.entries(defaults[n].inserts)) {
+      if ((n === 3 || n === 4) && graph?.inserts && def?.inserts) {
+        for (const [insKey, insVal] of Object.entries(def.inserts)) {
           window.__sigitalllAudioDialog?.setSingleInsertState?.(n, insKey, insVal);
         }
       }
     }
 
-    core.setCurrentDuckDepth(0);
-    hooks.wireUsbSplitterToChannels();
-    setChannel3State(defaults[3].level, browserLevelFromChannel3(defaults[3].level), true);
-    refreshChannelGains();
-    masterOutputGain();
-    hooks.syncShortcutPanelState();
-    hooks.syncAudioDialogUI();
+    core.setCurrentDuckDepth?.(0);
+    hooks?.wireUsbSplitterToChannels?.();
+    if (defaults?.[3]) {
+      setChannel3State?.(defaults[3].level, browserLevelFromChannel3?.(defaults[3].level), true);
+    }
+    refreshChannelGains?.();
+    masterOutputGain?.();
+    hooks?.syncShortcutPanelState?.();
+    hooks?.syncAudioDialogUI?.();
 
-    notify('Semua level dan efek dikembalikan ke pengaturan awal.');
+    notify?.('Semua level dan efek dikembalikan ke pengaturan awal.');
   });
 
-  initCapOnlyFaders();
+  initCapOnlyFaders?.();
   window.__sigitalllAudioDialog?.initAudioDialogBindings?.();
   window.__sigitalllLabelsDock?.initBottomDockAndLabels?.();
   window.__sigitalllLabelsDock?.initBottomHideToggle?.();
@@ -151,11 +154,11 @@
       const usableWidth = Math.max(1, rect.width - thumbPad * 2);
       const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPad) / usableWidth));
       input.value = String(Math.round(ratio * 200 - 100));
-      updatePan(input);
+      updatePan?.(input);
     };
 
-    updatePan(input);
-    input.addEventListener('input', () => updatePan(input));
+    updatePan?.(input);
+    input.addEventListener('input', () => updatePan?.(input));
 
     wrap?.addEventListener('pointerdown', e => {
       activePointerId = e.pointerId;
@@ -182,7 +185,7 @@
     wrap?.addEventListener('pointercancel', releasePan);
     wrap?.addEventListener('dblclick', () => {
       input.value = '0';
-      updatePan(input);
+      updatePan?.(input);
     });
   });
 
@@ -192,7 +195,7 @@
 
     const ch = Number(input.dataset.channel);
     const fx = input.dataset.fx;
-    applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
+    applyEffect?.(input, defaults?.[ch]?.effects?.[fx] ?? 0);
 
     let activePointerId = null;
     let lastX = 0;
@@ -249,28 +252,28 @@
       const n = Number(button.dataset.channel);
       button.classList.toggle('active');
       const isNowActive = button.classList.contains('active');
-      setPressed(button, isNowActive);
+      setPressed?.(button, isNowActive);
 
       if (n === 5) {
-        masterOutputGain();
-        hooks.syncShortcutPanelState();
+        masterOutputGain?.();
+        hooks?.syncShortcutPanelState?.();
         return;
       }
 
-      const graph = channels.get(n);
+      const graph = channels?.get?.(n);
       if (graph) {
         if (button.dataset.toggle === 'mute') graph.mute = isNowActive;
         else graph.solo = isNowActive;
-        refreshChannelGains();
+        refreshChannelGains?.();
       }
-      hooks.syncShortcutPanelState();
+      hooks?.syncShortcutPanelState?.();
     });
   });
 
   $$('.insert-slot').forEach(button => {
     button.addEventListener('click', async () => {
       if (!button.dataset.insert || !button.dataset.channel) return;
-      if (!core.getContext()) await startAudio();
+      if (!core.getContext?.()) await startAudio?.();
 
       const n = Number(button.dataset.channel);
       const key = button.dataset.insert;
@@ -282,60 +285,70 @@
       }
 
       window.__sigitalllAudioDialog?.setSingleInsertState?.(n, key, !button.classList.contains('active'));
-      hooks.syncShortcutPanelState();
+      hooks?.syncShortcutPanelState?.();
     });
   });
 
   $$('[data-action="mic"]').forEach(button => {
     button.addEventListener('click', () => {
       const ch = Number(button.dataset.channel);
-      if (micChannelIds.includes(ch)) connectMic(ch);
+      if (micChannelIds?.includes(ch)) connectMic?.(ch);
     });
   });
 
   $('#openBrowserModal')?.addEventListener('click', async () => {
-    if (!core.getContext()) await startAudio();
+    if (!core.getContext?.()) await startAudio?.();
     if (window.AndroidBridge?.openBrowser) {
       window.AndroidBridge.openBrowser('https://m.youtube.com');
     } else {
-      notify('Fitur In-App Browser tersedia pada aplikasi Android.');
+      notify?.('Fitur In-App Browser tersedia pada aplikasi Android.');
     }
   });
 
-  const player = core.getPlayer();
+  const player = core.getPlayer?.();
 
   $('#audioFile')?.addEventListener('change', event => {
     const file = event.target.files?.[0];
     if (!file || !player) return;
 
-    const prevUrl = core.getPlayerUrl();
+    const prevUrl = core.getPlayerUrl?.();
     if (prevUrl) URL.revokeObjectURL(prevUrl);
     const nextUrl = URL.createObjectURL(file);
-    core.setPlayerUrl(nextUrl);
+    core.setPlayerUrl?.(nextUrl);
     player.src = nextUrl;
     player.load();
-    ensurePlayerConnected();
+    ensurePlayerConnected?.();
 
     const fileNameEl = $('#fileName');
     const playerStateEl = $('#playerState');
     const playerProgressEl = $('#playerProgress');
+    const trackNameEl = $('#playerTrackName');
+    const playPauseBtn = $('#togglePlayAudioBtn');
+    const stopBtn = $('#stopPlayAudioBtn');
+
     if (fileNameEl) fileNameEl.textContent = file.name;
+    if (trackNameEl) trackNameEl.textContent = file.name;
     if (playerStateEl) playerStateEl.textContent = 'FILE LOADED';
     if (playerProgressEl) playerProgressEl.style.width = '0%';
+    if (playPauseBtn) {
+      playPauseBtn.disabled = false;
+      playPauseBtn.textContent = '▶ Play';
+    }
+    if (stopBtn) stopBtn.disabled = false;
 
-    notify(`${file.name} berhasil dimuat ke player (Channel 4).`);
+    notify?.(`${file.name} berhasil dimuat ke player (Channel 4).`);
   });
 
   $('#playPlayer')?.addEventListener('click', async () => {
     if (!player) return;
     if (!player.src) {
-      notify('Pilih file audio terlebih dahulu.');
+      notify?.('Pilih file audio terlebih dahulu.');
       $('#audioFile')?.click();
       return;
     }
 
-    if (!core.getContext()) await startAudio();
-    else ensurePlayerConnected();
+    if (!core.getContext?.()) await startAudio?.();
+    else ensurePlayerConnected?.();
 
     try {
       const playPlayer = $('#playPlayer');
@@ -351,11 +364,11 @@
       }
     } catch (error) {
       console.error(error);
-      notify('Audio tidak dapat diputar. Periksa format file.');
+      notify?.('Audio tidak dapat diputar. Periksa format file.');
     }
   });
 
-  $('#stopPlayer')?.addEventListener('click', stopPlayer);
+  $('#stopPlayer')?.addEventListener('click', () => stopPlayer?.());
 
   if (player) {
     player.addEventListener('timeupdate', () => {
@@ -364,18 +377,20 @@
       if (playerProgress) {
         playerProgress.style.width = `${player.duration ? (player.currentTime / player.duration) * 100 : 0}%`;
       }
-      if (currentTime) currentTime.textContent = timeText(player.currentTime);
+      if (currentTime && typeof timeText === 'function') currentTime.textContent = timeText(player.currentTime);
     });
 
     player.addEventListener('loadedmetadata', () => {
       const durationEl = $('#duration');
-      if (durationEl) durationEl.textContent = timeText(player.duration);
+      if (durationEl && typeof timeText === 'function') durationEl.textContent = timeText(player.duration);
     });
 
     player.addEventListener('ended', () => {
       const playPlayer = $('#playPlayer');
       const playerState = $('#playerState');
+      const togglePlayBtn = $('#togglePlayAudioBtn');
       if (playPlayer) playPlayer.textContent = '▶';
+      if (togglePlayBtn) togglePlayBtn.textContent = '▶ Play';
       if (playerState) playerState.textContent = 'PLAYBACK COMPLETE';
     });
   }
@@ -384,54 +399,54 @@
     const file = event.target.files?.[0];
     if (!file) return;
 
-    let context = core.getContext();
-    if (!context) await startAudio();
-    context = core.getContext();
+    let context = core.getContext?.();
+    if (!context) await startAudio?.();
+    context = core.getContext?.();
     if (!context) return;
 
-    stopPadPlayback();
+    stopPadPlayback?.();
 
-    const prevPadUrl = core.getPadUrl();
+    const prevPadUrl = core.getPadUrl?.();
     if (prevPadUrl) URL.revokeObjectURL(prevPadUrl);
     const nextPadUrl = URL.createObjectURL(file);
-    core.setPadUrl(nextPadUrl);
+    core.setPadUrl?.(nextPadUrl);
 
     try {
       const arrayBuffer = await file.arrayBuffer();
       const decodedBuffer = await context.decodeAudioData(arrayBuffer);
-      core.setPadBuffer(decodedBuffer);
+      core.setPadBuffer?.(decodedBuffer);
 
       const nameEl = $('#padFileName');
       const durEl = $('#padDuration');
       const stateEl = $('#padState');
       if (nameEl) nameEl.textContent = file.name;
-      if (durEl) durEl.textContent = timeText(decodedBuffer.duration);
+      if (durEl && typeof timeText === 'function') durEl.textContent = timeText(decodedBuffer.duration);
       if (stateEl) stateEl.textContent = 'Ready';
 
-      notify(`${file.name} siap dipicu di Channel PAD.`);
+      notify?.(`${file.name} siap dipicu di Channel PAD.`);
     } catch (error) {
       console.error(error);
-      notify('File audio PAD tidak dapat didekode.');
+      notify?.('File audio PAD tidak dapat didekode.');
     }
   });
 
   $('#triggerPad')?.addEventListener('click', async () => {
-    const padBuffer = core.getPadBuffer();
+    const padBuffer = core.getPadBuffer?.();
     if (!padBuffer) {
-      notify('Pilih file SFX atau jingle terlebih dahulu.');
+      notify?.('Pilih file SFX atau jingle terlebih dahulu.');
       $('#padAudioFile')?.click();
       return;
     }
 
-    let context = core.getContext();
-    if (!context) await startAudio();
-    context = core.getContext();
+    let context = core.getContext?.();
+    if (!context) await startAudio?.();
+    context = core.getContext?.();
     if (context?.state === 'suspended') await context.resume().catch(() => {});
 
-    const ch6 = channels.get(6);
+    const ch6 = channels?.get?.(6);
     if (!context || !ch6) return;
 
-    const prevSource = core.getPadActiveSource();
+    const prevSource = core.getPadActiveSource?.();
     if (prevSource) {
       try {
         prevSource.onended = null;
@@ -439,7 +454,7 @@
         prevSource.disconnect();
       } catch (_) {}
     }
-    cancelAnimationFrame(core.getPadRafId());
+    cancelAnimationFrame(core.getPadRafId?.());
 
     const src = context.createBufferSource();
     src.buffer = padBuffer;
@@ -448,7 +463,7 @@
     const startedAt = context.currentTime;
     const duration = padBuffer.duration;
     src.start(startedAt);
-    core.setPadActiveSource(src);
+    core.setPadActiveSource?.(src);
 
     const stateEl = $('#padState');
     const bar = $('#padProgress');
@@ -456,73 +471,73 @@
     if (stateEl) stateEl.textContent = 'Triggered';
 
     const tickProgress = () => {
-      if (!core.getPadActiveSource() || core.getPadActiveSource() !== src || !context) return;
+      if (!core.getPadActiveSource?.() || core.getPadActiveSource?.() !== src || !context) return;
       const elapsed = Math.max(0, context.currentTime - startedAt);
       const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
       if (bar) bar.style.width = `${pct}%`;
-      if (cur) cur.textContent = timeText(elapsed);
+      if (cur && typeof timeText === 'function') cur.textContent = timeText(elapsed);
       if (elapsed < duration) {
-        core.setPadRafId(requestAnimationFrame(tickProgress));
+        core.setPadRafId?.(requestAnimationFrame(tickProgress));
       }
     };
-    core.setPadRafId(requestAnimationFrame(tickProgress));
+    core.setPadRafId?.(requestAnimationFrame(tickProgress));
 
     src.onended = () => {
-      if (core.getPadActiveSource() === src) core.setPadActiveSource(null);
-      cancelAnimationFrame(core.getPadRafId());
+      if (core.getPadActiveSource?.() === src) core.setPadActiveSource?.(null);
+      cancelAnimationFrame(core.getPadRafId?.());
       if (bar) bar.style.width = '0%';
       if (cur) cur.textContent = '0:00';
       if (stateEl) stateEl.textContent = 'Ready';
     };
   });
 
-  $('#stopPad')?.addEventListener('click', stopPadPlayback);
+  $('#stopPad')?.addEventListener('click', () => stopPadPlayback?.());
 
-  for (const n of [...activeChannelIds, 5]) {
+  for (const n of [...(activeChannelIds || []), 5]) {
     const faderInput = $(`.channel-fader[data-channel="${n}"]`);
-    if (faderInput) setFader(n, faderInput.value);
+    if (faderInput) setFader?.(n, faderInput.value);
   }
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => updatePan(input));
+  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => updatePan?.(input));
 
   // --------------------------------------------------
   // VISIBILITY & CLEANUP
   // --------------------------------------------------
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && core.getMixerAutoResumeEnabled()) {
+    if (document.visibilityState === 'visible' && core.getMixerAutoResumeEnabled?.()) {
       window.refreshAudioOutputRoute?.().catch(() => {});
     }
   });
 
   window.addEventListener('focus', () => {
-    if (core.getMixerAutoResumeEnabled()) {
+    if (core.getMixerAutoResumeEnabled?.()) {
       resumeContextIfSuspended();
     }
   });
 
   window.addEventListener('pagehide', () => {
-    const usbState = hooks.getUsbState();
+    const usbState = hooks?.getUsbState?.();
     if (usbState?.refreshTimer) clearTimeout(usbState.refreshTimer);
-    hooks.closeBottomLabelEditor();
+    hooks?.closeBottomLabelEditor?.();
     window.stopBrowserPcm?.();
-    stopPadPlayback();
-    hooks.disconnectUsbInterfaceGraph();
+    stopPadPlayback?.();
+    hooks?.disconnectUsbInterfaceGraph?.();
 
-    const padUrl = core.getPadUrl();
+    const padUrl = core.getPadUrl?.();
     if (padUrl) {
       URL.revokeObjectURL(padUrl);
-      core.setPadUrl(null);
+      core.setPadUrl?.(null);
     }
 
-    for (const ch of micChannelIds) disconnectChannelMic(ch);
+    for (const ch of micChannelIds || []) disconnectChannelMic?.(ch);
 
-    const playerUrl = core.getPlayerUrl();
+    const playerUrl = core.getPlayerUrl?.();
     if (playerUrl) {
       URL.revokeObjectURL(playerUrl);
-      core.setPlayerUrl(null);
+      core.setPlayerUrl?.(null);
     }
 
-    const context = core.getContext();
+    const context = core.getContext?.();
     if (context && context.state !== 'closed') {
       context.close().catch(() => {});
     }
