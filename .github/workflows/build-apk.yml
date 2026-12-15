@@ -330,7 +330,7 @@ jobs:
                       splitRoot.setBackgroundColor(Color.parseColor("#000000"));
 
                       browserPanel = buildBrowserPanel();
-                      browserPanel.setVisibility(View.GONE);
+                      browserPanel.setVisibility(View.VISIBLE);
                       splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           0,
@@ -345,7 +345,7 @@ jobs:
                       ));
 
                       splitDivider = new FrameLayout(this);
-                      splitDivider.setVisibility(View.GONE);
+                      splitDivider.setVisibility(View.VISIBLE);
                       splitDivider.setClickable(true);
                       splitDivider.setFocusable(true);
                       splitDivider.setBackgroundColor(Color.TRANSPARENT);
@@ -374,7 +374,7 @@ jobs:
                       splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           0,
-                          1f
+                          1f - defaultSplitWeight
                       ));
 
                       contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
