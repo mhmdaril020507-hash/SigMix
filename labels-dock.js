@@ -2,20 +2,28 @@
   'use strict';
 
   const core = window.__sigitalllCore;
-  if (!core) return;
-
-  const {
-    $,
-    $$,
-    channels,
-    BOTTOM_LABEL_STORAGE_KEY,
-    notify,
-    setPressed,
-    applyEffect,
-    refreshChannelGains,
-    startAudio,
-    hooks
-  } = core;
+  const $ = core?.$ || ((sel, root = document) => root.querySelector(sel));
+  const $$ = core?.$$ || ((sel, root = document) => [...root.querySelectorAll(sel)]);
+  const channels = core?.channels || new Map();
+  const BOTTOM_LABEL_STORAGE_KEY = core?.BOTTOM_LABEL_STORAGE_KEY || 'sigitalll_bottom_labels_v1';
+  const notify = core?.notify || (msg => {
+    const toast = $('#toast');
+    if (!toast || !msg) return;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => toast.classList.remove('show'), 2600);
+  });
+  const setPressed = core?.setPressed || ((el, pressed) => el?.setAttribute('aria-pressed', String(Boolean(pressed))));
+  const applyEffect = core?.applyEffect || ((input, val) => {
+    if (!input) return;
+    input.value = String(val);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const refreshChannelGains = core?.refreshChannelGains || (() => {});
+  const startAudio = core?.startAudio || (async () => {});
+  const hooks = core?.hooks || {};
 
   // --------------------------------------------------
   // BOTTOM DOCK BAR + DBLCLICK / LONG-PRESS GANTI NAMA & WARNA BG
@@ -309,6 +317,54 @@
     };
   }
 
+  function focusControlConsoleView() {
+    ['#recordPanel', '#playerPanel', '#echoDetailPanel', '#padDetailPanel'].forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      el.hidden = true;
+      el.setAttribute('aria-hidden', 'true');
+      el.classList.remove('is-open', 'open', 'active');
+      if (id === '#recordPanel' || id === '#playerPanel') {
+        el.style.display = 'none';
+      }
+    });
+
+    const scenePage = $('#scenePage');
+    if (scenePage) {
+      scenePage.hidden = false;
+      scenePage.setAttribute('aria-hidden', 'false');
+      scenePage.style.display = 'block';
+    }
+
+    $$('.top-tab-bar .top-tab').forEach(tab => {
+      const isScene = tab.dataset.tab === 'scene';
+      tab.classList.toggle('active', isScene);
+      tab.setAttribute('aria-pressed', String(isScene));
+    });
+  }
+
+  function scrollToDockTarget(selector, tabName) {
+    if (!selector) return;
+    const target = $(selector);
+    if (!target) return;
+
+    if (tabName === 'account' && target.tagName === 'BUTTON' && typeof target.click === 'function') {
+      target.click();
+      return;
+    }
+
+    const grid = $('.channel-grid');
+    if (grid && grid.contains(target) && grid.scrollWidth > grid.clientWidth) {
+      const targetLeft = target.getBoundingClientRect().left - grid.getBoundingClientRect().left + grid.scrollLeft;
+      grid.scrollTo({
+        left: Math.max(0, targetLeft - 12),
+        behavior: 'smooth'
+      });
+    }
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'start' });
+  }
+
   function initBottomDockAndLabels() {
     try {
       const raw = localStorage.getItem(BOTTOM_LABEL_STORAGE_KEY);
@@ -329,13 +385,23 @@
 
     const dockButtons = $$('.dock-tab-btn:not(#dockHideToggleBtn)');
     dockButtons.forEach(btn => {
+      if (btn.dataset.dockBound === 'true') return;
+      btn.dataset.dockBound = 'true';
+
       btn.addEventListener('click', () => {
-        dockButtons.forEach(b => b.classList.remove('active'));
+        dockButtons.forEach(b => {
+          b.classList.remove('active');
+          b.setAttribute('aria-pressed', 'false');
+        });
         btn.classList.add('active');
-        const selector = btn.dataset.scrollTarget;
-        if (selector) {
-          $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+        btn.setAttribute('aria-pressed', 'true');
+
+        const tabName = btn.dataset.dockTab;
+        if (tabName === 'kontrol') {
+          focusControlConsoleView();
         }
+
+        scrollToDockTarget(btn.dataset.scrollTarget, tabName);
       });
     });
 
@@ -343,6 +409,9 @@
     const saved = readSavedBottomLabels();
 
     editableTargets.forEach((el, index) => {
+      if (el.dataset.labelBound === 'true') return;
+      el.dataset.labelBound = 'true';
+
       const key = getEditableLabelKey(el, index);
       const textTarget = getLabelTextTarget(el);
       defaultBottomLabels.set(el, {
@@ -467,17 +536,22 @@
   function adjustShortcutKey(delta) {
     shortcutKeyOffset = Math.max(-12, Math.min(12, shortcutKeyOffset + delta));
     updateKeyResetLabel();
-    hooks.onShortcutKeyChange?.(shortcutKeyOffset);
     notify(`Key shift: ${shortcutKeyOffset > 0 ? `+${shortcutKeyOffset}` : shortcutKeyOffset}`);
   }
 
   function initBottomHideToggle() {
-    $('#dockHideToggleBtn')?.addEventListener('click', e => {
-      e.preventDefault();
-      setMixerHiddenState(!mixerPageHidden);
-    });
+    const hideBtn = $('#dockHideToggleBtn');
+    if (hideBtn && hideBtn.dataset.hideBound !== 'true') {
+      hideBtn.dataset.hideBound = 'true';
+      hideBtn.addEventListener('click', e => {
+        e.preventDefault();
+        setMixerHiddenState(!mixerPageHidden);
+      });
+    }
 
     $$('[data-shortcut-toggle-mute]').forEach(btn => {
+      if (btn.dataset.bound === 'true') return;
+      btn.dataset.bound = 'true';
       const ch = Number(btn.dataset.shortcutToggleMute);
       btn.addEventListener('click', () => {
         const targetMute = $(`.mix-toggle.mute-toggle[data-channel="${ch}"]`);
@@ -492,6 +566,8 @@
     });
 
     $$('[data-shortcut-insert]').forEach(btn => {
+      if (btn.dataset.bound === 'true') return;
+      btn.dataset.bound = 'true';
       const [chStr, insKey] = String(btn.dataset.shortcutInsert || '').split(':');
       const ch = Number(chStr);
       btn.addEventListener('click', async () => {
@@ -500,7 +576,7 @@
           targetSlot.click();
           return;
         }
-        if (!core.getContext()) await startAudio();
+        if (!core?.getContext?.()) await startAudio();
         const graph = channels.get(ch);
         if (graph?.inserts && insKey in graph.inserts.state) {
           window.__sigitalllAudioDialog?.setSingleInsertState?.(ch, insKey, !graph.inserts.state[insKey]);
@@ -510,6 +586,8 @@
     });
 
     $$('[data-shortcut-fx]').forEach(btn => {
+      if (btn.dataset.bound === 'true') return;
+      btn.dataset.bound = 'true';
       const [chStr, fxKey] = String(btn.dataset.shortcutFx || '').split(':');
       const ch = Number(chStr);
       btn.addEventListener('click', () => {
@@ -519,16 +597,23 @@
       });
     });
 
-    $('#shortcutKeyDown')?.addEventListener('click', () => adjustShortcutKey(-1));
-    $('#shortcutKeyUp')?.addEventListener('click', () => adjustShortcutKey(1));
-    $('#shortcutKeyReset')?.addEventListener('click', () => {
+    const bindOnce = (selector, handler) => {
+      const el = $(selector);
+      if (el && el.dataset.bound !== 'true') {
+        el.dataset.bound = 'true';
+        el.addEventListener('click', handler);
+      }
+    };
+
+    bindOnce('#shortcutKeyDown', () => adjustShortcutKey(-1));
+    bindOnce('#shortcutKeyUp', () => adjustShortcutKey(1));
+    bindOnce('#shortcutKeyReset', () => {
       shortcutKeyOffset = 0;
       updateKeyResetLabel();
-      hooks.onShortcutKeyChange?.(shortcutKeyOffset);
       notify('Key shift direset ke 0.');
     });
 
-    $('#shortcutClearFx')?.addEventListener('click', () => {
+    bindOnce('#shortcutClearFx', () => {
       $$('[data-fx]').forEach(input => applyEffect(input, 0));
       notify('Semua efek dimatikan.');
     });
@@ -541,7 +626,6 @@
   hooks.resetShortcutKeyOffset = () => {
     shortcutKeyOffset = 0;
     updateKeyResetLabel();
-    hooks.onShortcutKeyChange?.(shortcutKeyOffset);
   };
   hooks.closeBottomLabelEditor = closeBottomLabelEditor;
 
@@ -552,4 +636,14 @@
     syncShortcutPanelState,
     closeBottomLabelEditor
   };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => {
+      initBottomDockAndLabels();
+      initBottomHideToggle();
+    }, { once: true });
+  } else {
+    initBottomDockAndLabels();
+    initBottomHideToggle();
+  }
 })();
