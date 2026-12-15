@@ -140,6 +140,7 @@ public class MainActivity extends BridgeActivity {
 
         setupAudioSystem();
         setupBackNavigation();
+        cleanupOldCachedAudio();
 
         try {
             ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
@@ -161,6 +162,7 @@ public class MainActivity extends BridgeActivity {
             splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
 
             browserPanel = buildBrowserPanel();
+            browserPanel.setVisibility(View.GONE);
             splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -168,6 +170,7 @@ public class MainActivity extends BridgeActivity {
             ));
 
             splitDividerContainer = buildSplitDividerBar();
+            splitDividerContainer.setVisibility(View.GONE);
             splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(22)
@@ -181,7 +184,7 @@ public class MainActivity extends BridgeActivity {
             splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
-                1f - defaultSplitWeight
+                1f
             ));
 
             contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
@@ -206,6 +209,24 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception e) {
             Log.e(TAG, "Gagal inisialisasi MainActivity", e);
         }
+    }
+
+    private void cleanupOldCachedAudio() {
+        try {
+            File cacheDir = new File(getCacheDir(), "picked_audio");
+            if (!cacheDir.exists() || !cacheDir.isDirectory()) return;
+            File[] files = cacheDir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                if (f.isFile()) {
+                    // Hapus file cache yang sudah lebih dari 24 jam
+                    if (System.currentTimeMillis() - f.lastModified() > 86_400_000L) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void handlePickedAudioUri(Uri uri) {
@@ -380,7 +401,7 @@ public class MainActivity extends BridgeActivity {
             audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs)
                     .setAcceptsDelayedFocusGain(true)
-                    .setWillPauseWhenDucked(true)
+                    .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener(focusChange -> {
                         if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
                             evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
