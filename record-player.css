@@ -1,0 +1,135 @@
+/* ==========================================================================
+   PANEL RECORD & PLAYER (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL SAAT AKTIF)
+   ========================================================================== */
+
+.record-panel,
+.player-panel {
+  display: none;
+  margin: 10px 14px 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(24, 28, 36, 0.96), rgba(15, 18, 24, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: #eef2f7;
+}
+
+.record-panel.is-open:not([hidden]),
+.player-panel.is-open:not([hidden]) {
+  display: block !important;
+}
+
+.record-panel .panel-bar,
+.player-panel .panel-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.record-panel .panel-bar strong,
+.player-panel .panel-bar strong {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+}
+
+.player-panel .panel-bar strong {
+  color: #86efac;
+}
+
+.record-panel .mono-readout {
+  font-family: "DM Mono", monospace;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+}
+
+#recordStatusBadge,
+#playerTrackName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+#closeRecordPanelBtn,
+#closePlayerPanelBtn {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 1;
+}
+
+#closeRecordPanelBtn:hover,
+#closePlayerPanelBtn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.record-panel .panel-actions,
+.player-panel .panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-panel .preset-btn,
+.player-panel .preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.record-panel .preset-btn:hover:not(:disabled),
+.player-panel .preset-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.record-panel .preset-btn:disabled,
+.player-panel .preset-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.record-panel .preset-btn.danger,
+.player-panel .preset-btn.danger {
+  border-color: rgba(248, 113, 113, 0.35);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.record-panel .preset-btn.danger:hover:not(:disabled),
+.player-panel .preset-btn.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+}
