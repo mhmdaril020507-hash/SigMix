@@ -34,7 +34,7 @@
       helpStep4: 'Channel 4: pilih file audio lokal untuk diputar lewat mixer.',
       helpStep5: 'Channel Pad dan Aux 1–4 mengatur level soundboard serta routing atau monitoring channel.',
       helpOk: 'MENGERTI',
-      settingsTitle: 'Pengaturan SigMix & Browser',
+      settingsTitle: 'Pengaturan Mixer & Browser',
       secAudioBrowser: 'Audio & Browser (Channel 3)',
       secUsbProfile: 'Profil Khusus Interface USB',
       usbProfileLabel: 'Perangkat USB Tersimpan',
@@ -61,7 +61,7 @@
       resetSettings: 'Reset Pengaturan',
       saveSettings: 'Simpan & Terapkan',
       resetMixToast: 'Semua level dan efek dikembalikan ke pengaturan awal.',
-      settingsSavedToast: 'Pengaturan SigMix dan browser disimpan.',
+      settingsSavedToast: 'Pengaturan mixer dan browser disimpan.',
       settingsResetToast: 'Pengaturan dikembalikan ke bawaan.',
       presetVocalToast: 'Preset Vocal / Live diterapkan.',
       presetDjToast: 'Preset DJ / Musik diterapkan.',
@@ -85,7 +85,7 @@
       helpStep4: 'Channel 4: select a local audio file to play through the mixer.',
       helpStep5: 'Pad and Aux 1–4 control soundboard level as well as channel routing and monitoring.',
       helpOk: 'GOT IT',
-      settingsTitle: 'SigMix & Browser Settings',
+      settingsTitle: 'Mixer & Browser Settings',
       secAudioBrowser: 'Audio & Browser (Channel 3)',
       secUsbProfile: 'USB Interface Custom Profile',
       usbProfileLabel: 'Saved USB Device',
@@ -112,7 +112,7 @@
       resetSettings: 'Reset Settings',
       saveSettings: 'Save & Apply',
       resetMixToast: 'All levels and effects have been reset to default.',
-      settingsSavedToast: 'SigMix and browser settings saved.',
+      settingsSavedToast: 'Mixer and browser settings saved.',
       settingsResetToast: 'Settings restored to default.',
       presetVocalToast: 'Vocal / Live preset applied.',
       presetDjToast: 'DJ / Music preset applied.',
@@ -122,6 +122,9 @@
 
   function initSettingsModule() {
     const dialog = document.getElementById('settingsDialog');
+    const openBtn = document.getElementById('openSettingsButton') || document.querySelector('.top-tab[data-tab="settings"]');
+    const closeBtn = document.getElementById('closeSettingsButton');
+    const saveBtn = document.getElementById('saveSettingsButton');
     const resetBtn = document.getElementById('resetSettingsButton');
     const resetUsbProfileBtn = document.getElementById('resetUsbProfileButton');
 
@@ -132,12 +135,17 @@
     const elSplit = document.getElementById('setSplitWeight');
     const elHomeUrl = document.getElementById('setHomeUrl');
     const elUsbProfile = document.getElementById('setUsbProfile');
+    const elUsbProfileStatus = document.getElementById('audioUsbProfileStatus');
 
     let previousActiveTab = 'scene';
     let isSyncingGainForm = false;
 
     function showToast(msg) {
       if (!msg) return;
+      if (typeof window.showToast === 'function') {
+        window.showToast(msg);
+        return;
+      }
       const toastEl = document.getElementById('toast');
       if (toastEl) {
         toastEl.textContent = msg;
@@ -182,6 +190,7 @@
       window.__sigitalllLang = safeLang;
       window.__sigitalllStrings = dict;
       populateUsbProfileDropdown(loadSettings().activeUsbProfileKey);
+      updateUsbProfileStatusText(loadSettings());
     }
 
     window.getMixerText = function(key, fallback = '') {
@@ -202,6 +211,19 @@
       try {
         localStorage.setItem(USB_PROFILES_KEY, JSON.stringify(profiles));
       } catch (_) {}
+    }
+
+    function updateUsbProfileStatusText(cfg) {
+      if (!elUsbProfileStatus) return;
+      const profiles = loadUsbProfiles();
+      const activeProf = cfg.activeUsbProfileKey ? profiles[cfg.activeUsbProfileKey] : null;
+      if (activeProf?.label) {
+        elUsbProfileStatus.textContent = activeProf.label;
+      } else if (cfg.activeUsbProfileKey) {
+        elUsbProfileStatus.textContent = cfg.activeUsbProfileKey.slice(0, 20);
+      } else {
+        elUsbProfileStatus.textContent = window.getMixerText('usbProfileDefault', 'Otomatis / Perangkat Aktif');
+      }
     }
 
     function populateUsbProfileDropdown(selectedKey = '') {
@@ -250,6 +272,7 @@
       };
       saveUsbProfiles(profiles);
       populateUsbProfileDropdown(curSettings.activeUsbProfileKey || key);
+      updateUsbProfileStatusText(curSettings);
       return key;
     };
 
@@ -318,43 +341,28 @@
         if (elSplit) elSplit.value = String(cfg.splitWeight);
         if (elHomeUrl) elHomeUrl.value = String(cfg.homeUrl);
         populateUsbProfileDropdown(cfg.activeUsbProfileKey || '');
+        updateUsbProfileStatusText(cfg);
       } finally {
         isSyncingGainForm = false;
       }
     }
 
     function openSettingsDialog() {
-      const dlg = document.getElementById('settingsDialog');
       previousActiveTab = getCurrentActiveTab();
       syncForm(loadSettings());
       setActiveTab('settings');
-      if (!dlg) return;
-
-      if (typeof dlg.showModal === 'function') {
-        if (!dlg.open) {
-          try {
-            dlg.showModal();
-          } catch (_) {
-            dlg.setAttribute('open', '');
-          }
-        }
-      } else {
-        dlg.setAttribute('open', '');
+      if (dialog && typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+      } else if (dialog) {
+        dialog.setAttribute('open', '');
       }
     }
 
     function closeSettingsDialog() {
-      const dlg = document.getElementById('settingsDialog');
-      if (dlg) {
-        if (typeof dlg.close === 'function' && dlg.open) {
-          try {
-            dlg.close();
-          } catch (_) {
-            dlg.removeAttribute('open');
-          }
-        } else {
-          dlg.removeAttribute('open');
-        }
+      if (dialog && typeof dialog.close === 'function') {
+        if (dialog.open) dialog.close();
+      } else if (dialog) {
+        dialog.removeAttribute('open');
       }
       setActiveTab(previousActiveTab || 'scene');
     }
@@ -368,8 +376,13 @@
       }
 
       const safeJitter = Number(cfg.jitterPreset);
-      if (typeof window.setBrowserJitterPreset === 'function' && Number.isFinite(safeJitter)) {
-        window.setBrowserJitterPreset(safeJitter);
+      if (Number.isFinite(safeJitter)) {
+        if (typeof window.setBrowserJitterPreset === 'function') {
+          window.setBrowserJitterPreset(safeJitter);
+        }
+        if (window.BrowserAudioController && typeof window.BrowserAudioController.configure === 'function') {
+          window.BrowserAudioController.configure({ jitterSec: safeJitter });
+        }
       }
 
       if (typeof window.setMixerAutoResume === 'function') {
@@ -403,12 +416,11 @@
         }
       }
 
-      const normalizedCfg = { ...cfg, browserGain: safeGain };
-      window.__sigitalllMixerSettings = normalizedCfg;
+      window.__sigitalllMixerSettings = { ...cfg, browserGain: safeGain };
+      updateUsbProfileStatusText({ ...cfg, browserGain: safeGain });
 
       try {
-        window.dispatchEvent(new CustomEvent('sigmix:settings-updated', { detail: normalizedCfg }));
-        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: normalizedCfg }));
+        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: { ...cfg, browserGain: safeGain } }));
       } catch (_) {}
     }
 
@@ -494,39 +506,25 @@
       applyLanguage(elLang.value);
     });
 
-    document.addEventListener('click', (event) => {
-      const openTarget = event.target.closest('#openSettingsButton, .top-tab[data-tab="settings"]');
-      if (openTarget) {
-        event.preventDefault();
-        openSettingsDialog();
-        return;
-      }
-
-      if (event.target.closest('#closeSettingsButton')) {
-        event.preventDefault();
-        closeSettingsDialog();
-        return;
-      }
-
-      if (event.target.closest('#saveSettingsButton')) {
-        event.preventDefault();
-        const next = {
-          language: elLang?.value === 'en' ? 'en' : 'id',
-          jitterPreset: Number(elJitter?.value ?? defaultSettings.jitterPreset),
-          browserGain: Number(elGain?.value ?? defaultSettings.browserGain),
-          autoResume: Boolean(elAutoResume?.checked),
-          splitWeight: Number(elSplit?.value ?? defaultSettings.splitWeight),
-          homeUrl: String(elHomeUrl?.value ?? defaultSettings.homeUrl),
-          activeUsbProfileKey: String(elUsbProfile?.value ?? '')
-        };
-        saveSettings(next);
-        applySettingsToApp(next, true);
-        closeSettingsDialog();
-        showToast(window.getMixerText('settingsSavedToast'));
-      }
-    });
-
+    openBtn?.addEventListener('click', openSettingsDialog);
+    closeBtn?.addEventListener('click', closeSettingsDialog);
     dialog?.addEventListener('close', () => setActiveTab(previousActiveTab || 'scene'));
+
+    saveBtn?.addEventListener('click', () => {
+      const next = {
+        language: elLang?.value === 'en' ? 'en' : 'id',
+        jitterPreset: Number(elJitter?.value ?? defaultSettings.jitterPreset),
+        browserGain: Number(elGain?.value ?? defaultSettings.browserGain),
+        autoResume: Boolean(elAutoResume?.checked),
+        splitWeight: Number(elSplit?.value ?? defaultSettings.splitWeight),
+        homeUrl: String(elHomeUrl?.value ?? defaultSettings.homeUrl),
+        activeUsbProfileKey: String(elUsbProfile?.value ?? '')
+      };
+      saveSettings(next);
+      applySettingsToApp(next, true);
+      closeSettingsDialog();
+      showToast(window.getMixerText('settingsSavedToast'));
+    });
 
     resetBtn?.addEventListener('click', () => {
       saveSettings(defaultSettings);
