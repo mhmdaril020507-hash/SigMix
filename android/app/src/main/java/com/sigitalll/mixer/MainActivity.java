@@ -162,7 +162,7 @@ public class MainActivity extends BridgeActivity {
             splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
 
             browserPanel = buildBrowserPanel();
-            browserPanel.setVisibility(View.GONE);
+            browserPanel.setVisibility(View.VISIBLE);
             splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -170,7 +170,7 @@ public class MainActivity extends BridgeActivity {
             ));
 
             splitDividerContainer = buildSplitDividerBar();
-            splitDividerContainer.setVisibility(View.GONE);
+            splitDividerContainer.setVisibility(View.VISIBLE);
             splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(22)
@@ -184,7 +184,7 @@ public class MainActivity extends BridgeActivity {
             splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
-                1f
+                1f - defaultSplitWeight
             ));
 
             contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
