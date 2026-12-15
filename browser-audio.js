@@ -5,7 +5,7 @@
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
   const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
-  const VALID_MIC_QUEUES = ['auto', '1/4', '1/2', '1', '2', '4'];
+  const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
 
   const DEFAULT_CONFIG = {
     transferMs: 1,
@@ -28,19 +28,22 @@
 
   function normalizeMicQueue(val) {
     const clean = String(val ?? 'auto').trim();
+    if (clean === '1/4') return '0.25';
+    if (clean === '1/2') return '0.5';
     return VALID_MIC_QUEUES.includes(clean) ? clean : DEFAULT_CONFIG.micQueue;
   }
 
   function getMicQueueMultiplier(micQueueVal = 'auto') {
+    const normalized = normalizeMicQueue(micQueueVal);
     const map = {
-      '1/4': 0.25,
-      '1/2': 0.5,
+      '0.25': 0.25,
+      '0.5': 0.5,
       '1': 1,
       '2': 2,
       '4': 4,
       'auto': 1
     };
-    return map[normalizeMicQueue(micQueueVal)] ?? 1;
+    return map[normalized] ?? 1;
   }
 
   function loadConfig() {
@@ -65,7 +68,7 @@
       return {
         ...DEFAULT_CONFIG,
         ...parsed,
-        transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 1, 100),
+        transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
         queueCount: clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32),
         cpuPriority: typeof parsed.cpuPriority === 'string' ? parsed.cpuPriority : DEFAULT_CONFIG.cpuPriority,
         bufferMode: ['stable', 'balanced', 'fast', 'fastest'].includes(parsed.bufferMode)
@@ -99,6 +102,70 @@
 
   const state = loadConfig();
   let runtimeJitterBoostSec = 0;
+  let shouldKeepYoutubePlaying = false;
+
+  function findYoutubeElements() {
+    const iframes = $$('iframe[src*="youtube.com"], iframe[src*="youtu.be"], iframe[id*="youtube"], iframe[id*="yt"]');
+    const videos = $$('video');
+    return { iframes, videos };
+  }
+
+  function postCommandToYoutubeIframe(iframe, funcName, args = []) {
+    if (!iframe || !iframe.contentWindow) return;
+    try {
+      iframe.contentWindow.postMessage(
+        JSON.stringify({
+          event: 'command',
+          func: funcName,
+          args
+        }),
+        '*'
+      );
+    } catch (_) {}
+  }
+
+  function keepYoutubeAliveInBackground() {
+    const { iframes, videos } = findYoutubeElements();
+
+    iframes.forEach(frame => {
+      // Pastikan frame tidak terkena display:none atau visibility:hidden yang memicu pause
+      if (frame.style.display === 'none') {
+        frame.style.display = 'block';
+      }
+      if (frame.style.visibility === 'hidden') {
+        frame.style.visibility = 'visible';
+      }
+      if (shouldKeepYoutubePlaying) {
+        postCommandToYoutubeIframe(frame, 'playVideo');
+      }
+    });
+
+    videos.forEach(video => {
+      video.addEventListener(
+        'play',
+        () => {
+          shouldKeepYoutubePlaying = true;
+        },
+        { passive: true }
+      );
+
+      if (shouldKeepYoutubePlaying && video.paused && !video.ended) {
+        video.play().catch(() => {});
+      }
+    });
+
+    if (typeof window.resumeAudioEngine === 'function') {
+      try {
+        window.resumeAudioEngine();
+      } catch (_) {}
+    }
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+      try {
+        window.AndroidBridge.keepBrowserMediaAlive(Boolean(shouldKeepYoutubePlaying));
+      } catch (_) {}
+    }
+  }
 
   function computeEffectiveJitterSec() {
     const modeMultiplier =
@@ -290,12 +357,50 @@
     });
   }
 
+  function bindBackgroundPlaybackGuard() {
+    window.addEventListener(
+      'message',
+      event => {
+        try {
+          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+          if (data && data.event === 'onStateChange' && data.info === 1) {
+            shouldKeepYoutubePlaying = true;
+          } else if (data && data.event === 'onStateChange' && (data.info === 2 || data.info === 0)) {
+            shouldKeepYoutubePlaying = false;
+          }
+        } catch (_) {}
+      },
+      { passive: true }
+    );
+
+    window.addEventListener(
+      'scroll',
+      () => {
+        keepYoutubeAliveInBackground();
+      },
+      { passive: true }
+    );
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        keepYoutubeAliveInBackground();
+      }
+    });
+
+    setInterval(() => {
+      if (shouldKeepYoutubePlaying) {
+        keepYoutubeAliveInBackground();
+      }
+    }, 1500);
+  }
+
   window.BrowserAudioController = {
     getConfig() {
       return {
         ...state,
         micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
-        effectiveJitterSec: computeEffectiveJitterSec()
+        effectiveJitterSec: computeEffectiveJitterSec(),
+        keepYoutubePlaying: shouldKeepYoutubePlaying
       };
     },
     getEffectiveJitterSec() {
@@ -303,6 +408,17 @@
     },
     getMicQueueMultiplier() {
       return getMicQueueMultiplier(state.micQueue);
+    },
+    setKeepYoutubePlaying(enabled) {
+      shouldKeepYoutubePlaying = Boolean(enabled);
+      if (shouldKeepYoutubePlaying) {
+        keepYoutubeAliveInBackground();
+      }
+      return shouldKeepYoutubePlaying;
+    },
+    ensureYoutubePlaying() {
+      shouldKeepYoutubePlaying = true;
+      keepYoutubeAliveInBackground();
     },
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
@@ -345,6 +461,7 @@
   function init() {
     syncControlsFromState();
     bindSegmentedControls();
+    bindBackgroundPlaybackGuard();
     applyToMixerEngine(false);
   }
 
