@@ -71,6 +71,7 @@
                     android:layout_gravity="center"
                     android:clickable="false"
                     android:focusable="false"
+                    android:importantForAccessibility="no"
                     android:background="@drawable/bg_white_split_bar" />
             </FrameLayout>
 
@@ -89,6 +90,7 @@
                     android:id="@+id/btnBrowserHome"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
+                    android:padding="6dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Beranda browser"
                     android:src="@android:drawable/ic_menu_compass"
@@ -98,6 +100,7 @@
                     android:id="@+id/btnBrowserBack"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
+                    android:padding="6dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Kembali ke halaman sebelumnya"
                     android:src="@android:drawable/ic_media_previous"
@@ -107,6 +110,7 @@
                     android:id="@+id/btnBrowserReload"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
+                    android:padding="6dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Muat ulang halaman"
                     android:src="@android:drawable/ic_popup_sync"
@@ -139,7 +143,7 @@
                     android:background="@android:color/transparent"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
-                    android:padding="0dp"
+                    android:padding="4dp"
                     android:text="PC"
                     android:textColor="#9aa0a6"
                     android:textSize="10sp" />
@@ -151,7 +155,7 @@
                     android:background="@android:color/transparent"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
-                    android:padding="0dp"
+                    android:padding="4dp"
                     android:text="⇅"
                     android:textColor="#c7fa54"
                     android:textSize="14sp" />
@@ -160,6 +164,7 @@
                     android:id="@+id/btnBrowserClose"
                     android:layout_width="36dp"
                     android:layout_height="36dp"
+                    android:padding="6dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Tutup panel browser"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
@@ -231,6 +236,7 @@
                 android:id="@+id/nativeAudioDot"
                 android:layout_width="8dp"
                 android:layout_height="8dp"
+                android:importantForAccessibility="no"
                 android:background="@drawable/bg_white_split_bar"
                 android:backgroundTint="#c7fa54" />
 
