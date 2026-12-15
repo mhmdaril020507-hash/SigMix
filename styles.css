@@ -9,7 +9,7 @@
   --line: #888888;
   --line-dark: #444;
   --text: #f3f5f7;
-  --muted: #c8d0d8;
+  --muted: #fff;
   --lime: #c7fa54;
   --cyan: #5bd6cf;
   --mono: 'DM Mono', monospace;
@@ -37,11 +37,6 @@ body {
   background: transparent;
   color: var(--text);
   font-family: var(--sans);
-}
-
-/* Cegah panel detail Echo menumpuk saat belum dibuka */
-.echo-detail-panel:not(.is-open):not(.active) {
-  display: none;
 }
 
 :where(button, [role="button"], input, select, .knob-control, .fader-cap):focus-visible {
@@ -195,7 +190,6 @@ body {
   background: #44444b;
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
-  scrollbar-width: thin;
   flex-shrink: 0;
 }
 
@@ -481,7 +475,6 @@ h1 span {
   min-height: 0;
   overflow-x: auto;
   overflow-y: visible;
-  scrollbar-width: thin;
   -webkit-overflow-scrolling: touch;
   scroll-padding-left: 0;
 }
