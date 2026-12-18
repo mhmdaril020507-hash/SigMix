@@ -35,6 +35,18 @@
 
   const player = core.getPlayer?.() || $('#audioPlayer');
 
+  function safeStartAudio() {
+    if (typeof startAudio !== 'function') return Promise.resolve();
+    try {
+      return Promise.resolve(startAudio()).catch((err) => {
+        console.error(err);
+      });
+    } catch (err) {
+      console.error(err);
+      return Promise.resolve();
+    }
+  }
+
   function syncPlayerButtons(isPlaying) {
     const playPlayer = $('#playPlayer');
     const togglePlayBtn = $('#togglePlayAudioBtn');
@@ -73,14 +85,14 @@
     // --------------------------------------------------
     // PAN CONTROL
     // --------------------------------------------------
-    $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
+    $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach((input) => {
       if (input.dataset.panBound === '1') return;
       input.dataset.panBound = '1';
 
       const wrap = input.closest('.pan-slider-wrap') || input.parentElement;
       let activePointerId = null;
 
-      const setPanFromClientX = clientX => {
+      const setPanFromClientX = (clientX) => {
         if (!wrap) return;
         const rect = wrap.getBoundingClientRect();
         if (rect.width <= 0) return;
@@ -95,7 +107,7 @@
       updatePan?.(input);
       input.addEventListener('input', () => updatePan?.(input));
 
-      wrap?.addEventListener('pointerdown', e => {
+      wrap?.addEventListener('pointerdown', (e) => {
         activePointerId = e.pointerId;
         e.preventDefault();
         try {
@@ -104,11 +116,11 @@
         setPanFromClientX(e.clientX);
       });
 
-      wrap?.addEventListener('pointermove', e => {
+      wrap?.addEventListener('pointermove', (e) => {
         if (activePointerId === e.pointerId) setPanFromClientX(e.clientX);
       });
 
-      const releasePan = e => {
+      const releasePan = (e) => {
         if (activePointerId !== e.pointerId) return;
         activePointerId = null;
         try {
@@ -127,7 +139,7 @@
     // --------------------------------------------------
     // KNOB EFFECT CONTROL
     // --------------------------------------------------
-    $$('.knob-control').forEach(control => {
+    $$('.knob-control').forEach((control) => {
       const input = $('input[type="range"][data-fx]', control);
       if (!input || control.dataset.knobBound === '1') return;
       control.dataset.knobBound = '1';
@@ -149,7 +161,7 @@
       input.addEventListener('input', syncFromInput);
       input.addEventListener('change', syncFromInput);
 
-      control.addEventListener('pointerdown', e => {
+      control.addEventListener('pointerdown', (e) => {
         activePointerId = e.pointerId;
         lastX = e.clientX;
         lastY = e.clientY;
@@ -159,7 +171,7 @@
         } catch (_) {}
       });
 
-      control.addEventListener('pointermove', e => {
+      control.addEventListener('pointermove', (e) => {
         if (activePointerId !== e.pointerId) return;
         const dx = e.clientX - lastX;
         const dy = lastY - e.clientY;
@@ -174,7 +186,7 @@
         window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
       });
 
-      const endDrag = e => {
+      const endDrag = (e) => {
         if (activePointerId !== e.pointerId) return;
         activePointerId = null;
         try {
@@ -189,7 +201,7 @@
     // --------------------------------------------------
     // MUTE / SOLO TOGGLES
     // --------------------------------------------------
-    $$('.mix-toggle').forEach(button => {
+    $$('.mix-toggle').forEach((button) => {
       if (button.dataset.mixBound === '1') return;
       button.dataset.mixBound = '1';
 
@@ -218,23 +230,24 @@
     // --------------------------------------------------
     // INSERT SLOTS
     // --------------------------------------------------
-    $$('.insert-slot').forEach(button => {
+    $$('.insert-slot').forEach((button) => {
       if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
       button.dataset.insertBound = '1';
 
       button.addEventListener('click', async () => {
-        if (!core.getContext?.()) await startAudio?.();
+        if (!core.getContext?.()) await safeStartAudio();
 
         const n = Number(button.dataset.channel);
         const key = button.dataset.insert;
+        const nextActive = !button.classList.contains('active');
         const activeInputRoute = window.__sigitalllAudioDialog?.getActiveInputRoute?.() || '1';
 
         if ((n === 1 || n === 2) && activeInputRoute === '1+2') {
-          await window.__sigitalllAudioDialog?.toggleInsertOnRoute?.(key, !button.classList.contains('active'), n);
+          await window.__sigitalllAudioDialog?.toggleInsertOnRoute?.(key, nextActive, n);
           return;
         }
 
-        window.__sigitalllAudioDialog?.setSingleInsertState?.(n, key, !button.classList.contains('active'));
+        window.__sigitalllAudioDialog?.setSingleInsertState?.(n, key, nextActive);
         hooks?.syncShortcutPanelState?.();
       });
     });
@@ -242,7 +255,7 @@
     // --------------------------------------------------
     // MIC SOURCE BUTTONS
     // --------------------------------------------------
-    $$('[data-action="mic"]').forEach(button => {
+    $$('[data-action="mic"]').forEach((button) => {
       if (button.dataset.micBound === '1') return;
       button.dataset.micBound = '1';
       button.addEventListener('click', () => {
@@ -264,8 +277,16 @@
   // TOP BAR & RESET HANDLERS
   // --------------------------------------------------
 
-  $('#audioStart')?.addEventListener('click', startAudio);
-  $('#helpButton')?.addEventListener('click', () => $('#helpDialog')?.showModal());
+  $('#audioStart')?.addEventListener('click', () => {
+    void safeStartAudio();
+  });
+
+  $('#helpButton')?.addEventListener('click', () => {
+    const dlg = $('#helpDialog');
+    if (dlg && typeof dlg.showModal === 'function' && !dlg.open) {
+      dlg.showModal();
+    }
+  });
 
   $('#resetButton')?.addEventListener('click', () => {
     const usbState = hooks?.getUsbState?.();
@@ -282,7 +303,7 @@
     hooks?.syncGuestPowerButtons?.(11);
 
     window.__sigitalllAudioDialog?.setActiveInputRoute?.('1');
-    $$('.input-target-select').forEach(sel => {
+    $$('.input-target-select').forEach((sel) => {
       sel.value = '1';
     });
 
@@ -294,7 +315,7 @@
       if (strip && fader && def) {
         fader.value = String(def.level);
         applyLevel?.(n, def.level);
-        strip.querySelectorAll('.mix-toggle').forEach(button => {
+        strip.querySelectorAll('.mix-toggle').forEach((button) => {
           button.classList.remove('active');
           setPressed?.(button, false);
         });
@@ -326,7 +347,7 @@
 
       if ((n === 3 || n === 4) && graph?.inserts && def?.inserts) {
         for (const [insKey, insVal] of Object.entries(def.inserts)) {
-          window.__sigitalllAudioDialog?.setSingleInsertState?.(n, insKey, insVal);
+          window.__sigitalllAudioDialog?.setSingleInsertState?.(n, insKey, Boolean(insVal));
         }
       }
     }
@@ -349,7 +370,7 @@
   // --------------------------------------------------
 
   $('#openBrowserModal')?.addEventListener('click', async () => {
-    if (!core.getContext?.()) await startAudio?.();
+    if (!core.getContext?.()) await safeStartAudio();
     if (window.AndroidBridge?.openBrowser) {
       window.AndroidBridge.openBrowser('https://m.youtube.com');
     } else {
@@ -357,7 +378,7 @@
     }
   });
 
-  $('#audioFile')?.addEventListener('change', event => {
+  $('#audioFile')?.addEventListener('change', (event) => {
     const file = event.target.files?.[0];
     if (!file || !player) return;
 
@@ -395,7 +416,7 @@
       return;
     }
 
-    if (!core.getContext?.()) await startAudio?.();
+    if (!core.getContext?.()) await safeStartAudio();
     else ensurePlayerConnected?.();
 
     try {
@@ -447,12 +468,12 @@
     });
   }
 
-  $('#padAudioFile')?.addEventListener('change', async event => {
+  $('#padAudioFile')?.addEventListener('change', async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
     let context = core.getContext?.();
-    if (!context) await startAudio?.();
+    if (!context) await safeStartAudio();
     context = core.getContext?.();
     if (!context) return;
 
@@ -493,7 +514,7 @@
     }
 
     let context = core.getContext?.();
-    if (!context) await startAudio?.();
+    if (!context) await safeStartAudio();
     context = core.getContext?.();
     if (context?.state === 'suspended') await context.resume().catch(() => {});
 
