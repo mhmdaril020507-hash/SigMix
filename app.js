@@ -16,7 +16,6 @@
   };
 
   const CHANNEL_IDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-  const FX_KEYS = ['echo', 'reverb', 'harm', 'chorus'];
 
   let audioCtx = null;
   let meterRafId = null;
@@ -41,7 +40,7 @@
 
   function initDefaultState() {
     state.channels = {};
-    CHANNEL_IDS.forEach(id => {
+    CHANNEL_IDS.forEach((id) => {
       state.channels[id] = createDefaultChannelState(id);
     });
   }
@@ -142,13 +141,13 @@
       soloBtn.classList.toggle('active', Boolean(chState.solo));
     }
 
-    strip.querySelectorAll('.insert-slot[data-insert]').forEach(btn => {
+    strip.querySelectorAll('.insert-slot[data-insert]').forEach((btn) => {
       const slotKey = btn.dataset.insert;
       const isActive = Boolean(chState.inserts[slotKey]);
       btn.classList.toggle('active', isActive);
     });
 
-    strip.querySelectorAll('.knob-control').forEach(kc => {
+    strip.querySelectorAll('.knob-control').forEach((kc) => {
       const fxInput = kc.querySelector('input[type="range"][data-fx]');
       if (!fxInput) return;
       const fxKey = fxInput.dataset.fx;
@@ -161,7 +160,7 @@
   function syncAllChannelsToDom() {
     CHANNEL_IDS.forEach(syncStripToDom);
 
-    document.querySelectorAll('.input-target-select').forEach(sel => {
+    document.querySelectorAll('.input-target-select').forEach((sel) => {
       sel.value = state.inputRoute;
     });
 
@@ -184,7 +183,6 @@
       statusText.textContent = state.engineRunning ? 'ENGINE ONLINE' : 'ENGINE OFFLINE';
     }
     if (state.engineRunning) {
-      ensureAudioContext();
       startMeterLoop();
     } else {
       stopMeterLoop();
@@ -209,31 +207,62 @@
 
   function setMeterHeight(el, pct) {
     if (!el) return;
-    const clamped = Math.max(0, Math.min(100, pct));
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
     el.style.height = `${clamped.toFixed(1)}%`;
+  }
+
+  function readLiveLevel(chId) {
+    const levelSources = [
+      window.__sigitalllLiveLevels,
+      window.__mixerLiveLevels
+    ];
+
+    for (const src of levelSources) {
+      if (!src || typeof src !== 'object') continue;
+      const entry = src[chId] ?? src[String(chId)];
+      if (typeof entry === 'number' && Number.isFinite(entry)) {
+        const clean = Math.max(0, Math.min(100, entry));
+        return { left: clean, right: clean };
+      }
+      if (entry && typeof entry === 'object') {
+        const l = Number(entry.L ?? entry.l ?? entry.left ?? 0);
+        const r = Number(entry.R ?? entry.r ?? entry.right ?? l);
+        return {
+          left: Number.isFinite(l) ? Math.max(0, Math.min(100, l)) : 0,
+          right: Number.isFinite(r) ? Math.max(0, Math.min(100, r)) : 0
+        };
+      }
+    }
+
+    // Tanpa sumber sinyal input aktif, meter bernilai 0%
+    return { left: 0, right: 0 };
   }
 
   function startMeterLoop() {
     if (meterRafId) return;
-    const tick = now => {
+    const tick = (now) => {
       meterRafId = requestAnimationFrame(tick);
       if (now - lastMeterUpdate < 80) return;
       lastMeterUpdate = now;
 
-      CHANNEL_IDS.forEach(chId => {
+      CHANNEL_IDS.forEach((chId) => {
         const ch = state.channels[chId];
         const leftEl = document.getElementById(`meter${chId}L`);
         const rightEl = document.getElementById(`meter${chId}R`);
+
         if (!ch || ch.mute || !state.engineRunning) {
           setMeterHeight(leftEl, 0);
           setMeterHeight(rightEl, 0);
           return;
         }
-        const base = (ch.level / 100) * 55;
-        const jitterL = (Math.sin(now * 0.013 + chId) * 0.5 + 0.5) * 22;
-        const jitterR = (Math.cos(now * 0.011 + chId) * 0.5 + 0.5) * 22;
-        setMeterHeight(leftEl, base + jitterL);
-        setMeterHeight(rightEl, base + jitterR);
+
+        const live = readLiveLevel(chId);
+        const faderScale = Math.max(0, Math.min(1, (Number(ch.level) || 0) / 100));
+        const outL = live.left > 0.2 ? live.left * faderScale : 0;
+        const outR = live.right > 0.2 ? live.right * faderScale : 0;
+
+        setMeterHeight(leftEl, outL);
+        setMeterHeight(rightEl, outR);
       });
     };
     meterRafId = requestAnimationFrame(tick);
@@ -244,7 +273,7 @@
       cancelAnimationFrame(meterRafId);
       meterRafId = null;
     }
-    CHANNEL_IDS.forEach(chId => {
+    CHANNEL_IDS.forEach((chId) => {
       setMeterHeight(document.getElementById(`meter${chId}L`), 0);
       setMeterHeight(document.getElementById(`meter${chId}R`), 0);
     });
@@ -270,7 +299,7 @@
     };
   };
 
-  window.importMixerState = function importMixerState(incoming) {
+  function applyIncomingState(incoming, shouldSave) {
     if (!incoming || typeof incoming !== 'object') return;
     if (typeof incoming.inputRoute === 'string') {
       state.inputRoute = incoming.inputRoute;
@@ -296,7 +325,13 @@
       });
     }
     syncAllChannelsToDom();
-    saveStateToStorage();
+    if (shouldSave) {
+      saveStateToStorage();
+    }
+  }
+
+  window.importMixerState = function importMixerState(incoming) {
+    applyIncomingState(incoming, true);
   };
 
   window.setBrowserSourceLevel = function setBrowserSourceLevel(gainVal) {
@@ -332,18 +367,18 @@
       const raw = localStorage.getItem(MIXER_STATE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      window.importMixerState(parsed);
+      applyIncomingState(parsed, false);
     } catch (_) {}
   }
 
   function bindChannelInteractions() {
-    document.querySelectorAll('.channel-strip[data-channel]').forEach(strip => {
+    document.querySelectorAll('.channel-strip[data-channel]').forEach((strip) => {
       const chId = Number(strip.dataset.channel);
       const chState = state.channels[chId];
       if (!chState) return;
 
       // Inisialisasi status insert awal dari DOM
-      strip.querySelectorAll('.insert-slot[data-insert]').forEach(btn => {
+      strip.querySelectorAll('.insert-slot[data-insert]').forEach((btn) => {
         const key = btn.dataset.insert;
         chState.inserts[key] = btn.classList.contains('active');
         btn.addEventListener('click', () => {
@@ -361,7 +396,7 @@
         let startY = 0;
         let startLevel = chState.level;
 
-        const onPointerMove = e => {
+        const onPointerMove = (e) => {
           if (!draggingFader) return;
           const rect = faderInput.getBoundingClientRect();
           const height = Math.max(40, rect.height || 180);
@@ -374,7 +409,7 @@
           saveStateToStorage();
         };
 
-        const onPointerUp = e => {
+        const onPointerUp = (e) => {
           if (!draggingFader) return;
           draggingFader = false;
           try {
@@ -385,7 +420,7 @@
           window.removeEventListener('pointercancel', onPointerUp);
         };
 
-        faderCap.addEventListener('pointerdown', e => {
+        faderCap.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           draggingFader = true;
           startY = e.clientY;
@@ -409,7 +444,9 @@
       const panInput = strip.querySelector('input[type="range"][data-pan]');
       const panWrap = strip.querySelector('.pan-slider-wrap');
       if (panInput && panWrap) {
-        const updateFromClientX = clientX => {
+        let draggingPan = false;
+
+        const updateFromClientX = (clientX) => {
           const rect = panWrap.getBoundingClientRect();
           if (!rect.width) return;
           const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
@@ -420,31 +457,31 @@
           saveStateToStorage();
         };
 
-        let draggingPan = false;
-        panWrap.addEventListener('pointerdown', e => {
-          e.preventDefault();
-          draggingPan = true;
-          try {
-            panWrap.setPointerCapture(e.pointerId);
-          } catch (_) {}
+        const onPanMove = (e) => {
+          if (!draggingPan) return;
           updateFromClientX(e.clientX);
-        });
-        panWrap.addEventListener('pointermove', e => {
-          if (draggingPan) updateFromClientX(e.clientX);
-        });
-        const stopPan = e => {
+        };
+
+        const onPanUp = () => {
           if (!draggingPan) return;
           draggingPan = false;
-          try {
-            panWrap.releasePointerCapture(e.pointerId);
-          } catch (_) {}
+          window.removeEventListener('pointermove', onPanMove);
+          window.removeEventListener('pointerup', onPanUp);
+          window.removeEventListener('pointercancel', onPanUp);
         };
-        panWrap.addEventListener('pointerup', stopPan);
-        panWrap.addEventListener('pointercancel', stopPan);
+
+        panWrap.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          draggingPan = true;
+          updateFromClientX(e.clientX);
+          window.addEventListener('pointermove', onPanMove);
+          window.addEventListener('pointerup', onPanUp);
+          window.addEventListener('pointercancel', onPanUp);
+        });
       }
 
       // Knob drag vertikal
-      strip.querySelectorAll('.knob-control').forEach(kc => {
+      strip.querySelectorAll('.knob-control').forEach((kc) => {
         const fxInput = kc.querySelector('input[type="range"][data-fx]');
         if (!fxInput) return;
         const fxKey = fxInput.dataset.fx;
@@ -452,7 +489,7 @@
         let startY = 0;
         let startVal = Number(chState.fx[fxKey] ?? 0);
 
-        const onKnobMove = e => {
+        const onKnobMove = (e) => {
           if (!draggingKnob) return;
           const deltaY = startY - e.clientY;
           const nextVal = Math.max(0, Math.min(100, Math.round(startVal + deltaY * 0.8)));
@@ -462,7 +499,7 @@
           saveStateToStorage();
         };
 
-        const onKnobUp = e => {
+        const onKnobUp = (e) => {
           if (!draggingKnob) return;
           draggingKnob = false;
           try {
@@ -473,7 +510,7 @@
           window.removeEventListener('pointercancel', onKnobUp);
         };
 
-        kc.addEventListener('pointerdown', e => {
+        kc.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           draggingKnob = true;
           startY = e.clientY;
@@ -488,7 +525,7 @@
       });
 
       // Mute & Solo / Dim
-      strip.querySelectorAll('.mix-toggle[data-toggle]').forEach(btn => {
+      strip.querySelectorAll('.mix-toggle[data-toggle]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const type = btn.dataset.toggle;
           if (type === 'mute') {
@@ -504,10 +541,10 @@
     });
 
     // Input target select
-    document.querySelectorAll('.input-target-select').forEach(sel => {
+    document.querySelectorAll('.input-target-select').forEach((sel) => {
       sel.addEventListener('change', () => {
         state.inputRoute = sel.value;
-        document.querySelectorAll('.input-target-select').forEach(other => {
+        document.querySelectorAll('.input-target-select').forEach((other) => {
           other.value = state.inputRoute;
         });
         saveStateToStorage();
@@ -555,11 +592,11 @@
       });
     }
 
-    document.querySelectorAll('.top-tab[data-tab]').forEach(tab => {
+    document.querySelectorAll('.top-tab[data-tab]').forEach((tab) => {
       const tabName = tab.dataset.tab;
       if (tabName === 'settings') return; // Ditangani settings.js
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.top-tab[data-tab]').forEach(t => {
+        document.querySelectorAll('.top-tab[data-tab]').forEach((t) => {
           const active = t === tab;
           t.classList.toggle('active', active);
           t.setAttribute('aria-pressed', String(active));
