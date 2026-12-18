@@ -202,6 +202,7 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -246,7 +247,8 @@ jobs:
 
               private WebView browserWebView;
               private LinearLayout browserPanel;
-              private FrameLayout splitDivider;
+              private View splitDivider;
+              private View splitDividerContainer;
               private FrameLayout mainWebViewContainer;
               private EditText urlInput;
               private ProgressBar pageProgressBar;
@@ -327,7 +329,7 @@ jobs:
 
                       LinearLayout splitRoot = new LinearLayout(this);
                       splitRoot.setOrientation(LinearLayout.VERTICAL);
-                      splitRoot.setBackgroundColor(Color.parseColor("#000000"));
+                      splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
 
                       browserPanel = buildBrowserPanel();
                       browserPanel.setVisibility(View.VISIBLE);
@@ -337,40 +339,18 @@ jobs:
                           defaultSplitWeight
                       ));
 
+                      splitDividerContainer = buildSplitDividerBar();
+                      splitDividerContainer.setVisibility(View.VISIBLE);
+                      splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          dp(22)
+                      ));
+
                       mainWebViewContainer = new FrameLayout(this);
-                      mainWebViewContainer.setBackgroundColor(Color.parseColor("#0d0f12"));
                       mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           ViewGroup.LayoutParams.MATCH_PARENT
                       ));
-
-                      splitDivider = new FrameLayout(this);
-                      splitDivider.setVisibility(View.VISIBLE);
-                      splitDivider.setClickable(true);
-                      splitDivider.setFocusable(true);
-                      splitDivider.setBackgroundColor(Color.TRANSPARENT);
-
-                      View whitePill = new View(this);
-                      whitePill.setClickable(false);
-                      whitePill.setFocusable(false);
-                      try {
-                          whitePill.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
-                      } catch (Exception ignored) {
-                          whitePill.setBackgroundColor(Color.WHITE);
-                      }
-
-                      FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(56), dp(4));
-                      pillParams.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
-                      pillParams.topMargin = dp(6);
-                      splitDivider.addView(whitePill, pillParams);
-
-                      FrameLayout.LayoutParams touchZoneParams = new FrameLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          dp(24)
-                      );
-                      touchZoneParams.gravity = Gravity.TOP;
-                      mainWebViewContainer.addView(splitDivider, touchZoneParams);
-
                       splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.MATCH_PARENT,
                           0,
@@ -425,25 +405,32 @@ jobs:
                       );
                   } catch (Exception ignored) {}
 
-                  String displayName = resolveAudioDisplayName(uri);
-                  File cachedFile = copyUriToAudioCache(uri, displayName);
-                  String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
-                  String safeTitle = escapeHtml(displayName != null ? displayName : "File Audio");
-                  String safeSrc = escapeHtml(mediaSrc);
-
-                  String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                      "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
-                      ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
-                      "audio{width:100%;max-width:440px}</style></head><body>" +
-                      "<div class='title'>" + safeTitle + "</div>" +
-                      "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
-                      "</body></html>";
-
                   resetBrowserAudioBridge();
+                  String displayName = resolveAudioDisplayName(uri);
+                  final String safeTitle = escapeHtml(displayName != null ? displayName : "File Audio");
                   if (urlInput != null) {
-                      urlInput.setText(displayName != null ? displayName : mediaSrc);
+                      urlInput.setText(displayName != null ? displayName : uri.toString());
                   }
-                  browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
+
+                  new Thread(() -> {
+                      File cachedFile = copyUriToAudioCache(uri, displayName);
+                      String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
+                      String safeSrc = escapeHtml(mediaSrc);
+
+                      final String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                          "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
+                          ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
+                          "audio{width:100%;max-width:440px}</style></head><body>" +
+                          "<div class='title'>" + safeTitle + "</div>" +
+                          "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
+                          "</body></html>";
+
+                      runOnUiThread(() -> {
+                          if (browserWebView != null) {
+                              browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
+                          }
+                      });
+                  }, "MixerAudioCacheCopy").start();
               }
 
               private String resolveAudioDisplayName(Uri uri) {
@@ -500,13 +487,49 @@ jobs:
                             .replace("\"", "&quot;");
               }
 
+              private View buildSplitDividerBar() {
+                  FrameLayout container = new FrameLayout(this);
+                  container.setBackgroundColor(Color.TRANSPARENT);
+
+                  splitDivider = new View(this);
+                  splitDivider.setClickable(true);
+                  splitDivider.setFocusable(true);
+                  splitDivider.setBackgroundColor(Color.TRANSPARENT);
+                  container.addView(splitDivider, new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT
+                  ));
+
+                  View pillHandle = new View(this);
+                  pillHandle.setClickable(false);
+                  pillHandle.setFocusable(false);
+                  try {
+                      pillHandle.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
+                  } catch (Exception ignored) {
+                      pillHandle.setBackgroundColor(Color.WHITE);
+                  }
+
+                  FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(110), dp(5));
+                  pillParams.gravity = Gravity.CENTER;
+                  container.addView(pillHandle, pillParams);
+
+                  return container;
+              }
+
               @Override
               public void onResume() {
                   super.onResume();
-                  notifyNativeUsbDevicesChanged();
                   if (browserWebView != null) {
+                      browserWebView.onResume();
+                      browserWebView.resumeTimers();
                       injectBrowserAudioHook(browserWebView);
                   }
+                  notifyNativeUsbDevicesChanged();
+              }
+
+              @Override
+              public void onPause() {
+                  super.onPause();
               }
 
               private SharedPreferences getNativePrefs() {
@@ -809,6 +832,7 @@ jobs:
 
                   browserWebView = new WebView(this);
                   browserWebView.setBackgroundColor(Color.parseColor("#202124"));
+                  browserWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                   panel.addView(browserWebView, new LinearLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT,
                       0,
@@ -879,6 +903,9 @@ jobs:
                   WebSettings bSettings = browserWebView.getSettings();
                   bSettings.setJavaScriptEnabled(true);
                   bSettings.setDomStorageEnabled(true);
+                  bSettings.setDatabaseEnabled(true);
+                  bSettings.setCacheMode(WebSettings.LOAD_DEFAULT);
+                  bSettings.setLoadsImagesAutomatically(true);
                   bSettings.setMediaPlaybackRequiresUserGesture(false);
                   bSettings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
                   bSettings.setUserAgentString(UA_MOBILE);
@@ -890,11 +917,39 @@ jobs:
                   browserWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
 
                   browserWebView.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                          resetBrowserAudioBridge();
-                          view.loadUrl(url);
+                      private boolean handleUrlNavigation(WebView view, String url) {
+                          if (url == null || url.isEmpty()) return false;
+                          if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:blank")) {
+                              resetBrowserAudioBridge();
+                              view.loadUrl(url);
+                              return true;
+                          }
+                          try {
+                              Intent externalIntent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                              if (externalIntent != null) {
+                                  externalIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                                  externalIntent.setComponent(null);
+                                  if (externalIntent.resolveActivity(getPackageManager()) != null) {
+                                      startActivity(externalIntent);
+                                      return true;
+                                  }
+                              }
+                          } catch (Exception ignored) {}
                           return true;
+                      }
+
+                      @Override
+                      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                          if (request != null && request.getUrl() != null) {
+                              return handleUrlNavigation(view, request.getUrl().toString());
+                          }
+                          return false;
+                      }
+
+                      @Override
+                      @SuppressWarnings("deprecation")
+                      public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                          return handleUrlNavigation(view, url);
                       }
 
                       @Override
@@ -1005,7 +1060,7 @@ jobs:
 
                   splitDivider.setOnTouchListener((v, event) -> {
                       if (browserPanel.getVisibility() != View.VISIBLE) return false;
-                      View parent = (View) mainWebViewContainer.getParent();
+                      View parent = splitDividerContainer != null ? (View) splitDividerContainer.getParent() : (View) v.getParent();
                       int parentHeight = parent != null ? parent.getHeight() : 0;
                       if (parentHeight <= 0) return false;
 
@@ -1040,12 +1095,12 @@ jobs:
                   if (browserPanel == null || mainWebViewContainer == null) return;
                   if (visible) {
                       browserPanel.setVisibility(View.VISIBLE);
-                      if (splitDivider != null) splitDivider.setVisibility(View.VISIBLE);
+                      if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.VISIBLE);
                       applySplitWeights(currentBrowserWeight);
                       applyVolumeToWebMedia(currentBrowserVolume);
                   } else {
                       browserPanel.setVisibility(View.GONE);
-                      if (splitDivider != null) splitDivider.setVisibility(View.GONE);
+                      if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.GONE);
                       if (browserWebView != null) {
                           browserWebView.evaluateJavascript(
                               "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
@@ -1205,7 +1260,7 @@ jobs:
                       "      if (stopTimer) clearTimeout(stopTimer);" +
                       "      stopTimer = setTimeout(function() {" +
                       "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
-                      "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 1200;" +
+                      "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2600;" +
                       "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
                       "          window.AndroidBridge.notifyBrowserMediaStopped();" +
                       "        }" +
@@ -1218,15 +1273,8 @@ jobs:
                       "  document.addEventListener('loadedmetadata', startMediaEvt, true);" +
                       "  document.addEventListener('pause', stopMediaEvt, true);" +
                       "  document.addEventListener('ended', stopMediaEvt, true);" +
-                      "  ['pause','emptied','waiting','stalled','suspend','volumechange','seeking','ratechange','loadstart'].forEach(function(t){" +
-                      "    document.addEventListener(t, function(e){" +
-                      "      if (e.target && (e.target.tagName==='VIDEO'||e.target.tagName==='AUDIO') && window.AndroidBridge && AndroidBridge.reportMediaEvent) {" +
-                      "        AndroidBridge.reportMediaEvent(t);" +
-                      "      }" +
-                      "    }, true);" +
-                      "  });" +
-                      "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 150); }, true);" +
-                      "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 500);" +
+                      "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 200); }, true);" +
+                      "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 1500);" +
                       "}" +
                       "ensureCtx();" +
                       "scanAllMedia();" +
@@ -1411,8 +1459,10 @@ jobs:
                   if (browserWebView != null) {
                       try {
                           browserWebView.evaluateJavascript(
-                              "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);}" +
-                              "if(window.__sigitalllCtx){window.__sigitalllCtx.close().catch(function(){});}",
+                              "(function(){" +
+                              "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);window.__sigitalllScanTimer=null;}" +
+                              "if(window.__sigitalllCtx&&window.__sigitalllCtx.state!=='closed'){window.__sigitalllCtx.close().catch(function(){});}" +
+                              "})();",
                               null
                           );
                           browserWebView.stopLoading();
@@ -1525,7 +1575,7 @@ jobs:
           ./gradlew clean assembleDebug
 
       - name: Upload APK Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v4
         with:
           name: SigMix-Debug-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
