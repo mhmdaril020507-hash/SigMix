@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="echo-detail.css">
   <link rel="stylesheet" href="record-player.css">
 </head>
-<body id="top">
+<body>
 
   <!-- ANTARMUKA DIGITAL MIXER UTAMA -->
   <main class="app-shell" style="min-height: 100vh;">
@@ -48,7 +48,7 @@
     </nav>
 
     <!-- PANEL RECORD (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB RECORD DIBUKA) -->
-    <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" hidden>
+    <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" style="display: none;" hidden>
       <div class="panel-bar">
         <strong>RECORD MIX</strong>
         <span id="recordTimer" class="mono-readout">00:00</span>
@@ -63,7 +63,7 @@
     </section>
 
     <!-- PANEL PLAYER (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB PLAYER DIBUKA) -->
-    <section class="player-panel" id="playerPanel" aria-label="Pemutar Audio Channel 4" aria-hidden="true" hidden>
+    <section class="player-panel" id="playerPanel" aria-label="Pemutar Audio Channel 4" aria-hidden="true" style="display: none;" hidden>
       <div class="panel-bar">
         <strong>CH 4 PLAYER</strong>
         <span id="playerTrackName">Belum ada file audio</span>
@@ -81,8 +81,8 @@
       <article class="channel-strip mic-strip" data-channel="1">
         <div class="card-input-target">
           <div class="input-select-wrap">
-            <select class="input-target-select" data-channel="1" data-input-target-for="1" aria-label="Target input Channel 1">
-              <option value="1" selected>In 1</option>
+            <select class="input-target-select" data-input-target-for="1" aria-label="Target input Channel 1">
+              <option value="1">In 1</option>
               <option value="2">In 2</option>
               <option value="1+2">In 1+2</option>
             </select>
@@ -180,7 +180,7 @@
       <article class="channel-strip mic-strip" data-channel="2">
         <div class="card-input-target">
           <div class="input-select-wrap">
-            <select class="input-target-select" data-channel="2" data-input-target-for="2" aria-label="Target input Channel 2">
+            <select class="input-target-select" data-input-target-for="2" aria-label="Target input Channel 2">
               <option value="1">In 1</option>
               <option value="2" selected>In 2</option>
               <option value="1+2">In 1+2</option>
@@ -782,7 +782,7 @@
 
           <div class="fader-with-meter master-fader-area">
             <div class="fader-area">
-              <div class="fader-readout"><output class="fader-db" id="masterValue">0.0 <small>dB</small></output></div>
+              <div class="fader-readout"><output class="fader-db">0.0 dB</output></div>
               <div class="fader-control">
                 <input class="channel-fader" type="range" min="0" max="100" step="0.5" value="82" data-channel="5" aria-label="Level Master">
                 <span class="fader-cap"><i></i></span>
@@ -816,7 +816,7 @@
     <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" hidden>
       <div class="shortcut-panel-header">
         <span>KONTROL CEPAT</span>
-        <span class="shortcut-route-badge" id="shortcutRouteBadge">ROUTE: CH1=1 · CH2=2</span>
+        <span class="shortcut-route-badge" id="shortcutRouteBadge">ROUTE: IN 1</span>
       </div>
 
       <div class="shortcut-grid">
@@ -837,7 +837,6 @@
       </div>
     </section>
 
-    <!-- BAR NAVIGASI BAWAH DI DALAM SHELL -->
     <nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
       <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
         <span class="dock-tab-label">Kontrol</span>
@@ -856,6 +855,7 @@
         <span class="dock-tab-label">Account</span>
       </button>
     </nav>
+
 
     <!-- ELEMEN MEDIA TERSEMBUNYI & TOAST -->
     <input type="file" id="audioFile" accept="audio/*" hidden>
@@ -1411,18 +1411,17 @@
     </section>
   </main>
 
-  <script src="browser-audio.js"></script>
-  <script src="route-state.js"></script>
-  <script src="audio-graph.js"></script>
   <script src="app.js"></script>
+  <script src="browser-audio.js"></script>
   <script src="labels-dock.js"></script>
   <script src="audio-dialog.js"></script>
+  <script src="mixer-init.js"></script>
   <script src="settings.js"></script>
   <script src="record-player.js"></script>
   <script src="echo-detail.js"></script>
   <script src="pad-panel.js"></script>
-  <script src="scene-presets.js"></script>
   <script src="mixer-init.js"></script>
+  <script src="scene-presets.js"></script>
 </body>
 
 </html>
