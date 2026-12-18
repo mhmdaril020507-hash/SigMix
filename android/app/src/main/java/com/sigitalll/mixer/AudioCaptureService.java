@@ -20,6 +20,8 @@ public class MediaCaptureService extends Service {
     public static final String ACTION_STOP = "com.sigitalll.mixer.action.STOP_MEDIA_CAPTURE";
     private static final String CHANNEL_ID = "MediaCaptureChannel_v2";
     private static final int NOTIFICATION_ID = 1;
+    private static final int STOP_REQUEST_CODE = 101;
+    private static final int CONTENT_REQUEST_CODE = 102;
 
     private boolean isForegroundStarted = false;
 
@@ -34,9 +36,10 @@ public class MediaCaptureService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopForegroundService();
-            stopSelf();
+            stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+        createNotificationChannel();
         startAsForeground();
         return START_STICKY;
     }
@@ -46,16 +49,25 @@ public class MediaCaptureService extends Service {
             return;
         }
 
-        Intent stopIntent = new Intent(this, MediaCaptureService.class);
-        stopIntent.setAction(ACTION_STOP);
-
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
         }
+
+        Intent openAppIntent = new Intent(this, MainActivity.class);
+        openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent contentPendingIntent = PendingIntent.getActivity(
+            this,
+            CONTENT_REQUEST_CODE,
+            openAppIntent,
+            pendingFlags
+        );
+
+        Intent stopIntent = new Intent(this, MediaCaptureService.class);
+        stopIntent.setAction(ACTION_STOP);
         PendingIntent stopPendingIntent = PendingIntent.getService(
             this,
-            NOTIFICATION_ID,
+            STOP_REQUEST_CODE,
             stopIntent,
             pendingFlags
         );
@@ -64,6 +76,7 @@ public class MediaCaptureService extends Service {
             .setContentTitle("SigMix")
             .setContentText("Audio browser aktif di mixer...")
             .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentIntent(contentPendingIntent)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
             .build();
