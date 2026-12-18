@@ -20,7 +20,7 @@
 <body>
 
   <!-- ANTARMUKA DIGITAL MIXER UTAMA -->
-  <main class="app-shell" style="min-height: 100vh;">
+  <main class="app-shell">
     <header class="topbar">
       <a class="brand" href="#top" aria-label="Beranda Sigitalll Mixer">
         <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
@@ -48,7 +48,7 @@
     </nav>
 
     <!-- PANEL RECORD (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB RECORD DIBUKA) -->
-    <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" style="display: none;" hidden>
+    <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" hidden>
       <div class="panel-bar">
         <strong>RECORD MIX</strong>
         <span id="recordTimer" class="mono-readout">00:00</span>
@@ -58,12 +58,12 @@
       <div class="panel-actions">
         <button type="button" class="preset-btn" id="startRecordBtn">● Mulai Rekam</button>
         <button type="button" class="preset-btn danger" id="stopRecordBtn" disabled>■ Stop</button>
-        <a id="downloadRecordLink" class="preset-btn" style="display: none;" download="sigitalll-mix.webm">Unduh Rekaman</a>
+        <a id="downloadRecordLink" class="preset-btn" hidden download="sigitalll-mix.webm">Unduh Rekaman</a>
       </div>
     </section>
 
     <!-- PANEL PLAYER (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB PLAYER DIBUKA) -->
-    <section class="player-panel" id="playerPanel" aria-label="Pemutar Audio Channel 4" aria-hidden="true" style="display: none;" hidden>
+    <section class="player-panel" id="playerPanel" aria-label="Pemutar Audio Channel 4" aria-hidden="true" hidden>
       <div class="panel-bar">
         <strong>CH 4 PLAYER</strong>
         <span id="playerTrackName">Belum ada file audio</span>
@@ -844,7 +844,7 @@
       <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
         <span class="dock-tab-label">Pad</span>
       </button>
-      <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="show" aria-expanded="true" aria-controls="quickShortcutPanel">
+      <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="true" aria-controls="quickShortcutPanel">
         <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▼</span>
         <span class="dock-tab-label" id="dockHideLabel">Hide</span>
       </button>
@@ -855,7 +855,6 @@
         <span class="dock-tab-label">Account</span>
       </button>
     </nav>
-
 
     <!-- ELEMEN MEDIA TERSEMBUNYI & TOAST -->
     <input type="file" id="audioFile" accept="audio/*" hidden>
@@ -1420,7 +1419,6 @@
   <script src="record-player.js"></script>
   <script src="echo-detail.js"></script>
   <script src="pad-panel.js"></script>
-  <script src="mixer-init.js"></script>
   <script src="scene-presets.js"></script>
 </body>
 
