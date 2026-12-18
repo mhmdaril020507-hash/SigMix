@@ -203,10 +203,12 @@
 }
 
 .app-shell.mixer-hidden .channel-grid {
-  display: none;
+  display: none !important;
 }
 
 .quick-shortcut-panel {
+  position: relative;
+  z-index: 20;
   width: 100%;
   padding: 8px;
   background: #181b20;
