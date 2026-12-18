@@ -6,6 +6,7 @@
         <item name="colorPrimary">#0d0f12</item>
         <item name="colorPrimaryDark">#0d0f12</item>
         <item name="colorAccent">#c7fa54</item>
+        <item name="colorControlActivated">#c7fa54</item>
         <item name="android:windowBackground">#0d0f12</item>
         <item name="android:textColorPrimary">#f3f5f7</item>
         <item name="android:textColorSecondary">#9aa0a6</item>
@@ -14,5 +15,7 @@
     </style>
 
     <style name="AppTheme.NoActionBar" parent="AppTheme" />
+
+    <style name="AppTheme.NoActionBarLaunch" parent="AppTheme.NoActionBar" />
 
 </resources>
