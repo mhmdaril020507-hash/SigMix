@@ -6,6 +6,8 @@
   const $$ = core?.$$ || ((sel, root = document) => [...root.querySelectorAll(sel)]);
   const channels = core?.channels || new Map();
   const BOTTOM_LABEL_STORAGE_KEY = core?.BOTTOM_LABEL_STORAGE_KEY || 'sigitalll_bottom_labels_v1';
+  const MAX_ACTIVE_DOCK_BARS = 3;
+
   const notify = core?.notify || (msg => {
     const toast = $('#toast');
     if (!toast || !msg) return;
@@ -33,6 +35,9 @@
   let activeBottomLabelEditor = null;
   let cleanupBottomLabelEditor = null;
 
+  const activeDockBars = [];
+  const hiddenDockBarContents = new Set();
+
   const presetBgColors = [
     '#2b2f36',
     '#32363b',
@@ -41,6 +46,115 @@
     '#3b3118',
     '#4a2222'
   ];
+
+  function ensureDockAlwaysVisible() {
+    const dock = $('#channelBottomDock') || $('.channel-bottom-dock');
+    if (!dock) return;
+    dock.hidden = false;
+    dock.removeAttribute('aria-hidden');
+    dock.style.display = 'grid';
+    dock.style.visibility = 'visible';
+    dock.style.opacity = '1';
+  }
+
+  function getDockBarKey(btn, index = 0) {
+    return btn?.dataset?.dockTab || btn?.id || `dock-${index}`;
+  }
+
+  function getDockBarContentTarget(btn) {
+    const tabName = btn?.dataset?.dockTab || '';
+    if (btn?.id === 'dockHideToggleBtn' || tabName === 'show') {
+      return $('#quickShortcutPanel');
+    }
+    if (tabName === 'pad') {
+      return $('#padDetailPanel') || $('.channel-strip[data-channel="6"]');
+    }
+    if (tabName === 'kontrol') {
+      return $('.channel-grid');
+    }
+    if (tabName === 'sglink') {
+      return $('.channel-strip[data-channel="3"]');
+    }
+    if (tabName === 'account') {
+      return $('#settingsDialog') || $('#openSettingsButton');
+    }
+    const selector = btn?.dataset?.scrollTarget;
+    return selector ? $(selector) : null;
+  }
+
+  function applyDockBarContentVisibility(btn, index = 0) {
+    if (!btn) return;
+    const key = getDockBarKey(btn, index);
+    const isHidden = hiddenDockBarContents.has(key);
+    btn.classList.toggle('bar-content-hidden', isHidden);
+
+    if (btn.id === 'dockHideToggleBtn' || btn.dataset.dockTab === 'show') {
+      const panel = $('#quickShortcutPanel');
+      const hideIcon = $('#dockHideIcon');
+      const hideLabel = $('#dockHideLabel');
+      if (panel) {
+        panel.hidden = isHidden;
+        panel.style.display = isHidden ? 'none' : '';
+      }
+      btn.setAttribute('aria-expanded', String(!isHidden));
+      if (hideIcon) hideIcon.textContent = isHidden ? '▲' : '▼';
+      if (hideLabel) hideLabel.textContent = isHidden ? 'Show' : 'Hide';
+      ensureDockAlwaysVisible();
+      return;
+    }
+
+    const target = getDockBarContentTarget(btn);
+    if (target && target.tagName !== 'DIALOG') {
+      target.hidden = isHidden;
+      target.classList.toggle('dock-bar-section-hidden', isHidden);
+      target.style.display = isHidden ? 'none' : '';
+    }
+    ensureDockAlwaysVisible();
+  }
+
+  function updateActiveDockBar(btn, allButtons, index = 0) {
+    if (!btn) return;
+    const key = getDockBarKey(btn, index);
+    const existingIdx = activeDockBars.indexOf(key);
+
+    if (existingIdx !== -1) {
+      activeDockBars.splice(existingIdx, 1);
+    } else {
+      activeDockBars.push(key);
+      while (activeDockBars.length > MAX_ACTIVE_DOCK_BARS) {
+        activeDockBars.shift();
+      }
+    }
+
+    if (activeDockBars.length === 0) {
+      activeDockBars.push(key);
+    }
+
+    allButtons.forEach((b, idx) => {
+      const isActive = activeDockBars.includes(getDockBarKey(b, idx));
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  function toggleDockBarContentOnDblClick(btn, index = 0) {
+    if (!btn) return;
+    const key = getDockBarKey(btn, index);
+    const nextHidden = !hiddenDockBarContents.has(key);
+
+    if (nextHidden) {
+      hiddenDockBarContents.add(key);
+    } else {
+      hiddenDockBarContents.delete(key);
+    }
+
+    applyDockBarContentVisibility(btn, index);
+    notify(
+      nextHidden
+        ? `Isi bar "${btn.textContent.trim()}" disembunyikan (2x klik untuk menampilkan).`
+        : `Isi bar "${btn.textContent.trim()}" ditampilkan.`
+    );
+  }
 
   function getEditableLabelKey(el, index) {
     if (el.dataset.labelKey) return el.dataset.labelKey;
@@ -366,6 +480,8 @@
   }
 
   function initBottomDockAndLabels() {
+    ensureDockAlwaysVisible();
+
     try {
       const raw = localStorage.getItem(BOTTOM_LABEL_STORAGE_KEY);
       if (raw) {
@@ -383,25 +499,55 @@
       }
     } catch (_) {}
 
-    const dockButtons = $$('.dock-tab-btn:not(#dockHideToggleBtn)');
-    dockButtons.forEach(btn => {
+    const dockButtons = $$('.dock-tab-btn');
+
+    if (activeDockBars.length === 0) {
+      dockButtons.forEach((b, idx) => {
+        if (b.classList.contains('active') && activeDockBars.length < MAX_ACTIVE_DOCK_BARS) {
+          activeDockBars.push(getDockBarKey(b, idx));
+        }
+      });
+      if (activeDockBars.length === 0 && dockButtons[0]) {
+        activeDockBars.push(getDockBarKey(dockButtons[0], 0));
+      }
+    }
+
+    dockButtons.forEach((btn, idx) => {
+      const isActive = activeDockBars.includes(getDockBarKey(btn, idx));
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+      applyDockBarContentVisibility(btn, idx);
+
       if (btn.dataset.dockBound === 'true') return;
       btn.dataset.dockBound = 'true';
 
-      btn.addEventListener('click', () => {
-        dockButtons.forEach(b => {
-          b.classList.remove('active');
-          b.setAttribute('aria-pressed', 'false');
-        });
-        btn.classList.add('active');
-        btn.setAttribute('aria-pressed', 'true');
+      let clickTimer = 0;
 
-        const tabName = btn.dataset.dockTab;
-        if (tabName === 'kontrol') {
-          focusControlConsoleView();
+      btn.addEventListener('click', e => {
+        if (btn.id === 'dockHideToggleBtn') {
+          e.preventDefault();
         }
+        clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => {
+          clickTimer = 0;
+          updateActiveDockBar(btn, dockButtons, idx);
 
-        scrollToDockTarget(btn.dataset.scrollTarget, tabName);
+          const tabName = btn.dataset.dockTab;
+          if (tabName === 'kontrol') {
+            focusControlConsoleView();
+          }
+
+          scrollToDockTarget(btn.dataset.scrollTarget, tabName);
+        }, 180);
+      });
+
+      btn.addEventListener('dblclick', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(clickTimer);
+        clickTimer = 0;
+        updateActiveDockBar(btn, dockButtons, idx);
+        toggleDockBarContentOnDblClick(btn, idx);
       });
     });
 
@@ -525,11 +671,15 @@
     const hideLabel = $('#dockHideLabel');
 
     shell?.classList.toggle('mixer-hidden', mixerPageHidden);
-    if (panel) panel.hidden = !mixerPageHidden;
+    if (panel) {
+      panel.hidden = !mixerPageHidden;
+      panel.style.display = mixerPageHidden ? '' : 'none';
+    }
     hideBtn?.setAttribute('aria-expanded', String(!mixerPageHidden));
     if (hideIcon) hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
     if (hideLabel) hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
 
+    ensureDockAlwaysVisible();
     if (mixerPageHidden) syncShortcutPanelState();
   }
 
@@ -540,14 +690,7 @@
   }
 
   function initBottomHideToggle() {
-    const hideBtn = $('#dockHideToggleBtn');
-    if (hideBtn && hideBtn.dataset.hideBound !== 'true') {
-      hideBtn.dataset.hideBound = 'true';
-      hideBtn.addEventListener('click', e => {
-        e.preventDefault();
-        setMixerHiddenState(!mixerPageHidden);
-      });
-    }
+    ensureDockAlwaysVisible();
 
     $$('[data-shortcut-toggle-mute]').forEach(btn => {
       if (btn.dataset.bound === 'true') return;
@@ -634,7 +777,9 @@
     initBottomHideToggle,
     setMixerHiddenState,
     syncShortcutPanelState,
-    closeBottomLabelEditor
+    closeBottomLabelEditor,
+    getActiveDockBars: () => [...activeDockBars],
+    toggleDockBarContentOnDblClick
   };
 
   if (document.readyState === 'loading') {
