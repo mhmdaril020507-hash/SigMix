@@ -32,6 +32,7 @@ import android.view.inputmethod.EditorInfo;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -219,7 +220,6 @@ public class MainActivity extends BridgeActivity {
             if (files == null) return;
             for (File f : files) {
                 if (f.isFile()) {
-                    // Hapus file cache yang sudah lebih dari 24 jam
                     if (System.currentTimeMillis() - f.lastModified() > 86_400_000L) {
                         //noinspection ResultOfMethodCallIgnored
                         f.delete();
@@ -238,25 +238,32 @@ public class MainActivity extends BridgeActivity {
             );
         } catch (Exception ignored) {}
 
-        String displayName = resolveAudioDisplayName(uri);
-        File cachedFile = copyUriToAudioCache(uri, displayName);
-        String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
-        String safeTitle = escapeHtml(displayName != null ? displayName : "File Audio");
-        String safeSrc = escapeHtml(mediaSrc);
-
-        String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
-            ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
-            "audio{width:100%;max-width:440px}</style></head><body>" +
-            "<div class='title'>" + safeTitle + "</div>" +
-            "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
-            "</body></html>";
-
         resetBrowserAudioBridge();
+        String displayName = resolveAudioDisplayName(uri);
+        final String safeTitle = escapeHtml(displayName != null ? displayName : "File Audio");
         if (urlInput != null) {
-            urlInput.setText(displayName != null ? displayName : mediaSrc);
+            urlInput.setText(displayName != null ? displayName : uri.toString());
         }
-        browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
+
+        new Thread(() -> {
+            File cachedFile = copyUriToAudioCache(uri, displayName);
+            String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
+            String safeSrc = escapeHtml(mediaSrc);
+
+            final String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
+                ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
+                "audio{width:100%;max-width:440px}</style></head><body>" +
+                "<div class='title'>" + safeTitle + "</div>" +
+                "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
+                "</body></html>";
+
+            runOnUiThread(() -> {
+                if (browserWebView != null) {
+                    browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
+                }
+            });
+        }, "MixerAudioCacheCopy").start();
     }
 
     private String resolveAudioDisplayName(Uri uri) {
@@ -745,11 +752,39 @@ public class MainActivity extends BridgeActivity {
         browserWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
 
         browserWebView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                resetBrowserAudioBridge();
-                view.loadUrl(url);
+            private boolean handleUrlNavigation(WebView view, String url) {
+                if (url == null || url.isEmpty()) return false;
+                if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:blank")) {
+                    resetBrowserAudioBridge();
+                    view.loadUrl(url);
+                    return true;
+                }
+                try {
+                    Intent externalIntent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                    if (externalIntent != null) {
+                        externalIntent.addCategory(Intent.CATEGORY_BROWSABLE);
+                        externalIntent.setComponent(null);
+                        if (externalIntent.resolveActivity(getPackageManager()) != null) {
+                            startActivity(externalIntent);
+                            return true;
+                        }
+                    }
+                } catch (Exception ignored) {}
                 return true;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request != null && request.getUrl() != null) {
+                    return handleUrlNavigation(view, request.getUrl().toString());
+                }
+                return false;
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                return handleUrlNavigation(view, url);
             }
 
             @Override
@@ -1260,8 +1295,10 @@ public class MainActivity extends BridgeActivity {
         if (browserWebView != null) {
             try {
                 browserWebView.evaluateJavascript(
-                    "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);}" +
-                    "if(window.__sigitalllCtx){window.__sigitalllCtx.close().catch(function(){});}",
+                    "(function(){" +
+                    "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);window.__sigitalllScanTimer=null;}" +
+                    "if(window.__sigitalllCtx&&window.__sigitalllCtx.state!=='closed'){window.__sigitalllCtx.close().catch(function(){});}" +
+                    "})();",
                     null
                 );
                 browserWebView.stopLoading();
