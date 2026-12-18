@@ -2105,12 +2105,18 @@ dialog .dialog-note {
 .app-shell #mixerConsoleView,
 .app-shell .channel-grid {
   transition: transform 0.22s ease;
+  transform: translateY(0);
 }
 
 .app-shell.mixer-lowered #mixerConsoleView,
 .app-shell.mixer-lowered .channel-grid {
-  transform: translateY(65%);
+  transform: translateY(0);
 }
+
+.app-shell.mixer-hidden .channel-grid {
+  display: none !important;
+}
+
 @media (max-width: 900px) {
   .shortcut-hint {
     display: none;
