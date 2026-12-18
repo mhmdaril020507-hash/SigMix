@@ -5,7 +5,6 @@
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
   const BOTTOM_LABEL_STORAGE_KEY = 'sigitalll_channel_bottom_labels_v1';
-  const MAX_ACTIVE_DOCK_BARS = 3;
 
   const defaultBottomLabels = new WeakMap();
   let activeBottomLabelEditor = null;
@@ -28,8 +27,8 @@
   let activeInputRoute = '1';
   let mixerPageHidden = false;
   let shortcutKeyOffset = 0;
+  let activeDockKey = null;
 
-  const activeDockBars = [];
   const hiddenDockBarContents = new Set();
 
   function notify(message) {
@@ -191,7 +190,7 @@
     const dock = $('#channelBottomDock');
     if (!dock) return;
     dock.hidden = false;
-    dock.style.display = 'flex';
+    dock.style.display = 'grid';
     dock.style.visibility = 'visible';
     dock.style.opacity = '1';
   }
@@ -202,11 +201,11 @@
 
   function getDockContentTarget(btn) {
     const tabKey = btn?.dataset?.dockTab || '';
-    if (tabKey === 'show') {
+    if (tabKey === 'hide-toggle' || btn?.id === 'dockHideToggleBtn' || tabKey === 'show') {
       return $('#quickShortcutPanel');
     }
     if (tabKey === 'pad') {
-      return $('#padDetailPanel') || $('.channel-strip[data-channel="6"]');
+      return $('#padDetailPanel');
     }
     if (tabKey === 'kontrol') {
       return $('.channel-grid');
@@ -227,24 +226,41 @@
     const isContentHidden = hiddenDockBarContents.has(key);
     btn.classList.toggle('bar-content-hidden', isContentHidden);
 
-    if (btn.id === 'dockHideToggleBtn') {
-      mixerPageHidden = isContentHidden;
-      const panel = $('#quickShortcutPanel');
-      const hideIcon = $('#dockHideIcon');
-      const hideLabel = $('#dockHideLabel');
+if (btn.id === 'dockHideToggleBtn' || btn?.dataset?.dockTab === 'hide-toggle') {
+  const panel = $('#quickShortcutPanel');
+  const hideIcon = $('#dockHideIcon');
+  const hideLabel = $('#dockHideLabel');
+  const shell = $('.app-shell');
 
-      if (panel) {
-        panel.hidden = isContentHidden;
-      }
-      btn.setAttribute('aria-expanded', String(!isContentHidden));
-      if (hideIcon) {
-        hideIcon.textContent = isContentHidden ? '▲' : '▼';
-      }
-      if (hideLabel) {
-        hideLabel.textContent = isContentHidden ? 'Show' : 'Hide';
-      }
-      if (!isContentHidden) {
-        syncShortcutPanelState();
+  if (shell) {
+    shell.classList.remove('mixer-hidden');
+  }
+
+  if (panel) {
+    panel.hidden = isContentHidden;
+  }
+  btn.setAttribute('aria-expanded', String(!isContentHidden));
+  if (hideIcon) {
+    hideIcon.textContent = isContentHidden ? '▲' : '▼';
+  }
+  if (hideLabel) {
+    hideLabel.textContent = isContentHidden ? 'Show' : 'Hide';
+  }
+  if (!isContentHidden) {
+    syncShortcutPanelState();
+  }
+  ensureDockPermanent();
+  return;
+}
+
+
+    const tabKey = btn?.dataset?.dockTab || '';
+    if (tabKey === 'pad') {
+      const padPanel = $('#padDetailPanel');
+      if (padPanel) {
+        padPanel.hidden = isContentHidden;
+        padPanel.classList.toggle('is-open', !isContentHidden);
+        padPanel.setAttribute('aria-hidden', String(isContentHidden));
       }
       ensureDockPermanent();
       return;
@@ -261,24 +277,11 @@
   function setActiveDockBar(btn, allButtons, index = 0) {
     if (!btn) return;
     const key = getDockKey(btn, index);
-    const existingIdx = activeDockBars.indexOf(key);
-
-    if (existingIdx !== -1) {
-      activeDockBars.splice(existingIdx, 1);
-    } else {
-      activeDockBars.push(key);
-      while (activeDockBars.length > MAX_ACTIVE_DOCK_BARS) {
-        activeDockBars.shift();
-      }
-    }
-
-    if (activeDockBars.length === 0) {
-      activeDockBars.push(key);
-    }
+    activeDockKey = key;
 
     allButtons.forEach((b, idx) => {
       const bKey = getDockKey(b, idx);
-      b.classList.toggle('active', activeDockBars.includes(bKey));
+      b.classList.toggle('active', bKey === activeDockKey);
     });
   }
 
@@ -304,28 +307,31 @@
   }
 
   function setMixerHiddenState(hidden) {
-    const hideBtn = $('#dockHideToggleBtn');
-    const dockButtons = $$('.dock-tab-btn');
-    const idx = hideBtn ? dockButtons.indexOf(hideBtn) : -1;
-    const key = hideBtn ? getDockKey(hideBtn, idx) : 'show';
-
     mixerPageHidden = Boolean(hidden);
-    if (mixerPageHidden) {
-      hiddenDockBarContents.add(key);
-    } else {
-      hiddenDockBarContents.delete(key);
-    }
-
     const shell = $('.app-shell');
     if (shell) {
       shell.classList.toggle('mixer-hidden', mixerPageHidden);
     }
 
+    const panel = $('#quickShortcutPanel');
+    const hideBtn = $('#dockHideToggleBtn');
+    const hideIcon = $('#dockHideIcon');
+    const hideLabel = $('#dockHideLabel');
+
+    if (panel) {
+      panel.hidden = mixerPageHidden;
+    }
     if (hideBtn) {
-      applyDockContentVisibility(hideBtn, idx);
-    } else {
-      const panel = $('#quickShortcutPanel');
-      if (panel) panel.hidden = !mixerPageHidden;
+      hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
+    }
+    if (hideIcon) {
+      hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
+    }
+    if (hideLabel) {
+      hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
+    }
+    if (!mixerPageHidden) {
+      syncShortcutPanelState();
     }
 
     ensureDockPermanent();
@@ -595,20 +601,16 @@
 
     const dockButtons = $$('.dock-tab-btn');
 
-    if (activeDockBars.length === 0) {
-      dockButtons.forEach((b, idx) => {
-        if (b.classList.contains('active') && activeDockBars.length < MAX_ACTIVE_DOCK_BARS) {
-          activeDockBars.push(getDockKey(b, idx));
-        }
-      });
-      if (activeDockBars.length === 0 && dockButtons[0]) {
-        activeDockBars.push(getDockKey(dockButtons[0], 0));
+    if (!activeDockKey) {
+      const preActive = dockButtons.find(b => b.classList.contains('active')) || dockButtons[0];
+      if (preActive) {
+        activeDockKey = getDockKey(preActive, dockButtons.indexOf(preActive));
       }
     }
 
     dockButtons.forEach((btn, idx) => {
       const key = getDockKey(btn, idx);
-      btn.classList.toggle('active', activeDockBars.includes(key));
+      btn.classList.toggle('active', key === activeDockKey);
       applyDockContentVisibility(btn, idx);
 
       if (btn.dataset.dockBound === '1') return;
@@ -814,14 +816,13 @@
   function resetRouteAndViewState() {
     closeBottomLabelEditor();
     hiddenDockBarContents.clear();
-    activeDockBars.length = 0;
-    $$('.dock-tab-btn').forEach((btn, idx) => {
+    const dockButtons = $$('.dock-tab-btn');
+    activeDockKey = dockButtons[0] ? getDockKey(dockButtons[0], 0) : null;
+    dockButtons.forEach((btn, idx) => {
+      const key = getDockKey(btn, idx);
       applyDockContentVisibility(btn, idx);
-      btn.classList.toggle('active', idx === 0);
+      btn.classList.toggle('active', key === activeDockKey);
     });
-    if ($$('.dock-tab-btn')[0]) {
-      activeDockBars.push(getDockKey($$('.dock-tab-btn')[0], 0));
-    }
     setMixerHiddenState(false);
     shortcutKeyOffset = 0;
     setInputRoute('1', true);
@@ -847,7 +848,7 @@
     setMixerHiddenState,
     isMixerHidden: () => mixerPageHidden,
     getShortcutKeyOffset: () => shortcutKeyOffset,
-    getActiveDockBars: () => [...activeDockBars],
+    getActiveDockBars: () => (activeDockKey ? [activeDockKey] : []),
     toggleDockBarContent,
     syncShortcutPanelState,
     closeBottomLabelEditor,
