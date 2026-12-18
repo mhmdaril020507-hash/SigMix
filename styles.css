@@ -459,6 +459,21 @@ h1 span {
   margin-right: 2px;
 }
 
+#channelBottomDock {
+  display: flex;
+  visibility: visible;
+  opacity: 1;
+}
+
+.dock-bar-section-hidden {
+  display: none !important;
+}
+
+.dock-tab-btn.bar-content-hidden {
+  opacity: 0.65;
+}
+
+
 /* ========================================================================== */
 /* CHANNEL GRID & CONNECTED STRIPS (LEBAR LEBIH LEGA & SEJAJAR)               */
 /* ========================================================================== */
