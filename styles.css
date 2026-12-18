@@ -593,6 +593,47 @@ h1 span {
   border-left: 8px solid rgba(250, 250, 250, 0.08);
   background: #44444b;
 }
+/* Ruang aman bawah agar strip mixer tidak tertutup fixed bottom dock */
+.app-shell {
+  padding-bottom: 52px;
+}
+
+/* Panel shortcut menempel di atas bottom dock */
+.quick-shortcut-panel {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 44px;
+  z-index: 49;
+  background: var(--panel-dark);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  max-height: 45dvh;
+  overflow-y: auto;
+}
+
+.quick-shortcut-panel[hidden] {
+  display: none !important;
+}
+
+/* Bar bawah tetap diam saat mixer di-scroll vertikal */
+#channelBottomDock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  background: var(--panel-dark);
+  border-top: 1px solid var(--line);
+  visibility: visible;
+  opacity: 1;
+}
 
 /* ========================================================================== */
 /* CARD INPUT TARGET (CH 1 & 2) DAN CARD JUDUL CHANNEL STATIS (SISANYA)       */
