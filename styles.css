@@ -2087,7 +2087,15 @@ dialog .dialog-note {
   border-color: #c7fa54;
   font-weight: 600;
 }
+.app-shell #mixerConsoleView,
+.app-shell .channel-grid {
+  transition: transform 0.22s ease;
+}
 
+.app-shell.mixer-lowered #mixerConsoleView,
+.app-shell.mixer-lowered .channel-grid {
+  transform: translateY(65%);
+}
 @media (max-width: 900px) {
   .shortcut-hint {
     display: none;
