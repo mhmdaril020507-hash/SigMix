@@ -33,12 +33,22 @@
     hooks
   } = core;
 
-  // --------------------------------------------------
-  // INITIALIZATION & EVENT BINDINGS
-  // --------------------------------------------------
+  const player = core.getPlayer?.() || $('#audioPlayer');
 
-  function triggerAutoStartAudio() {
-    autoEnableChannels1And2(false).catch(() => {});
+  function syncPlayerButtons(isPlaying) {
+    const playPlayer = $('#playPlayer');
+    const togglePlayBtn = $('#togglePlayAudioBtn');
+    const stopBtn = $('#stopPlayAudioBtn');
+
+    if (playPlayer) {
+      playPlayer.textContent = isPlaying ? 'Ⅱ' : '▶';
+    }
+    if (togglePlayBtn) {
+      togglePlayBtn.textContent = isPlaying ? 'Ⅱ Pause' : '▶ Play';
+    }
+    if (stopBtn && player?.src) {
+      stopBtn.disabled = false;
+    }
   }
 
   function resumeContextIfSuspended() {
@@ -48,14 +58,211 @@
     }
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', triggerAutoStartAudio, { once: true });
-  } else {
-    triggerAutoStartAudio();
+  function triggerAutoStartAudio() {
+    if (typeof autoEnableChannels1And2 === 'function') {
+      autoEnableChannels1And2(false).catch(() => {});
+    }
   }
 
-  document.addEventListener('pointerdown', resumeContextIfSuspended, { passive: true });
-  document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
+  function initControlsAndBindings() {
+    initCapOnlyFaders?.();
+    window.__sigitalllAudioDialog?.initAudioDialogBindings?.();
+    window.__sigitalllLabelsDock?.initBottomDockAndLabels?.();
+    window.__sigitalllLabelsDock?.initBottomHideToggle?.();
+
+    // --------------------------------------------------
+    // PAN CONTROL
+    // --------------------------------------------------
+    $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
+      if (input.dataset.panBound === '1') return;
+      input.dataset.panBound = '1';
+
+      const wrap = input.closest('.pan-slider-wrap') || input.parentElement;
+      let activePointerId = null;
+
+      const setPanFromClientX = clientX => {
+        if (!wrap) return;
+        const rect = wrap.getBoundingClientRect();
+        if (rect.width <= 0) return;
+
+        const thumbPad = 6;
+        const usableWidth = Math.max(1, rect.width - thumbPad * 2);
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPad) / usableWidth));
+        input.value = String(Math.round(ratio * 200 - 100));
+        updatePan?.(input);
+      };
+
+      updatePan?.(input);
+      input.addEventListener('input', () => updatePan?.(input));
+
+      wrap?.addEventListener('pointerdown', e => {
+        activePointerId = e.pointerId;
+        e.preventDefault();
+        try {
+          wrap.setPointerCapture?.(e.pointerId);
+        } catch (_) {}
+        setPanFromClientX(e.clientX);
+      });
+
+      wrap?.addEventListener('pointermove', e => {
+        if (activePointerId === e.pointerId) setPanFromClientX(e.clientX);
+      });
+
+      const releasePan = e => {
+        if (activePointerId !== e.pointerId) return;
+        activePointerId = null;
+        try {
+          wrap.releasePointerCapture?.(e.pointerId);
+        } catch (_) {}
+      };
+
+      wrap?.addEventListener('pointerup', releasePan);
+      wrap?.addEventListener('pointercancel', releasePan);
+      wrap?.addEventListener('dblclick', () => {
+        input.value = '0';
+        updatePan?.(input);
+      });
+    });
+
+    // --------------------------------------------------
+    // KNOB EFFECT CONTROL
+    // --------------------------------------------------
+    $$('.knob-control').forEach(control => {
+      const input = $('input[type="range"][data-fx]', control);
+      if (!input || control.dataset.knobBound === '1') return;
+      control.dataset.knobBound = '1';
+
+      const ch = Number(input.dataset.channel);
+      const fx = input.dataset.fx;
+      applyEffect?.(input, defaults?.[ch]?.effects?.[fx] ?? 0);
+
+      let activePointerId = null;
+      let lastX = 0;
+      let lastY = 0;
+      let currentFloatVal = Number(input.value || 0);
+
+      const syncFromInput = () => {
+        currentFloatVal = Number(input.value || 0);
+        window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
+      };
+
+      input.addEventListener('input', syncFromInput);
+      input.addEventListener('change', syncFromInput);
+
+      control.addEventListener('pointerdown', e => {
+        activePointerId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        currentFloatVal = Number(input.value || 0);
+        try {
+          control.setPointerCapture?.(e.pointerId);
+        } catch (_) {}
+      });
+
+      control.addEventListener('pointermove', e => {
+        if (activePointerId !== e.pointerId) return;
+        const dx = e.clientX - lastX;
+        const dy = lastY - e.clientY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+
+        const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
+        const minVal = Number(input.min || 0);
+        const maxVal = Number(input.max || 100);
+        const span = maxVal - minVal || 100;
+        currentFloatVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * (span / 170)));
+        window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
+      });
+
+      const endDrag = e => {
+        if (activePointerId !== e.pointerId) return;
+        activePointerId = null;
+        try {
+          control.releasePointerCapture?.(e.pointerId);
+        } catch (_) {}
+      };
+
+      control.addEventListener('pointerup', endDrag);
+      control.addEventListener('pointercancel', endDrag);
+    });
+
+    // --------------------------------------------------
+    // MUTE / SOLO TOGGLES
+    // --------------------------------------------------
+    $$('.mix-toggle').forEach(button => {
+      if (button.dataset.mixBound === '1') return;
+      button.dataset.mixBound = '1';
+
+      button.addEventListener('click', () => {
+        const n = Number(button.dataset.channel);
+        button.classList.toggle('active');
+        const isNowActive = button.classList.contains('active');
+        setPressed?.(button, isNowActive);
+
+        if (n === 5) {
+          masterOutputGain?.();
+          hooks?.syncShortcutPanelState?.();
+          return;
+        }
+
+        const graph = channels?.get?.(n);
+        if (graph) {
+          if (button.dataset.toggle === 'mute') graph.mute = isNowActive;
+          else graph.solo = isNowActive;
+          refreshChannelGains?.();
+        }
+        hooks?.syncShortcutPanelState?.();
+      });
+    });
+
+    // --------------------------------------------------
+    // INSERT SLOTS
+    // --------------------------------------------------
+    $$('.insert-slot').forEach(button => {
+      if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
+      button.dataset.insertBound = '1';
+
+      button.addEventListener('click', async () => {
+        if (!core.getContext?.()) await startAudio?.();
+
+        const n = Number(button.dataset.channel);
+        const key = button.dataset.insert;
+        const activeInputRoute = window.__sigitalllAudioDialog?.getActiveInputRoute?.() || '1';
+
+        if ((n === 1 || n === 2) && activeInputRoute === '1+2') {
+          await window.__sigitalllAudioDialog?.toggleInsertOnRoute?.(key, !button.classList.contains('active'), n);
+          return;
+        }
+
+        window.__sigitalllAudioDialog?.setSingleInsertState?.(n, key, !button.classList.contains('active'));
+        hooks?.syncShortcutPanelState?.();
+      });
+    });
+
+    // --------------------------------------------------
+    // MIC SOURCE BUTTONS
+    // --------------------------------------------------
+    $$('[data-action="mic"]').forEach(button => {
+      if (button.dataset.micBound === '1') return;
+      button.dataset.micBound = '1';
+      button.addEventListener('click', () => {
+        const ch = Number(button.dataset.channel);
+        if (micChannelIds?.includes(ch)) connectMic?.(ch);
+      });
+    });
+
+    // --------------------------------------------------
+    // INITIAL FADERS SYNC
+    // --------------------------------------------------
+    for (const n of [...(activeChannelIds || []), 5]) {
+      const faderInput = $(`.channel-fader[data-channel="${n}"]`);
+      if (faderInput) setFader?.(n, faderInput.value);
+    }
+  }
+
+  // --------------------------------------------------
+  // TOP BAR & RESET HANDLERS
+  // --------------------------------------------------
 
   $('#audioStart')?.addEventListener('click', startAudio);
   $('#helpButton')?.addEventListener('click', () => $('#helpDialog')?.showModal());
@@ -65,6 +272,7 @@
     stopPadPlayback?.();
     hooks?.setMixerHiddenState?.(false);
     hooks?.resetShortcutKeyOffset?.();
+
     if (usbState) {
       usbState.interfaceGain = 1.0;
       usbState.sampleRateOverride = 'auto';
@@ -84,8 +292,8 @@
       const def = defaults?.[n];
 
       if (strip && fader && def) {
-        fader.value = def.level;
-        applyLevel?.(n, fader.value);
+        fader.value = String(def.level);
+        applyLevel?.(n, def.level);
         strip.querySelectorAll('.mix-toggle').forEach(button => {
           button.classList.remove('active');
           setPressed?.(button, false);
@@ -94,7 +302,7 @@
 
       const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
       if (pan) {
-        pan.value = 0;
+        pan.value = '0';
         updatePan?.(pan);
       }
 
@@ -136,165 +344,9 @@
     notify?.('Semua level dan efek dikembalikan ke pengaturan awal.');
   });
 
-  initCapOnlyFaders?.();
-  window.__sigitalllAudioDialog?.initAudioDialogBindings?.();
-  window.__sigitalllLabelsDock?.initBottomDockAndLabels?.();
-  window.__sigitalllLabelsDock?.initBottomHideToggle?.();
-
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
-    const wrap = input.closest('.pan-slider-wrap') || input.parentElement;
-    let activePointerId = null;
-
-    const setPanFromClientX = clientX => {
-      if (!wrap) return;
-      const rect = wrap.getBoundingClientRect();
-      if (rect.width <= 0) return;
-
-      const thumbPad = 6;
-      const usableWidth = Math.max(1, rect.width - thumbPad * 2);
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPad) / usableWidth));
-      input.value = String(Math.round(ratio * 200 - 100));
-      updatePan?.(input);
-    };
-
-    updatePan?.(input);
-    input.addEventListener('input', () => updatePan?.(input));
-
-    wrap?.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      e.preventDefault();
-      try {
-        wrap.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-      setPanFromClientX(e.clientX);
-    });
-
-    wrap?.addEventListener('pointermove', e => {
-      if (activePointerId === e.pointerId) setPanFromClientX(e.clientX);
-    });
-
-    const releasePan = e => {
-      if (activePointerId !== e.pointerId) return;
-      activePointerId = null;
-      try {
-        wrap.releasePointerCapture?.(e.pointerId);
-      } catch (_) {}
-    };
-
-    wrap?.addEventListener('pointerup', releasePan);
-    wrap?.addEventListener('pointercancel', releasePan);
-    wrap?.addEventListener('dblclick', () => {
-      input.value = '0';
-      updatePan?.(input);
-    });
-  });
-
-  $$('.knob-control').forEach(control => {
-    const input = $('input[type="range"][data-fx]', control);
-    if (!input) return;
-
-    const ch = Number(input.dataset.channel);
-    const fx = input.dataset.fx;
-    applyEffect?.(input, defaults?.[ch]?.effects?.[fx] ?? 0);
-
-    let activePointerId = null;
-    let lastX = 0;
-    let lastY = 0;
-    let currentFloatVal = Number(input.value || 0);
-
-    const syncFromInput = () => {
-      currentFloatVal = Number(input.value || 0);
-      window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
-    };
-
-    input.addEventListener('input', syncFromInput);
-    input.addEventListener('change', syncFromInput);
-
-    control.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      currentFloatVal = Number(input.value || 0);
-      try {
-        control.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-    });
-
-    control.addEventListener('pointermove', e => {
-      if (activePointerId !== e.pointerId) return;
-      const dx = e.clientX - lastX;
-      const dy = lastY - e.clientY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-
-      const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
-      const minVal = Number(input.min || 0);
-      const maxVal = Number(input.max || 100);
-      const span = maxVal - minVal || 100;
-      currentFloatVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * (span / 170)));
-      window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
-    });
-
-    const endDrag = e => {
-      if (activePointerId !== e.pointerId) return;
-      activePointerId = null;
-      try {
-        control.releasePointerCapture?.(e.pointerId);
-      } catch (_) {}
-    };
-
-    control.addEventListener('pointerup', endDrag);
-    control.addEventListener('pointercancel', endDrag);
-  });
-
-  $$('.mix-toggle').forEach(button => {
-    button.addEventListener('click', () => {
-      const n = Number(button.dataset.channel);
-      button.classList.toggle('active');
-      const isNowActive = button.classList.contains('active');
-      setPressed?.(button, isNowActive);
-
-      if (n === 5) {
-        masterOutputGain?.();
-        hooks?.syncShortcutPanelState?.();
-        return;
-      }
-
-      const graph = channels?.get?.(n);
-      if (graph) {
-        if (button.dataset.toggle === 'mute') graph.mute = isNowActive;
-        else graph.solo = isNowActive;
-        refreshChannelGains?.();
-      }
-      hooks?.syncShortcutPanelState?.();
-    });
-  });
-
-  $$('.insert-slot').forEach(button => {
-    button.addEventListener('click', async () => {
-      if (!button.dataset.insert || !button.dataset.channel) return;
-      if (!core.getContext?.()) await startAudio?.();
-
-      const n = Number(button.dataset.channel);
-      const key = button.dataset.insert;
-      const activeInputRoute = window.__sigitalllAudioDialog?.getActiveInputRoute?.() || '1';
-
-      if ((n === 1 || n === 2) && activeInputRoute === '1+2') {
-        await window.__sigitalllAudioDialog?.toggleInsertOnRoute?.(key, !button.classList.contains('active'), n);
-        return;
-      }
-
-      window.__sigitalllAudioDialog?.setSingleInsertState?.(n, key, !button.classList.contains('active'));
-      hooks?.syncShortcutPanelState?.();
-    });
-  });
-
-  $$('[data-action="mic"]').forEach(button => {
-    button.addEventListener('click', () => {
-      const ch = Number(button.dataset.channel);
-      if (micChannelIds?.includes(ch)) connectMic?.(ch);
-    });
-  });
+  // --------------------------------------------------
+  // BROWSER MODAL, PLAYER & PAD
+  // --------------------------------------------------
 
   $('#openBrowserModal')?.addEventListener('click', async () => {
     if (!core.getContext?.()) await startAudio?.();
@@ -304,8 +356,6 @@
       notify?.('Fitur In-App Browser tersedia pada aplikasi Android.');
     }
   });
-
-  const player = core.getPlayer?.();
 
   $('#audioFile')?.addEventListener('change', event => {
     const file = event.target.files?.[0];
@@ -330,11 +380,9 @@
     if (trackNameEl) trackNameEl.textContent = file.name;
     if (playerStateEl) playerStateEl.textContent = 'FILE LOADED';
     if (playerProgressEl) playerProgressEl.style.width = '0%';
-    if (playPauseBtn) {
-      playPauseBtn.disabled = false;
-      playPauseBtn.textContent = '▶ Play';
-    }
+    if (playPauseBtn) playPauseBtn.disabled = false;
     if (stopBtn) stopBtn.disabled = false;
+    syncPlayerButtons(false);
 
     notify?.(`${file.name} berhasil dimuat ke player (Channel 4).`);
   });
@@ -351,24 +399,27 @@
     else ensurePlayerConnected?.();
 
     try {
-      const playPlayer = $('#playPlayer');
       const playerState = $('#playerState');
       if (player.paused) {
         await player.play();
-        if (playPlayer) playPlayer.textContent = 'Ⅱ';
+        syncPlayerButtons(true);
         if (playerState) playerState.textContent = 'PLAYING';
       } else {
         player.pause();
-        if (playPlayer) playPlayer.textContent = '▶';
+        syncPlayerButtons(false);
         if (playerState) playerState.textContent = 'PAUSED';
       }
     } catch (error) {
       console.error(error);
+      syncPlayerButtons(false);
       notify?.('Audio tidak dapat diputar. Periksa format file.');
     }
   });
 
-  $('#stopPlayer')?.addEventListener('click', () => stopPlayer?.());
+  $('#stopPlayer')?.addEventListener('click', () => {
+    stopPlayer?.();
+    syncPlayerButtons(false);
+  });
 
   if (player) {
     player.addEventListener('timeupdate', () => {
@@ -377,20 +428,21 @@
       if (playerProgress) {
         playerProgress.style.width = `${player.duration ? (player.currentTime / player.duration) * 100 : 0}%`;
       }
-      if (currentTime && typeof timeText === 'function') currentTime.textContent = timeText(player.currentTime);
+      if (currentTime && typeof timeText === 'function') {
+        currentTime.textContent = timeText(player.currentTime);
+      }
     });
 
     player.addEventListener('loadedmetadata', () => {
       const durationEl = $('#duration');
-      if (durationEl && typeof timeText === 'function') durationEl.textContent = timeText(player.duration);
+      if (durationEl && typeof timeText === 'function') {
+        durationEl.textContent = timeText(player.duration);
+      }
     });
 
     player.addEventListener('ended', () => {
-      const playPlayer = $('#playPlayer');
       const playerState = $('#playerState');
-      const togglePlayBtn = $('#togglePlayAudioBtn');
-      if (playPlayer) playPlayer.textContent = '▶';
-      if (togglePlayBtn) togglePlayBtn.textContent = '▶ Play';
+      syncPlayerButtons(false);
       if (playerState) playerState.textContent = 'PLAYBACK COMPLETE';
     });
   }
@@ -420,7 +472,9 @@
       const durEl = $('#padDuration');
       const stateEl = $('#padState');
       if (nameEl) nameEl.textContent = file.name;
-      if (durEl && typeof timeText === 'function') durEl.textContent = timeText(decodedBuffer.duration);
+      if (durEl && typeof timeText === 'function') {
+        durEl.textContent = timeText(decodedBuffer.duration);
+      }
       if (stateEl) stateEl.textContent = 'Ready';
 
       notify?.(`${file.name} siap dipicu di Channel PAD.`);
@@ -454,7 +508,8 @@
         prevSource.disconnect();
       } catch (_) {}
     }
-    cancelAnimationFrame(core.getPadRafId?.());
+    const prevRafId = core.getPadRafId?.();
+    if (prevRafId) cancelAnimationFrame(prevRafId);
 
     const src = context.createBufferSource();
     src.buffer = padBuffer;
@@ -475,7 +530,9 @@
       const elapsed = Math.max(0, context.currentTime - startedAt);
       const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
       if (bar) bar.style.width = `${pct}%`;
-      if (cur && typeof timeText === 'function') cur.textContent = timeText(elapsed);
+      if (cur && typeof timeText === 'function') {
+        cur.textContent = timeText(elapsed);
+      }
       if (elapsed < duration) {
         core.setPadRafId?.(requestAnimationFrame(tickProgress));
       }
@@ -484,7 +541,8 @@
 
     src.onended = () => {
       if (core.getPadActiveSource?.() === src) core.setPadActiveSource?.(null);
-      cancelAnimationFrame(core.getPadRafId?.());
+      const rafId = core.getPadRafId?.();
+      if (rafId) cancelAnimationFrame(rafId);
       if (bar) bar.style.width = '0%';
       if (cur) cur.textContent = '0:00';
       if (stateEl) stateEl.textContent = 'Ready';
@@ -493,15 +551,23 @@
 
   $('#stopPad')?.addEventListener('click', () => stopPadPlayback?.());
 
-  for (const n of [...(activeChannelIds || []), 5]) {
-    const faderInput = $(`.channel-fader[data-channel="${n}"]`);
-    if (faderInput) setFader?.(n, faderInput.value);
-  }
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => updatePan?.(input));
+  // --------------------------------------------------
+  // BOOTSTRAP, VISIBILITY & CLEANUP
+  // --------------------------------------------------
 
-  // --------------------------------------------------
-  // VISIBILITY & CLEANUP
-  // --------------------------------------------------
+  const onDomReady = () => {
+    initControlsAndBindings();
+    triggerAutoStartAudio();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', onDomReady, { once: true });
+  } else {
+    onDomReady();
+  }
+
+  document.addEventListener('pointerdown', resumeContextIfSuspended, { passive: true });
+  document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && core.getMixerAutoResumeEnabled?.()) {
