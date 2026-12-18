@@ -1,3543 +1,2152 @@
-(() => {
-  'use strict';
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
 
-  const $ = (s, root = document) => root.querySelector(s);
-  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+:root {
+  color-scheme: dark;
+  --bg: transparent;
+  --panel-dark: #44444b;
+  --panel-mid: #32363b;
+  --panel-light: #4a4f56;
+  --line: #888888;
+  --line-dark: #444;
+  --text: #f3f5f7;
+  --muted: #fff;
+  --lime: #c7fa54;
+  --cyan: #5bd6cf;
+  --mono: 'DM Mono', monospace;
+  --sans: 'Manrope', sans-serif;
 
-  const toast = $('#toast');
-  const channels = new Map();
-  const activeChannelIds = [1, 2, 3, 4, 6, 11];
-  const micChannelIds = [1, 2, 11];
+  /* Warna border horizontal memanjang & garis pemisah kolom channel (mudah disesuaikan) */
+  --strip-divider: rgba(255, 255, 255, 0.28);
+  --channel-col-divider: rgba(255, 255, 255, 0.22);
 
-  const defaults = {
-    1: { level: 78, effects: { echo: 0, reverb: 0, harm: 0, chorus: 0 } },
-    2: { level: 78, effects: { echo: 0, reverb: 0, harm: 0, chorus: 0 } },
-    3: { level: 78, inserts: { trans: false, eq: false, wide: false, duck: false } },
-    4: { level: 78, inserts: { trans: false, eq: false, wide: false, duck: false } },
-    6: { level: 78 },
-    11: { level: 78 },
-    5: { level: 82 }
-  };
+  /* Tinggi seragam bagian INSERT agar garis SENDS sejajar lurus antar-channel */
+  --insert-row-height: 162px;
+}
 
-  const SETTINGS_STORAGE_KEY = 'sigitalll_mixer_settings_v1';
+* {
+  box-sizing: border-box;
+}
 
-  function readSavedMixerSettings() {
-    try {
-      if (window.__sigitalllMixerSettings && typeof window.__sigitalllMixerSettings === 'object') {
-        return window.__sigitalllMixerSettings;
-      }
-      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch (_) {
-      return {};
-    }
-  }
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--sans);
+}
 
-  function writeSavedMixerSettings(partial) {
-    try {
-      const merged = {
-        ...readSavedMixerSettings(),
-        ...partial
-      };
-      window.__sigitalllMixerSettings = merged;
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
-    } catch (_) {}
-  }
+:where(button, [role="button"], input, select, .knob-control, .fader-cap):focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
 
-  const initialMixerSettings = readSavedMixerSettings();
+/* ========================================================================== */
+/* APP SHELL & TOPBAR                                                         */
+/* ========================================================================== */
+.app-shell {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0;
+  background: transparent;
+  overflow-x: clip;
+}
 
-  const usbState = {
-    directUsb: initialMixerSettings.directUsb !== undefined ? Boolean(initialMixerSettings.directUsb) : true,
-    connected: false,
-    deviceId: '',
-    preferredDeviceId: String(initialMixerSettings.preferredDeviceId || ''),
-    sampleRateOverride: ['auto', '44100', '48000'].includes(String(initialMixerSettings.sampleRateOverride || 'auto'))
-      ? String(initialMixerSettings.sampleRateOverride || 'auto')
-      : 'auto',
-    label: 'Belum ada interface USB',
-    devices: [],
-    stream: null,
-    sourceNode: null,
-    splitterNode: null,
-    bufferSamples: [64, 128, 256, 512].includes(Number(initialMixerSettings.bufferSamples))
-      ? Number(initialMixerSettings.bufferSamples)
-      : 128,
-    autoBuffer: Boolean(initialMixerSettings.autoBuffer),
-    dropouts: 0,
-    refreshTimer: 0
-  };
+.topbar {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-dark);
+  border-bottom: 1px solid var(--line);
+  padding: 0 12px;
+  flex-shrink: 0;
+}
 
-  let context = null;
-  let masterGain = null;
-  let masterSplitter = null;
-  let masterL = null;
-  let masterR = null;
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
 
-  let playerSource = null;
-  let playerBoundEl = null;
-  let playerUrl = null;
-  let toastTimer = 0;
+.brand-mark {
+  height: 20px;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
 
-  let padBuffer = null;
-  let padActiveSource = null;
-  let padUrl = null;
-  let padRafId = 0;
+.brand-mark span {
+  width: 3.5px;
+  border-radius: 4px;
+  background: var(--lime);
+  display: block;
+}
 
-  let browserInputGain = null;
-  let browserSourceLevel = 1.5;
-  let browserPcmNextTime = 0;
-  let browserPcmActive = false;
-  let browserPcmSources = [];
-  let lastBrowserPcmPushAt = 0;
+.brand-mark span:nth-child(1),
+.brand-mark span:nth-child(4) {
+  height: 7px;
+}
 
-  let isSyncingCh3Browser = false;
+.brand-mark span:nth-child(2) {
+  height: 1px;
+}
 
-  const ctrlInitial =
-    window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-      ? window.BrowserAudioController.getConfig()
-      : null;
+.brand-mark span:nth-child(3) {
+  height: 13px;
+}
 
-  let browserPcmJitterTarget = Math.max(
-    0.04,
-    Math.min(
-      0.85,
-      Number(ctrlInitial?.effectiveJitterSec ?? initialMixerSettings.jitterPreset ?? 0.25)
-    )
+.brand-name {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
+}
+
+.brand-dot {
+  color: var(--lime);
+}
+
+.brand-divider {
+  height: 15px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+.brand-product {
+  font: 8.5px var(--mono);
+  letter-spacing: 1.1px;
+  color: var(--muted);
+}
+
+.topbar-right,
+.engine-status {
+  display: flex;
+  align-items: center;
+}
+
+.topbar-right {
+  gap: 30px;
+}
+
+.engine-status {
+  font: 8.5px var(--mono);
+  letter-spacing: 0.7px;
+  color: #d0d6de;
+  gap: 6px;
+}
+
+.status-light,
+.live-dot {
+  display: inline-block;
+  border-radius: 50%;
+}
+
+.status-light {
+  width: 6px;
+  height: 6px;
+  background: #69707a;
+}
+
+.status-light.active {
+  background: var(--lime);
+  box-shadow: 0 0 8px rgba(199, 250, 84, 0.7);
+}
+
+.icon-button,
+.icon-btn {
+  border: 1px solid var(--line);
+  color: #e4e8ec;
+  cursor: pointer;
+}
+
+.icon-button {
+  height: 24px;
+  width: 24px;
+  border-radius: 50%;
+  background: var(--panel-mid);
+  font: 500 11.5px var(--mono);
+}
+
+.icon-button:hover {
+  background: var(--panel-light);
+}
+
+.top-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #44444b;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.top-tab {
+  height: 32px;
+  padding: 0 14px;
+  background: var(--panel-dark);
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  color: #dce2e8;
+  font: 500 9px var(--mono);
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.top-tab:hover {
+  background: var(--panel-light);
+  color: #ffffff;
+}
+
+.top-tab.active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #44444b;
+  font-weight: 700;
+}
+
+.top-tab-bar .reset-button {
+  height: 32px;
+  margin-left: auto;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* ========================================================================== */
+/* INTRO & MASTER CARD                                                        */
+/* ========================================================================== */
+.intro-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 8px 0;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #d4dae2;
+  font: 8.5px var(--mono);
+  letter-spacing: 1.2px;
+}
+
+.live-dot {
+  background: var(--lime);
+  box-shadow: 0 0 8px #c7fa5466;
+  width: 5px;
+  height: 5px;
+}
+
+h1 {
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -1.2px;
+  margin: 2px 0;
+  font-weight: 700;
+}
+
+h1 span {
+  color: var(--lime);
+}
+
+.intro-copy {
+  margin: 0;
+  color: #d0d6de;
+  font-size: 10.5px;
+}
+
+.master-card {
+  min-width: 290px;
+  height: 52px;
+  border: 1px solid var(--line);
+  background: linear-gradient(115deg, #2d3136, #212529);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px 0 14px;
+  gap: 12px;
+}
+
+.master-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 96px;
+}
+
+.master-overline {
+  font: 7.5px var(--mono);
+  letter-spacing: 0.85px;
+  color: var(--muted);
+}
+
+.master-card-copy strong {
+  font: 500 14px var(--mono);
+  letter-spacing: -0.5px;
+}
+
+.master-card-copy strong small {
+  font-size: 8px;
+  color: #c2c8d0;
+}
+
+.master-caption {
+  font-size: 7.5px;
+  color: #aeb5be;
+}
+
+.master-mini-meter {
+  height: 26px;
+  display: flex;
+  gap: 1px;
+  align-items: flex-end;
+  margin-left: auto;
+}
+
+.mini-meter {
+  width: 4px;
+  height: 26px;
+  background: #181b1f;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.mini-meter i {
+  display: block;
+  width: 100%;
+  height: 0;
+  background: linear-gradient(to top, #68d98b 0 68%, #d6f455 82%, #ff7a52 100%);
+  border-radius: 2px;
+  transition: height 0.08s;
+}
+
+.master-power {
+  height: 34px;
+  min-width: 84px;
+  border: 1px solid #6b8045;
+  background: #44444b;
+  color: var(--lime);
+  border-radius: 4px;
+  font: 8.5px var(--mono);
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.master-power:hover {
+  background: #4d4d55;
+}
+
+.master-power.running {
+  background: var(--lime);
+  color: #18200e;
+}
+
+.power-glyph {
+  font-size: 11px;
+}
+
+/* ========================================================================== */
+/* CONSOLE                                                                    */
+/* ========================================================================== */
+.console {
+  border-left: none;
+  border-right: none;
+  border-bottom: 1px solid var(--strip-divider);
+  border-top: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: clip;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+}
+
+.console-topline {
+  height: 30px;
+  background: var(--panel-dark);
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0;
+  padding: 0 12px;
+  flex-shrink: 0;
+}
+
+.console-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 8.5px var(--mono);
+  letter-spacing: 0.9px;
+  color: #e2e6eb;
+  white-space: nowrap;
+}
+
+.section-index {
+  color: var(--lime);
+}
+
+.channel-count {
+  color: #b5bcc4;
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+  font-size: 8px;
+}
+
+.console-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.shortcut-hint {
+  font-size: 8.5px;
+  color: #c2c8d0;
+  white-space: nowrap;
+}
+
+.reset-button {
+  padding: 3px 7px;
+  background: var(--panel-mid);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: #eef1f4;
+  font: 8px var(--mono);
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.reset-button:hover {
+  color: var(--lime);
+  border-color: #7c9252;
+  background: var(--panel-light);
+}
+
+.reset-button span {
+  font-size: 10.5px;
+  margin-right: 2px;
+}
+
+.dock-bar-section-hidden {
+  display: none !important;
+}
+
+.dock-tab-btn.bar-content-hidden {
+  opacity: 0.65;
+}
+
+/* ========================================================================== */
+/* CHANNEL GRID & CONNECTED STRIPS (LEBAR LEBIH LEGA & SEJAJAR)               */
+/* ========================================================================== */
+.channel-grid {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(104px, 1fr));
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  background: #44444b;
+  flex: 1 0 auto;
+  min-height: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
+  scroll-padding-left: 0;
+}
+
+.channel-strip {
+  min-width: 104px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--channel-col-divider);
+  box-shadow: none;
+}
+
+.channel-strip:last-child {
+  border-right: none;
+}
+
+.channel-strip.mic-strip {
+  --strip-divider: rgba(199, 250, 84, 0.28);
+}
+
+.channel-strip.media-strip {
+  --strip-divider: rgba(91, 214, 207, 0.28);
+}
+
+.channel-strip.aux-strip {
+  --strip-divider: rgba(243, 208, 107, 0.28);
+}
+
+.channel-strip.master-strip {
+  --strip-divider: rgba(255, 255, 255, 0.32);
+  border-left: 8px solid rgba(250, 250, 250, 0.08);
+  background: #44444b;
+}
+
+/* ========================================================================== */
+/* CARD INPUT TARGET (CH 1 & 2) DAN CARD JUDUL CHANNEL STATIS (SISANYA)       */
+/* ========================================================================== */
+.card-input-target,
+.card-title-only {
+  background: rgba(24, 27, 31, 0.3);
+  border: none;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  border-radius: 0;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 42px;
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
+}
+
+.card-input-target .input-select-wrap {
+  position: relative;
+  width: 100%;
+  margin: 0;
+}
+
+.card-input-target .input-target-select {
+  width: 100%;
+  height: 28px;
+  padding: 0 22px 0 8px;
+  background: var(--panel-dark);
+  border: 1px solid #596068;
+  border-radius: 3px;
+  color: var(--text);
+  font: 700 8.5px var(--mono);
+  letter-spacing: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.card-input-target .input-target-select:hover,
+.card-input-target .input-target-select:focus {
+  border-color: var(--lime);
+  background: var(--panel-mid);
+}
+
+.card-input-target .input-select-wrap::after {
+  content: '▾';
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--lime);
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.channel-title-card {
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel-mid);
+  border: 1px solid #596068;
+  border-radius: 3px;
+  color: #eef1f4;
+  font: 700 8.5px var(--mono);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+/* ========================================================================== */
+/* CARD GUEST ON / OFF                                                        */
+/* ========================================================================== */
+.card-guest-toggle {
+  background: rgba(24, 27, 31, 0.34);
+  border: none;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  border-radius: 0;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 0 0 42px;
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
+}
+
+.guest-card-title {
+  font: 700 8px var(--mono);
+  letter-spacing: 0.4px;
+  color: #e2e6eb;
+  user-select: none;
+}
+
+.guest-power-btn {
+  height: 26px;
+  min-width: 44px;
+  padding: 0 8px;
+  background: var(--panel-dark);
+  border: 1px solid #596068;
+  border-radius: 3px;
+  color: #aeb5be;
+  font: 700 8px var(--mono);
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.guest-power-btn:hover {
+  border-color: #8c959f;
+  color: #ffffff;
+}
+
+.guest-power-btn.active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #18200e;
+  box-shadow: 0 0 8px rgba(199, 250, 84, 0.35);
+}
+
+/* ========================================================================== */
+/* CARD INSERT, SENDS & BOTTOM                                                */
+/* ========================================================================== */
+.card-insert,
+.card-sends {
+  background: rgba(24, 27, 31, 0.22);
+  border: none;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  border-radius: 0;
+  padding: 7px 8px 9px;
+  display: flex;
+  flex-direction: column;
+}
+
+.card-insert {
+  flex: 0 0 var(--insert-row-height);
+  height: var(--insert-row-height);
+  min-height: var(--insert-row-height);
+  max-height: var(--insert-row-height);
+  overflow: hidden;
+}
+
+.card-sends {
+  flex: 1 1 auto;
+  min-height: 235px;
+  gap: 6px;
+}
+
+.card-insert + .card-sends {
+  border-top: 1px solid var(--strip-divider);
+}
+
+.card-bottom {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--strip-divider);
+  border-radius: 0;
+  padding: 0;
+  flex: 0 0 auto;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0;
+}
+
+.empty-send-box {
+  flex: 1 1 auto;
+  min-height: 185px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #aeb5be;
+  font-size: 8.5px;
+  line-height: 1.35;
+}
+
+.channel-bottom-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+.channel-box-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 3px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, rgba(225, 225, 225, 0.25), rgba(225, 225, 225, 0.08));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #cfd7e0;
+}
+
+/* ========================================================================== */
+/* INSERT SLOTS                                                               */
+/* ========================================================================== */
+.insert-section {
+  flex-shrink: 0;
+}
+
+.insert-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.insert-slot {
+  width: 100%;
+  min-height: 19px;
+  padding: 2px 5px;
+  background: #2f3338;
+  border: 1px solid #596068;
+  border-radius: 3px;
+  color: #9aa2aa;
+  font: 600 7.5px var(--sans);
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.insert-slot[aria-disabled="true"] {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+
+.insert-slot:hover {
+  border-color: #7d96b8;
+  color: #dce4ee;
+}
+
+.insert-slot.active {
+  background: #3a424d;
+  border-color: #6b93c9;
+  color: #f3f6fa;
+  box-shadow: inset 0 0 0 0.5px rgba(107, 147, 201, 0.35);
+}
+
+/* ========================================================================== */
+/* STRIP HEADER & SOURCE CONTROLS                                             */
+/* ========================================================================== */
+.strip-header {
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.strip-header > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.channel-number {
+  font: 8px var(--mono);
+  color: #d6dce4;
+  flex-shrink: 0;
+}
+
+.strip-header h2 {
+  font-size: 9.5px;
+  letter-spacing: 0.35px;
+  margin: 0;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-tag {
+  padding: 1.5px 3.5px;
+  border-radius: 2px;
+  font: 6.5px var(--mono);
+  letter-spacing: 0.3px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mic-tag {
+  background: #27321d;
+  color: #c7ea91;
+}
+
+.media-tag {
+  background: #1e2c2d;
+  color: #8ce0da;
+}
+
+.master-tag {
+  background: #333c20;
+  color: var(--lime);
+}
+
+.source-control {
+  min-height: 40px;
+  flex-shrink: 0;
+}
+
+.source-button {
+  width: 100%;
+  height: 38px;
+  border: 1px solid var(--line);
+  background: var(--panel-dark);
+  border-radius: 4px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 5px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.source-button:hover {
+  border-color: #7c9252;
+  background: #3a3a41;
+}
+
+.source-icon {
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  background: var(--panel-mid);
+  border-radius: 3px;
+  display: grid;
+  place-items: center;
+  color: var(--lime);
+  font-size: 11px;
+}
+
+.source-button > span:nth-child(2) {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.source-button b {
+  font-size: 7.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.source-button small {
+  font-size: 6.5px;
+  color: #c2c8d0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connect-arrow {
+  color: #c6d0b6;
+  margin-left: auto;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* ========================================================================== */
+/* VOICE FX KNOBS                                                             */
+/* ========================================================================== */
+.fx-section {
+  flex-shrink: 0;
+}
+
+.section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #fff;
+  font: 7.5px var(--mono);
+  letter-spacing: 0.6px;
+}
+
+.fx-badge {
+  border: 1px solid var(--line);
+  background: var(--panel-dark);
+  border-radius: 3px;
+  padding: 1px 3.5px;
+  color: #fff;
+  font-size: 6px;
+}
+
+.fx-section .knob-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.knob-control {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 2px;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.knob-control input,
+.knob-control input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 2;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.knob-name {
+  font: 7px var(--mono);
+  letter-spacing: 0.3px;
+  color: #e2e6eb;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.knob {
+  --knob-pct: 0;
+  --knob-angle: -135deg;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  pointer-events: none;
+  touch-action: none;
+  transition: none;
+}
+
+.knob::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 225deg,
+    var(--lime) 0deg calc(var(--knob-pct) * 2.7deg),
+    #24282e calc(var(--knob-pct) * 2.7deg) 270deg,
+    transparent 270deg 360deg
   );
-  let mixerAutoResumeEnabled = initialMixerSettings.autoResume !== false;
-
-  function notify(message) {
-    if (!toast) return;
-
-    toast.textContent = message;
-    toast.classList.add('show');
-
-    clearTimeout(toastTimer);
-
-    toastTimer = setTimeout(() => {
-      toast.classList.remove('show');
-    }, 3000);
-  }
-
-  function getRouteState() {
-    return window.RouteStateController || null;
-  }
-
-  function getChannelRoutesMap() {
-    return getRouteState()?.channelRoutes || { 1: '1', 2: '1' };
-  }
-
-  function getTargetsForChannel(sourceCh) {
-    const rs = getRouteState();
-    if (typeof rs?.getTargetsForChannel === 'function') {
-      return rs.getTargetsForChannel(sourceCh);
-    }
-    return [1];
-  }
-
-  function setInputRoute(nextRoute, silent = false) {
-    const rs = getRouteState();
-    if (typeof rs?.setInputRoute === 'function') {
-      rs.setInputRoute(nextRoute, silent);
-      return;
-    }
-    wireUsbSplitterToChannels();
-    syncAudioDialogUI();
-  }
-
-  function syncShortcutState() {
-    getRouteState()?.syncShortcutPanelState?.();
-  }
-
-  function getActiveMicQueueMultiplier() {
-    if (
-      window.BrowserAudioController &&
-      typeof window.BrowserAudioController.getMicQueueMultiplier === 'function'
-    ) {
-      return Number(window.BrowserAudioController.getMicQueueMultiplier()) || 1;
-    }
-    const cfg =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-        ? window.BrowserAudioController.getConfig()
-        : null;
-    if (typeof cfg?.micQueueMultiplier === 'number') {
-      return cfg.micQueueMultiplier;
-    }
-    const map = { '1/4': 0.25, '1/2': 0.5, '1': 1, '2': 2, '4': 4, 'auto': 1 };
-    return map[String(cfg?.micQueue || 'auto')] ?? 1;
-  }
-
-  window.setBrowserJitterPreset = function (seconds) {
-    const val = Number(seconds);
-    if (!Number.isFinite(val) || val <= 0) return;
-    browserPcmJitterTarget = Math.max(0.01, Math.min(1.0, val));
-    writeSavedMixerSettings({ jitterPreset: browserPcmJitterTarget });
-    syncAudioDialogUI();
-  };
-
-  window.setMixerAutoResume = function (enabled) {
-    mixerAutoResumeEnabled = Boolean(enabled);
-    writeSavedMixerSettings({ autoResume: mixerAutoResumeEnabled });
-  };
-
-  window.setBrowserSourceLevel = function (value01) {
-    const raw = Number(value01);
-    const safeLevel = Number.isFinite(raw) ? Math.max(0, Math.min(2.0, raw)) : 1.5;
-    browserSourceLevel = safeLevel;
-
-    if (browserInputGain && context && context.state !== 'closed') {
-      browserInputGain.gain.cancelScheduledValues(context.currentTime);
-      browserInputGain.gain.setTargetAtTime(
-        safeLevel,
-        context.currentTime,
-        0.004
-      );
-    }
-  };
-
-  let currentDuckDepth = 0;
-
-  const meterScratchBuffer = new Float32Array(256);
-  const gateScratchBuffer = new Float32Array(256);
-
-  // --------------------------------------------------
-  // MODUL TERPISAH UNTUK CHANNEL 1 & 2 (USB SPLIT, GATE & FX)
-  // --------------------------------------------------
-
-  const ch12Module = {
-    ids: [1, 2],
-
-    getTargets(sourceCh = null) {
-      if (sourceCh === 1 || sourceCh === 2) {
-        return getTargetsForChannel(sourceCh);
-      }
-      const merged = new Set([...getTargetsForChannel(1), ...getTargetsForChannel(2)]);
-      return [...merged];
-    },
-
-    wireUsbSplitter(ctx, sourceNode, splitterNode) {
-      if (!ctx || !sourceNode) return splitterNode;
-      const ch1 = channels.get(1);
-      const ch2 = channels.get(2);
-      if (!ch1 || !ch2) return splitterNode;
-
-      let splitter = splitterNode;
-      if (!splitter) {
-        splitter = ctx.createChannelSplitter(2);
-        sourceNode.connect(splitter);
-      }
-
-      try {
-        splitter.disconnect();
-      } catch (_) {}
-
-      const t1 = getTargetsForChannel(1);
-      const t2 = getTargetsForChannel(2);
-
-      if (t1.includes(1)) splitter.connect(ch1.input, 0);
-      if (t1.includes(2)) splitter.connect(ch2.input, 0);
-      if (t2.includes(1)) splitter.connect(ch1.input, 1);
-      if (t2.includes(2)) splitter.connect(ch2.input, 1);
-
-      return splitter;
-    },
-
-    buildGraph(ctx, number, sum) {
-      const input = ctx.createGain();
-
-      const humCut = ctx.createBiquadFilter();
-      humCut.type = 'highpass';
-      humCut.frequency.value = 80;
-      humCut.Q.value = 0.707;
-
-      const hissCut = ctx.createBiquadFilter();
-      hissCut.type = 'lowpass';
-      hissCut.frequency.value = 14500;
-      hissCut.Q.value = 0.707;
-
-      const micGuardComp = ctx.createDynamicsCompressor();
-      micGuardComp.threshold.value = -14;
-      micGuardComp.knee.value = 8;
-      micGuardComp.ratio.value = 4;
-      micGuardComp.attack.value = 0.003;
-      micGuardComp.release.value = 0.12;
-
-      const gateGain = ctx.createGain();
-      gateGain.gain.value = 1.0;
-
-      const gateAnalyser = ctx.createAnalyser();
-      gateAnalyser.fftSize = 256;
-      gateAnalyser.smoothingTimeConstant = 0.2;
-
-      input.connect(humCut);
-      humCut.connect(hissCut);
-      hissCut.connect(micGuardComp);
-      micGuardComp.connect(gateAnalyser);
-      micGuardComp.connect(gateGain);
-
-      const insertOut = ctx.createGain();
-
-      const stripHpf = ctx.createBiquadFilter();
-      stripHpf.type = 'highpass';
-      stripHpf.frequency.value = 90;
-      const stripComp = ctx.createDynamicsCompressor();
-      stripComp.threshold.value = -20;
-      stripComp.knee.value = 10;
-      stripComp.ratio.value = 3.5;
-      stripComp.attack.value = 0.004;
-      stripComp.release.value = 0.14;
-      stripHpf.connect(stripComp);
-
-      const tuneFilter = ctx.createBiquadFilter();
-      tuneFilter.type = 'peaking';
-      tuneFilter.frequency.value = 2800;
-      tuneFilter.Q.value = 1.6;
-      tuneFilter.gain.value = 3.5;
-
-      const distShaper = ctx.createWaveShaper();
-      const distCurve = new Float32Array(2048);
-      for (let i = 0; i < distCurve.length; i++) {
-        const x = (i * 2) / (distCurve.length - 1) - 1;
-        distCurve[i] = Math.tanh(x * 4.5);
-      }
-      distShaper.curve = distCurve;
-      distShaper.oversample = '2x';
-      const distTrim = ctx.createGain();
-      distTrim.gain.value = 0.65;
-      distShaper.connect(distTrim);
-
-      const megaFilter = ctx.createBiquadFilter();
-      megaFilter.type = 'bandpass';
-      megaFilter.frequency.value = 1400;
-      megaFilter.Q.value = 2.4;
-      const megaGain = ctx.createGain();
-      megaGain.gain.value = 1.8;
-      megaFilter.connect(megaGain);
-
-      const tremGain = ctx.createGain();
-      tremGain.gain.value = 1.0;
-      const tremLfo = ctx.createOscillator();
-      const tremDepth = ctx.createGain();
-      tremLfo.frequency.value = 5.5;
-      tremDepth.gain.value = 0.35;
-      tremLfo.connect(tremDepth);
-      tremDepth.connect(tremGain.gain);
-      tremLfo.start();
-
-      const insertAutoPan = ctx.createStereoPanner();
-      const panLfo = ctx.createOscillator();
-      const panDepth = ctx.createGain();
-      panLfo.frequency.value = 0.6;
-      panDepth.gain.value = 0.6;
-      panLfo.connect(panDepth);
-      panDepth.connect(insertAutoPan.pan);
-      panLfo.start();
-
-      const inserts = {
-        state: {
-          strip: false,
-          tune: false,
-          dist: false,
-          mega: false,
-          trem: false,
-          pan: false
-        },
-        nodes: {
-          strip: { in: stripHpf, out: stripComp },
-          tune: { in: tuneFilter, out: tuneFilter },
-          dist: { in: distShaper, out: distTrim },
-          mega: { in: megaFilter, out: megaGain },
-          trem: { in: tremGain, out: tremGain },
-          pan: { in: insertAutoPan, out: insertAutoPan }
-        },
-        insertOut,
-        rebuild() {
-          try {
-            gateGain.disconnect();
-            stripComp.disconnect();
-            tuneFilter.disconnect();
-            distTrim.disconnect();
-            megaGain.disconnect();
-            tremGain.disconnect();
-            insertAutoPan.disconnect();
-          } catch (_) {}
-
-          let cursor = gateGain;
-          const order = ['strip', 'tune', 'dist', 'mega', 'trem', 'pan'];
-          for (const key of order) {
-            if (this.state[key]) {
-              cursor.connect(this.nodes[key].in);
-              cursor = this.nodes[key].out;
-            }
-          }
-          cursor.connect(insertOut);
-        }
-      };
-
-      inserts.rebuild();
-      insertOut.connect(sum);
-
-      const delay = ctx.createDelay(1.0);
-      const feedback = ctx.createGain();
-      const echo = ctx.createGain();
-      delay.delayTime.value = 0.22;
-      feedback.gain.value = 0.22;
-      echo.gain.value = 0;
-      insertOut.connect(delay);
-      delay.connect(feedback);
-      feedback.connect(delay);
-      delay.connect(echo);
-      echo.connect(sum);
-
-      const reverb = ctx.createConvolver();
-      const reverbWet = ctx.createGain();
-      reverb.buffer = makeImpulse();
-      reverbWet.gain.value = 0;
-      insertOut.connect(reverb);
-      reverb.connect(reverbWet);
-      reverbWet.connect(sum);
-
-      const chorusDelay = ctx.createDelay(0.1);
-      const chorusWet = ctx.createGain();
-      const lfo = ctx.createOscillator();
-      const depth = ctx.createGain();
-      chorusDelay.delayTime.value = 0.024;
-      chorusWet.gain.value = 0;
-      lfo.frequency.value = 0.75;
-      depth.gain.value = 0.007;
-      lfo.connect(depth);
-      depth.connect(chorusDelay.delayTime);
-      lfo.start();
-      insertOut.connect(chorusDelay);
-      chorusDelay.connect(chorusWet);
-      chorusWet.connect(sum);
-
-      const shaper = ctx.createWaveShaper();
-      const harmWet = ctx.createGain();
-      const curve = new Float32Array(2048);
-      for (let i = 0; i < curve.length; i++) {
-        const x = (i * 2) / (curve.length - 1) - 1;
-        curve[i] = Math.tanh(x * 2.2);
-      }
-      shaper.curve = curve;
-      shaper.oversample = '2x';
-      harmWet.gain.value = 0;
-      insertOut.connect(shaper);
-      shaper.connect(harmWet);
-      harmWet.connect(sum);
-
-      return {
-        input,
-        gateGain,
-        gateAnalyser,
-        gateOpen: true,
-        inserts,
-        effects: {
-          echo,
-          reverb: reverbWet,
-          chorus: chorusWet,
-          harm: harmWet
-        }
-      };
-    },
-
-    updateGate(graph, dtSec) {
-      if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
-
-      const hasMic = graph.sources.some(item => item.kind === 'mic');
-      const hasUsbOnCh12 = usbState.connected && (graph.number === 1 || graph.number === 2);
-
-      if (!hasMic && !hasUsbOnCh12) {
-        graph.gateOpen = false;
-        graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
-        return;
-      }
-
-      const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
-        ? gateScratchBuffer
-        : new Float32Array(graph.gateAnalyser.fftSize);
-      graph.gateAnalyser.getFloatTimeDomainData(data);
-
-      let sum = 0;
-      for (let i = 0; i < data.length; i++) {
-        sum += data[i] * data[i];
-      }
-      const rms = Math.sqrt(sum / data.length);
-
-      const openThreshold = 0.004;
-      const closeThreshold = 0.002;
-      const now = performance.now();
-
-      if (rms >= openThreshold) {
-        graph.gateOpen = true;
-        graph.gateHoldUntil = now + 240;
-      } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
-        graph.gateOpen = false;
-      }
-
-      const target = graph.gateOpen ? 1.0 : 0.0;
-      const tc = graph.gateOpen ? 0.003 : 0.08;
-      const current = graph.gateGain.gain.value;
-      const alpha = 1 - Math.exp(-dtSec / tc);
-      const next = current + (target - current) * alpha;
-
-      graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.003);
-    },
-
-    updateVisualState() {
-      this.ids.forEach(ch => {
-        const strip = $(`.channel-strip[data-channel="${ch}"]`);
-        if (!strip) return;
-        strip.classList.toggle('usb-connected', usbState.connected);
-        const bottomLabel = $('.channel-bottom-label', strip);
-        if (bottomLabel && !bottomLabel.dataset.customBg) {
-          bottomLabel.textContent = usbState.connected ? `MIC ${ch} · USB` : `MIC ${ch}`;
-        }
-      });
-    },
-
-    async autoEnable(enableMicStream = false) {
-      for (const n of this.ids) {
-        const strip = $(`.channel-strip[data-channel="${n}"]`);
-        const fader = $(`.channel-fader[data-channel="${n}"]`);
-        const muteBtn = strip ? $('.mix-toggle.mute-toggle', strip) : null;
-
-        if (muteBtn) {
-          muteBtn.classList.remove('active');
-        }
-
-        const targetLevel = Number(fader?.value || defaults[n]?.level || 78);
-        if (fader) {
-          fader.value = String(targetLevel);
-        }
-
-        const graph = channels.get(n);
-        if (graph) {
-          graph.mute = false;
-          graph.level = targetLevel;
-        }
-
-        setFader(n, targetLevel);
-      }
-
-      await startAudio().catch(() => {});
-      refreshChannelGains();
-      masterOutputGain();
-      syncShortcutState();
-
-      if (enableMicStream) {
-        for (const n of this.ids) {
-          const graph = channels.get(n);
-          const hasMic = graph?.sources?.some(item => item.kind === 'mic');
-          if (!hasMic) {
-            await connectMic(n).catch(() => {});
-          }
-        }
-      }
-    }
-  };
-
-  // --------------------------------------------------
-  // GAIN DAN DECIBEL
-  // --------------------------------------------------
-
-  function dbFor(value) {
-    const n = Number(value);
-
-    if (n <= 0) return '-∞';
-
-    if (n <= 78) {
-      const norm = n / 78;
-      const curved = norm ** 0.72;
-      return (-36 + curved * 36).toFixed(1);
-    }
-
-    return `+${(((n - 78) / 22) * 6).toFixed(1)}`;
-  }
-
-  function gainFor(value) {
-    const n = Number(value);
-
-    if (n <= 0) return 0;
-
-    const db = n <= 78
-      ? -36 + ((n / 78) ** 0.72) * 36
-      : ((n - 78) / 22) * 6;
-
-    return 10 ** (db / 20);
-  }
-
-  function setFader(number, value) {
-    const strip = $(`.channel-strip[data-channel="${number}"]`);
-    if (!strip) return;
-
-    const faderInput = $('.channel-fader', strip);
-    const faderControl = $('.fader-control', strip);
-    const cap = $('.fader-cap', strip);
-    const dbOut = $('.fader-db', strip);
-
-    const min = faderInput ? Number(faderInput.min ?? 0) : 0;
-    const max = faderInput ? Number(faderInput.max ?? 100) : 100;
-    const step = faderInput ? Number(faderInput.step ?? 1) : 1;
-
-    const clamped = Math.min(max, Math.max(min, Number(value)));
-    const stepped =
-      step > 0
-        ? Number((Math.round((clamped - min) / step) * step + min).toFixed(4))
-        : clamped;
-    const finalVal = Math.min(max, Math.max(min, stepped));
-    const pct = ((finalVal - min) / (max - min || 1)) * 100;
-
-    if (faderInput) {
-      faderInput.value = String(finalVal);
-      faderInput.style.setProperty('--fader', String(pct));
-    }
-
-    if (faderControl) {
-      faderControl.style.setProperty('--fader', String(pct));
-    }
-
-    if (cap) {
-      cap.style.setProperty('--fader', String(pct));
-    }
-
-    if (dbOut) {
-      dbOut.textContent = `${dbFor(finalVal)} dB`;
-    }
-
-    if (number === 5) {
-      const masterVal = $('#masterValue');
-      if (masterVal) {
-        masterVal.innerHTML = `${dbFor(finalVal)} <small>dB</small>`;
-      }
-    }
-  }
-
-  function initCapOnlyFaders() {
-    $$('.channel-strip[data-channel]').forEach(strip => {
-      const number = Number(strip.dataset.channel);
-      const control = $('.fader-control', strip);
-      const slider = $('.channel-fader', strip);
-      const cap = $('.fader-cap', strip);
-      if (!control || !slider || !cap) return;
-
-      if (control.dataset.capBound === '1') return;
-      control.dataset.capBound = '1';
-
-      const min = Number(slider.min ?? 0);
-      const max = Number(slider.max ?? 100);
-      const span = max - min || 100;
-      const pxForFullRange = 230;
-
-      setFader(number, Number(slider.value || defaults[number]?.level || 0));
-
-      control.addEventListener('pointerdown', e => {
-        if (!cap.contains(e.target)) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      });
-
-      cap.addEventListener('pointerdown', e => {
-        e.preventDefault();
-        e.stopPropagation();
-
-        try {
-          cap.setPointerCapture(e.pointerId);
-        } catch (_) {}
-
-        let lastY = e.clientY;
-        let floatVal = Number(slider.value || defaults[number]?.level || 0);
-
-        const onPointerMove = moveEvent => {
-          const dy = lastY - moveEvent.clientY;
-          lastY = moveEvent.clientY;
-          const nextVal = Math.max(min, Math.min(max, floatVal + (dy / pxForFullRange) * span));
-          floatVal = nextVal;
-          const rounded = Math.round(nextVal * 2) / 2;
-          applyLevel(number, rounded);
-        };
-
-        const onPointerUp = upEvent => {
-          try {
-            if (cap.hasPointerCapture(upEvent.pointerId)) {
-              cap.releasePointerCapture(upEvent.pointerId);
-            }
-          } catch (_) {}
-          cap.removeEventListener('pointermove', onPointerMove);
-          cap.removeEventListener('pointerup', onPointerUp);
-          cap.removeEventListener('pointercancel', onPointerUp);
-          slider.dispatchEvent(new Event('change', { bubbles: true }));
-        };
-
-        cap.addEventListener('pointermove', onPointerMove);
-        cap.addEventListener('pointerup', onPointerUp);
-        cap.addEventListener('pointercancel', onPointerUp);
-      });
-
-      slider.addEventListener('input', () => {
-        applyLevel(number, slider.value);
-      });
-
-      slider.addEventListener('change', () => {
-        const rounded = Math.round(Number(slider.value || 0) * 2) / 2;
-        applyLevel(number, rounded);
-      });
-    });
-  }
-
-  function applyFxToRoute(fxName, value, sourceCh = null) {
-    if (!fxName) return;
-
-    const chNum = Number(sourceCh);
-    const validIds = Array.isArray(ch12Module?.ids) ? ch12Module.ids : [1, 2];
-
-    if (validIds.includes(chNum)) {
-      const ownInput =
-        $(`input[type="range"][data-channel="${chNum}"][data-fx="${fxName}"]`) ||
-        $(`.channel-strip[data-channel="${chNum}"] [data-fx="${fxName}"]`);
-      if (ownInput) {
-        applyEffect(ownInput, value);
-      }
-    }
-
-    const targets = validIds.includes(chNum)
-      ? getTargetsForChannel(chNum)
-      : ch12Module.getTargets(null);
-
-    for (const targetCh of targets) {
-      const targetInput =
-        $(`input[type="range"][data-channel="${targetCh}"][data-fx="${fxName}"]`) ||
-        $(`.channel-strip[data-channel="${targetCh}"] [data-fx="${fxName}"]`);
-      if (targetInput) {
-        applyEffect(targetInput, value);
-      }
-    }
-
-    syncShortcutState();
-  }
-
-  async function toggleInsertOnRoute(insertKey, forceState = null, sourceCh = null) {
-    if (!insertKey) return;
-    if (!context) {
-      await startAudio();
-    }
-
-    const targets = ch12Module.getTargets(sourceCh);
-    for (const ch of targets) {
-      const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insertKey}"]`);
-      const graph = channels.get(ch);
-      const nextState =
-        typeof forceState === 'boolean'
-          ? forceState
-          : slotBtn
-            ? !slotBtn.classList.contains('active')
-            : !Boolean(graph?.inserts?.state?.[insertKey]);
-
-      if (slotBtn) {
-        slotBtn.classList.toggle('active', nextState);
-      }
-
-      if (graph?.inserts && insertKey in graph.inserts.state) {
-        graph.inserts.state[insertKey] = nextState;
-        graph.inserts.rebuild();
-      }
-    }
-
-    syncShortcutState();
-  }
-
-  // --------------------------------------------------
-  // MASTER OUTPUT (CHANNEL 5)
-  // --------------------------------------------------
-
-  function masterOutputGain() {
-    if (!context || !masterGain) return;
-
-    const strip = $('.channel-strip[data-channel="5"]');
-    const graph5 = channels.get(5);
-
-    const muted = strip
-      ? $('.mute-toggle', strip)?.classList.contains('active')
-      : Boolean(graph5?.mute);
-    const dimmed = strip
-      ? $('.solo-toggle', strip)?.classList.contains('active')
-      : Boolean(graph5?.solo);
-    const fader = $('.channel-fader[data-channel="5"]');
-    const level = Number(fader?.value ?? graph5?.level ?? defaults[5].level);
-
-    const gain = muted
-      ? 0
-      : gainFor(level) * (dimmed ? 0.25 : 1);
-
-    masterGain.gain.cancelScheduledValues(context.currentTime);
-    masterGain.gain.setTargetAtTime(gain, context.currentTime, 0.004);
-  }
-
-  // --------------------------------------------------
-  // REVERB IMPULSE
-  // --------------------------------------------------
-
-  function makeImpulse() {
-    const length = Math.floor(context.sampleRate * 1.4);
-    const buffer = context.createBuffer(2, length, context.sampleRate);
-
-    for (let c = 0; c < 2; c++) {
-      const data = buffer.getChannelData(c);
-
-      for (let i = 0; i < length; i++) {
-        data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2.4;
-      }
-    }
-
-    return buffer;
-  }
-
-  // --------------------------------------------------
-  // CHANNEL GRAPH (TERISOLASI PER CHANNEL 1-4, 6 & 11)
-  // --------------------------------------------------
-
-  function attachBrowserBusToCh3() {
-    const ch3 = channels.get(3);
-    if (!context || !ch3 || !browserInputGain) return;
-    try {
-      browserInputGain.disconnect();
-    } catch (_) {}
-    browserInputGain.gain.value = browserSourceLevel;
-    browserInputGain.connect(ch3.input);
-  }
-
-  function makeChannel(number) {
-    const sum = context.createGain();
-    const panner = context.createStereoPanner();
-    const splitter = context.createChannelSplitter(2);
-
-    const left = context.createAnalyser();
-    const right = context.createAnalyser();
-
-    left.fftSize = right.fftSize = 256;
-    left.smoothingTimeConstant = 0.12;
-    right.smoothingTimeConstant = 0.12;
-
-    if (number === 1 || number === 2) {
-      const ch12 = ch12Module.buildGraph(context, number, sum);
-      const graph = {
-        number,
-        input: ch12.input,
-        sum,
-        panner,
-        splitter,
-        left,
-        right,
-        sources: [],
-        mute: false,
-        solo: false,
-        level: defaults[number]?.level ?? 78,
-        gateGain: ch12.gateGain,
-        gateAnalyser: ch12.gateAnalyser,
-        gateOpen: ch12.gateOpen,
-        inserts: ch12.inserts,
-        effects: ch12.effects
-      };
-
-      sum.connect(panner);
-      panner.connect(splitter);
-      splitter.connect(left, 0);
-      splitter.connect(right, 1);
-      panner.connect(masterGain);
-      return graph;
-    }
-
-    const input = context.createGain();
-    input.connect(sum);
-
-    const graph = {
-      number,
-      input,
-      sum,
-      panner,
-      splitter,
-      left,
-      right,
-      sources: [],
-      mute: false,
-      solo: false,
-      level: defaults[number]?.level ?? 78,
-      effects: {}
-    };
-
-    if (micChannelIds.includes(number)) {
-      const humCut = context.createBiquadFilter();
-      humCut.type = 'highpass';
-      humCut.frequency.value = 80;
-      humCut.Q.value = 0.707;
-
-      const hissCut = context.createBiquadFilter();
-      hissCut.type = 'lowpass';
-      hissCut.frequency.value = 14500;
-      hissCut.Q.value = 0.707;
-
-      const micGuardComp = context.createDynamicsCompressor();
-      micGuardComp.threshold.value = -14;
-      micGuardComp.knee.value = 8;
-      micGuardComp.ratio.value = 4;
-      micGuardComp.attack.value = 0.003;
-      micGuardComp.release.value = 0.12;
-
-      const gateGain = context.createGain();
-      gateGain.gain.value = 0.0;
-
-      const gateAnalyser = context.createAnalyser();
-      gateAnalyser.fftSize = 256;
-      gateAnalyser.smoothingTimeConstant = 0.2;
-
-      try {
-        input.disconnect(sum);
-      } catch (_) {}
-
-      input.connect(humCut);
-      humCut.connect(hissCut);
-      hissCut.connect(micGuardComp);
-      micGuardComp.connect(gateAnalyser);
-      micGuardComp.connect(gateGain);
-      gateGain.connect(sum);
-
-      graph.gateGain = gateGain;
-      graph.gateAnalyser = gateAnalyser;
-      graph.gateOpen = false;
-    } else if (number === 3 || number === 4) {
-      const insertOut = context.createGain();
-
-      const transShaper = context.createWaveShaper();
-      const transCurve = new Float32Array(2048);
-      for (let i = 0; i < transCurve.length; i++) {
-        const x = (i * 2) / (transCurve.length - 1) - 1;
-        transCurve[i] = Math.tanh(x * 1.85) * 1.08;
-      }
-      transShaper.curve = transCurve;
-      transShaper.oversample = '2x';
-      const transTrim = context.createGain();
-      transTrim.gain.value = 0.94;
-      transShaper.connect(transTrim);
-
-      const eqFilter = context.createBiquadFilter();
-      eqFilter.type = 'peaking';
-      eqFilter.frequency.value = 1850;
-      eqFilter.Q.value = 1.25;
-      eqFilter.gain.value = 3.0;
-
-      const wideIn = context.createGain();
-      const wideSplitter = context.createChannelSplitter(2);
-      const wideMerger = context.createChannelMerger(2);
-      const wideLeftGain = context.createGain();
-      const wideRightDelay = context.createDelay(0.05);
-      const wideRightGain = context.createGain();
-      const wideOut = context.createGain();
-
-      wideLeftGain.gain.value = 1.0;
-      wideRightDelay.delayTime.value = 0.011;
-      wideRightGain.gain.value = 1.05;
-
-      const wireWide = () => {
-        try {
-          wideIn.disconnect();
-          wideSplitter.disconnect();
-          wideLeftGain.disconnect();
-          wideRightDelay.disconnect();
-          wideRightGain.disconnect();
-          wideMerger.disconnect();
-        } catch (_) {}
-
-        wideIn.connect(wideSplitter);
-        wideSplitter.connect(wideLeftGain, 0);
-        wideSplitter.connect(wideRightDelay, 1);
-        wideRightDelay.connect(wideRightGain);
-
-        wideLeftGain.connect(wideMerger, 0, 0);
-        wideRightGain.connect(wideMerger, 0, 1);
-        wideLeftGain.connect(wideRightDelay);
-        wideMerger.connect(wideOut);
-      };
-      wireWide();
-
-      const duckGain = context.createGain();
-      duckGain.gain.value = 1.0;
-
-      graph.inserts = {
-        state: {
-          trans: Boolean(defaults[number]?.inserts?.trans),
-          eq: Boolean(defaults[number]?.inserts?.eq),
-          wide: Boolean(defaults[number]?.inserts?.wide),
-          duck: Boolean(defaults[number]?.inserts?.duck)
-        },
-        nodes: {
-          trans: { in: transShaper, out: transTrim },
-          eq: { in: eqFilter, out: eqFilter },
-          wide: { in: wideIn, out: wideOut },
-          duck: { in: duckGain, out: duckGain }
-        },
-        duckGain,
-        insertOut,
-        rebuild() {
-          try {
-            input.disconnect();
-            transTrim.disconnect();
-            eqFilter.disconnect();
-            wideOut.disconnect();
-            duckGain.disconnect();
-          } catch (_) {}
-
-          wireWide();
-
-          let cursor = input;
-          const order = ['trans', 'eq', 'wide', 'duck'];
-          for (const key of order) {
-            if (this.state[key]) {
-              cursor.connect(this.nodes[key].in);
-              cursor = this.nodes[key].out;
-            }
-          }
-          cursor.connect(insertOut);
-
-          if (number === 3) {
-            attachBrowserBusToCh3();
-          }
-        }
-      };
-
-      try {
-        input.disconnect(sum);
-      } catch (_) {}
-      graph.inserts.rebuild();
-      insertOut.connect(sum);
-    }
-
-    sum.connect(panner);
-    panner.connect(splitter);
-    splitter.connect(left, 0);
-    splitter.connect(right, 1);
-    panner.connect(masterGain);
-
-    return graph;
-  }
-
-  function ensurePlayerConnected() {
-    const audioPlayerEl = $('#audioPlayer');
-    const ch4 = channels.get(4);
-    if (!context || !ch4 || !audioPlayerEl) return;
-
-    try {
-      audioPlayerEl.loop = false;
-      audioPlayerEl.preservesPitch = true;
-    } catch (_) {}
-
-    if (!playerSource || playerBoundEl !== audioPlayerEl) {
-      try {
-        playerSource = context.createMediaElementSource(audioPlayerEl);
-        playerBoundEl = audioPlayerEl;
-      } catch (_) {}
-    }
-
-    if (playerSource) {
-      try {
-        playerSource.disconnect();
-      } catch (_) {}
-      playerSource.connect(ch4.input);
-    }
-  }
-
-  function ensureBrowserBusConnected(forceReconnect = false) {
-    const ch3 = channels.get(3);
-    if (!context || !ch3) return;
-
-    if (!browserInputGain) {
-      browserInputGain = context.createGain();
-      browserInputGain.gain.value = browserSourceLevel;
-      browserInputGain.connect(ch3.input);
-      return;
-    }
-
-    browserInputGain.gain.value = browserSourceLevel;
-    if (forceReconnect) {
-      attachBrowserBusToCh3();
-    }
-  }
-
-  function reconnectChannelGraph() {
-    if (!context || context.state === 'closed') return;
-
-    if (!masterGain) {
-      masterGain = context.createGain();
-    }
-    if (!masterSplitter) {
-      masterSplitter = context.createChannelSplitter(2);
-    }
-    if (!masterL) {
-      masterL = context.createAnalyser();
-      masterL.fftSize = 256;
-      masterL.smoothingTimeConstant = 0.12;
-    }
-    if (!masterR) {
-      masterR = context.createAnalyser();
-      masterR.fftSize = 256;
-      masterR.smoothingTimeConstant = 0.12;
-    }
-
-    try {
-      masterGain.disconnect();
-      masterSplitter.disconnect();
-    } catch (_) {}
-
-    masterGain.connect(masterSplitter);
-    masterSplitter.connect(masterL, 0);
-    masterSplitter.connect(masterR, 1);
-    masterGain.connect(context.destination);
-
-    for (const n of activeChannelIds) {
-      const graph = channels.get(n);
-      if (!graph) continue;
-      try {
-        graph.panner.disconnect();
-        graph.splitter.disconnect();
-      } catch (_) {}
-      graph.panner.connect(graph.splitter);
-      graph.splitter.connect(graph.left, 0);
-      graph.splitter.connect(graph.right, 1);
-      graph.panner.connect(masterGain);
-    }
-
-    ensureBrowserBusConnected(true);
-    ensurePlayerConnected();
-  }
-
-  // --------------------------------------------------
-  // EFFECT CONTROL (TUNGGAL UNTUK CHANNEL 1 & 2)
-  // --------------------------------------------------
-
-  function applyEffect(input, explicitValue = null) {
-    if (!input) return;
-
-    const n = Number(input.dataset.channel);
-    if (!ch12Module.ids.includes(n)) return;
-
-    const min = Number(input.min || 0);
-    const max = Number(input.max || 100);
-    const raw = explicitValue !== null ? Number(explicitValue) : Number(input.value);
-    const clamped = Math.max(min, Math.min(max, Math.round(Number.isFinite(raw) ? raw : 0)));
-
-    input.value = String(clamped);
-
-    const amount = Math.round(((clamped - min) / (max - min || 1)) * 100);
-    const control = input.closest('.knob-control') || input.parentElement;
-    if (!control) return;
-
-    const knob = $('.knob', control);
-    const output = $('output', control);
-
-    if (knob) {
-      knob.style.setProperty('--knob-angle', `${-135 + amount * 2.7}deg`);
-      knob.style.setProperty('--knob-pct', String(amount));
-    }
-
-    if (output) {
-      output.textContent = `${String(amount).padStart(2, '0')}%`;
-    }
-
-    const effect = input.dataset.fx;
-    const node = channels.get(n)?.effects?.[effect];
-
-    if (node && context) {
-      const maximum = {
-        echo: 0.42,
-        reverb: 0.45,
-        chorus: 0.45,
-        harm: 0.5
-      };
-
-      const targetGain = amount <= 0 ? 0 : (amount / 100) * (maximum[effect] ?? 0.42);
-      node.gain.cancelScheduledValues(context.currentTime);
-      node.gain.setTargetAtTime(targetGain, context.currentTime, 0.003);
-    }
-
-    syncShortcutState();
-  }
-
-  // --------------------------------------------------
-  // START AUDIO ENGINE
-  // --------------------------------------------------
-
-  let startAudioPromise = null;
-
-  function resolveLatencyHintFromBuffer() {
-    if (usbState.bufferSamples <= 128) return 'interactive';
-    if (usbState.bufferSamples >= 512) return 'playback';
-    return 'balanced';
-  }
-
-  async function startAudio() {
-    if (startAudioPromise) {
-      return startAudioPromise;
-    }
-
-    startAudioPromise = (async () => {
-      if (context && context.state !== 'closed') {
-        if (context.state === 'suspended') {
-          await context.resume().catch(() => {});
-        }
-        refreshChannelGains();
-        masterOutputGain();
-        updateEngine();
-        syncAudioDialogUI();
-        animateMeters();
-        return;
-      }
-
-      const AudioContextClass =
-        window.AudioContext ||
-        window.webkitAudioContext;
-
-      if (!AudioContextClass) {
-        notify('Browser belum mendukung Web Audio.');
-        return;
-      }
-
-      try {
-        const ctxOptions = {
-          latencyHint: resolveLatencyHintFromBuffer()
-        };
-        if (usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000') {
-          ctxOptions.sampleRate = Number(usbState.sampleRateOverride);
-        }
-
-        context = new AudioContextClass(ctxOptions);
-
-        context.addEventListener('statechange', () => {
-          if (context && context.state === 'suspended' && (usbState.connected || browserPcmActive)) {
-            usbState.dropouts += 1;
-            syncAudioDialogUI();
-          }
-          updateEngine();
-        });
-
-        masterGain = context.createGain();
-        masterSplitter = context.createChannelSplitter(2);
-        masterL = context.createAnalyser();
-        masterR = context.createAnalyser();
-        masterL.fftSize = masterR.fftSize = 256;
-        masterL.smoothingTimeConstant = 0.12;
-        masterR.smoothingTimeConstant = 0.12;
-
-        channels.clear();
-        for (const n of activeChannelIds) {
-          channels.set(n, makeChannel(n));
-        }
-
-        channels.set(5, {
-          level: defaults[5].level,
-          mute: false,
-          solo: false,
-          sources: []
-        });
-
-        ensureBrowserBusConnected(true);
-        ensurePlayerConnected();
-
-        for (const n of activeChannelIds) {
-          const graph = channels.get(n);
-          const faderInput = $(`.channel-fader[data-channel="${n}"]`);
-          const panInput = $(`.channel-strip[data-channel="${n}"] [data-pan], [data-pan="${n}"]`);
-
-          if (graph && faderInput) {
-            graph.level = Number(faderInput.value);
-          }
-
-          if (graph && panInput) {
-            graph.panner.pan.value = Number(panInput.value) / 100;
-          }
-
-          if (graph) {
-            graph.sum.gain.value = gainFor(graph.level);
-          }
-        }
-
-        for (const input of $$('[data-fx]')) {
-          const ch = Number(input.dataset.channel);
-          const fx = input.dataset.fx;
-          applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
-        }
-
-        $$('.insert-slot[data-channel][data-insert]').forEach(btn => {
-          const chNum = Number(btn.dataset.channel);
-          const insKey = btn.dataset.insert;
-          const graph = channels.get(chNum);
-          if (graph?.inserts && insKey in graph.inserts.state) {
-            graph.inserts.state[insKey] = btn.classList.contains('active');
-          }
-        });
-        for (const chNum of activeChannelIds) {
-          channels.get(chNum)?.inserts?.rebuild();
-        }
-
-        reconnectChannelGraph();
-        if (usbState.sourceNode) {
-          wireUsbSplitterToChannels();
-        }
-        refreshChannelGains();
-        masterOutputGain();
-        syncShortcutState();
-        syncAudioDialogUI();
-
-        if (context.state === 'suspended') {
-          await context.resume().catch(() => {});
-        }
-
-        updateEngine();
-        animateMeters();
-      } catch (error) {
-        console.error(error);
-
-        if (context) {
-          context.close().catch(() => {});
-        }
-
-        context = null;
-        masterGain = null;
-        browserInputGain = null;
-        masterSplitter = null;
-        masterL = null;
-        masterR = null;
-      }
-    })().finally(() => {
-      startAudioPromise = null;
-    });
-
-    return startAudioPromise;
-  }
-
-  window.refreshAudioOutputRoute = async function () {
-    if (!context || context.state === 'closed') {
-      await startAudio();
-      return;
-    }
-    if (context.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-    if (context && browserPcmActive) {
-      browserPcmNextTime = Math.max(browserPcmNextTime, context.currentTime + browserPcmJitterTarget);
-    }
-    refreshChannelGains();
-    masterOutputGain();
-    updateEngine();
-    syncAudioDialogUI();
-    animateMeters();
-  };
-
-  // --------------------------------------------------
-  // ENGINE STATUS
-  // --------------------------------------------------
-
-  function updateEngine() {
-    const active = context?.state === 'running';
-
-    const engineLight = $('#engineLight');
-    const engineStatus = $('#engineStatus');
-    const audioStart = $('#audioStart');
-    const powerLabel = $('#powerLabel');
-
-    if (engineLight) {
-      engineLight.classList.toggle('active', Boolean(active || usbState.connected));
-    }
-
-    if (engineStatus) {
-      if (usbState.connected) {
-        engineStatus.textContent = `USB READY · ${usbState.label.toUpperCase()}`;
-      } else {
-        engineStatus.textContent = active ? 'ENGINE ONLINE' : 'ENGINE OFFLINE';
-      }
-    }
-
-    if (audioStart) {
-      audioStart.classList.toggle('running', Boolean(active));
-    }
-
-    if (powerLabel) {
-      powerLabel.textContent = active ? 'AUDIO ACTIVE' : 'START AUDIO';
-    }
-  }
-
-  // --------------------------------------------------
-  // CHANNEL FADER
-  // --------------------------------------------------
-
-  function browserLevelFromChannel3(channelLevel) {
-    const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-    return n <= 0 ? 0 : 1.0;
-  }
-
-  function channelLevelFromBrowser01(vol01) {
-    const v = Math.max(0, Math.min(1, Number(vol01) || 0));
-    if (v <= 0) return 0;
-    return Math.round(Math.min(100, v * 100));
-  }
-
-  function pushChannel3ToBrowser(channelLevel) {
-    if (isSyncingCh3Browser) return;
-    isSyncingCh3Browser = true;
-    try {
-      window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
-
-      const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
-      if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
-        try {
-          window.AndroidBridge.setBrowserVolume(norm01);
-        } catch (_) {}
-      }
-    } finally {
-      isSyncingCh3Browser = false;
-    }
-  }
-
-  function applyLevel(number, value) {
-    const numVal = Number(value);
-    const graph = channels.get(number);
-
-    if (graph) {
-      graph.level = numVal;
-    }
-
-    if (number === 3) {
-      pushChannel3ToBrowser(numVal);
-    }
-
-    if (number === 5) {
-      masterOutputGain();
-    } else if (graph && context) {
-      refreshChannelGains();
-    }
-
-    setFader(number, numVal);
-  }
-
-  window.syncChannel3FromBrowserVolume = function (vol01) {
-    if (isSyncingCh3Browser) return;
-    isSyncingCh3Browser = true;
-    try {
-      const nextLevel = channelLevelFromBrowser01(vol01);
-      const fader = $('.channel-fader[data-channel="3"]');
-      if (fader) {
-        fader.value = String(nextLevel);
-      }
-      window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
-      applyLevel(3, nextLevel);
-    } finally {
-      isSyncingCh3Browser = false;
-    }
-  };
-
-  // --------------------------------------------------
-  // MUTE / SOLO ROUTING
-  // --------------------------------------------------
-
-  function refreshChannelGains() {
-    if (!context) return;
-
-    const soloActive = activeChannelIds.some(n => channels.get(n)?.solo);
-
-    for (const n of activeChannelIds) {
-      const graph = channels.get(n);
-      const strip = $(`.channel-strip[data-channel="${n}"]`);
-
-      if (!graph || !strip) continue;
-
-      const suppressed = soloActive && !graph.solo;
-      const gain = graph.mute || suppressed ? 0 : gainFor(graph.level);
-
-      graph.sum.gain.cancelScheduledValues(context.currentTime);
-      graph.sum.gain.setTargetAtTime(gain, context.currentTime, 0.004);
-      strip.classList.toggle('solo-suppressed', suppressed);
-    }
-  }
-
-  // --------------------------------------------------
-  // MICROPHONE INPUT (CHANNEL 1, 2 & 11 GUEST)
-  // --------------------------------------------------
-
-  function disconnectChannelMic(number) {
-    const graph = channels.get(number);
-    if (!graph) return;
-
-    graph.sources
-      .filter(item => item.kind === 'mic')
-      .forEach(item => {
-        try {
-          item.source?.disconnect();
-        } catch (_) {}
-        item.stream?.getTracks().forEach(track => {
-          try {
-            track.stop();
-          } catch (_) {}
-        });
-      });
-
-    graph.sources = graph.sources.filter(item => item.kind !== 'mic');
-  }
-
-  async function connectMic(number) {
-    if (!micChannelIds.includes(number)) return;
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.requestMicPermission === 'function') {
-      try {
-        window.AndroidBridge.requestMicPermission();
-      } catch (_) {}
-    }
-
-    if (!context) {
-      await startAudio();
-    }
-
-    if (!context) return;
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      notify('Akses mic memerlukan HTTPS atau localhost.');
-      return;
-    }
-
-    const graph = channels.get(number);
-    const button = $(`.source-button[data-channel="${number}"]`);
-    const state = $(`#micState${number}`);
-
-    if (!graph) return;
-
-    if (graph.sources.some(item => item.kind === 'mic')) {
-      disconnectChannelMic(number);
-      button?.classList.remove('connected');
-      if (state) state.textContent = 'Microphone disconnected';
-      notify(`Microphone dilepas dari Channel ${number === 11 ? 'GUEST' : number}.`);
-      return;
-    }
-
-    disconnectChannelMic(number);
-
-    if (button) button.disabled = true;
-
-    if (state) {
-      state.textContent = 'Meminta izin mic…';
-    }
-
-    try {
-      const ctrlCfg =
-        window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-          ? window.BrowserAudioController.getConfig()
-          : null;
-
-      const micPreset = ctrlCfg?.micPreset || 'unprocessed';
-      const micQueueMult = getActiveMicQueueMultiplier();
-      const baseMicLatency = usbState.bufferSamples / (context.sampleRate || 48000);
-      const targetMicLatency = Math.max(
-        0.004,
-        Math.min(0.25, Number((baseMicLatency * micQueueMult).toFixed(4)))
-      );
-
-      const presetConstraintsMap = {
-        unprocessed: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false
-        },
-        voice: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        generic: {
-          echoCancellation: false,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        camcorder: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: true
-        }
-      };
-
-      const audioConstraints = {
-        ...(presetConstraintsMap[micPreset] || presetConstraintsMap.unprocessed),
-        latency: targetMicLatency
-      };
-
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraints
-        });
-      } catch (_) {
-        const { latency, ...dspOnlyConstraints } = audioConstraints || {};
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: Object.keys(dspOnlyConstraints).length > 0 ? dspOnlyConstraints : true
-          });
-        } catch (_) {
-          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        }
-      }
-
-      const source = context.createMediaStreamSource(stream);
-      source.connect(graph.input);
-
-      graph.sources.push({
-        source,
-        stream,
-        kind: 'mic'
-      });
-
-      const track = stream.getAudioTracks()[0];
-
-      if (state) {
-        state.textContent = track?.label || 'Microphone connected';
-      }
-
-      button?.classList.add('connected');
-
-      track?.addEventListener('ended', () => {
-        disconnectChannelMic(number);
-        if (state) {
-          state.textContent = 'Microphone disconnected';
-        }
-        button?.classList.remove('connected');
-      });
-
-      notify(`Microphone terhubung ke Channel ${number === 11 ? 'GUEST' : number}. Gunakan headset untuk mencegah feedback.`);
-    } catch (error) {
-      console.error(error);
-      disconnectChannelMic(number);
-
-      if (state) {
-        state.textContent =
-          error.name === 'NotAllowedError'
-            ? 'Permission denied'
-            : 'No device connected';
-      }
-
-      notify(
-        error.name === 'NotAllowedError'
-          ? 'Izin microphone ditolak.'
-          : 'Microphone tidak dapat diakses.'
-      );
-    } finally {
-      if (button) button.disabled = false;
-    }
-  }
-
-  // --------------------------------------------------
-  // BROWSER SOURCE LEVEL & PCM RECEIVER (KHUSUS CHANNEL 3)
-  // --------------------------------------------------
-
-  function decodeBase64Int16(base64Str) {
-    const binary = atob(base64Str);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-    return new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
-  }
-
-  function resampleChannelLinear(channelSamples, srcRate, dstRate, forcedOutLength = null) {
-    if (channelSamples.length === 0) {
-      return new Float32Array(forcedOutLength || 0);
-    }
-    if (srcRate === dstRate && (!forcedOutLength || forcedOutLength === channelSamples.length)) {
-      return channelSamples;
-    }
-    const ratio = srcRate / dstRate;
-    const outLength = forcedOutLength || Math.max(1, Math.round(channelSamples.length / ratio));
-    const out = new Float32Array(outLength);
-    const maxIdx = channelSamples.length - 1;
-
-    for (let i = 0; i < outLength; i++) {
-      const srcPos = i * ratio;
-      const idx0 = Math.min(maxIdx, Math.floor(srcPos));
-      const idx1 = Math.min(maxIdx, idx0 + 1);
-      const frac = srcPos - idx0;
-      out[i] = channelSamples[idx0] + (channelSamples[idx1] - channelSamples[idx0]) * frac;
-    }
-
-    return out;
-  }
-
-  function stopBrowserSourceItem(item) {
-    if (!item || !item.source) return;
-    try {
-      item.source.onended = null;
-      item.source.stop();
-      item.source.disconnect();
-    } catch (_) {}
-  }
-
-  window.pushBrowserPcm = async function (
-    pcmData,
-    sampleRate = 48000,
-    channelCount = 2
-  ) {
-    if (!context || context.state === 'closed') {
-      await startAudio().catch(() => {});
-    }
-
-    if (context && context.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    if (!browserInputGain) {
-      ensureBrowserBusConnected(false);
-    }
-
-    if (!context || context.state !== 'running' || !browserInputGain || !pcmData) {
-      return false;
-    }
-
-    try {
-      const rate = Number(sampleRate);
-      if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) {
-        return false;
-      }
-
-      const chCount = Math.max(1, Math.min(2, Number(channelCount) || 1));
-      let int16Samples = null;
-
-      if (typeof pcmData === 'string') {
-        if (!pcmData.length) return false;
-        int16Samples = decodeBase64Int16(pcmData);
-      } else if (Array.isArray(pcmData)) {
-        int16Samples = Int16Array.from(pcmData);
-      } else if (Array.isArray(pcmData?.samples)) {
-        int16Samples = Int16Array.from(pcmData.samples);
-      }
-
-      if (!int16Samples || int16Samples.length <= 0) {
-        return false;
-      }
-
-      const frameCount = Math.floor(int16Samples.length / chCount);
-      if (frameCount <= 0) {
-        return false;
-      }
-
-      const now = context.currentTime;
-
-      if (Math.abs(browserInputGain.gain.value - browserSourceLevel) > 0.01) {
-        browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
-      }
-
-      browserPcmSources = browserPcmSources.filter(item => {
-        if (item.endTime <= now - 0.02) {
-          stopBrowserSourceItem(item);
-          return false;
-        }
-        return true;
-      });
-
-      if (browserPcmNextTime > now + 1.5) {
-        browserPcmSources.forEach(stopBrowserSourceItem);
-        browserPcmSources = [];
-        browserPcmNextTime = now + browserPcmJitterTarget;
-      }
-
-      while (browserPcmSources.length > 40) {
-        const oldest = browserPcmSources.shift();
-        stopBrowserSourceItem(oldest);
-      }
-
-      const note = $('#youtubeNote');
-      if (note && note.textContent !== 'Audio browser aktif di Channel 3') {
-        note.textContent = 'Audio browser aktif di Channel 3';
-        note.style.color = '#c7fa54';
-      }
-
-      const targetRate = context.sampleRate;
-      const rawChannels = [];
-      let sharedOutFrames = null;
-
-      for (let ch = 0; ch < chCount; ch++) {
-        const raw = new Float32Array(frameCount);
-        for (let i = 0; i < frameCount; i++) {
-          const val = int16Samples[i * chCount + ch] || 0;
-          raw[i] = Math.max(-1, Math.min(1, val / 32768));
-        }
-        const resampled = resampleChannelLinear(raw, rate, targetRate, sharedOutFrames);
-        if (sharedOutFrames === null) {
-          sharedOutFrames = resampled.length;
-        }
-        rawChannels.push(resampled);
-      }
-
-      const audioBuffer = context.createBuffer(chCount, sharedOutFrames, targetRate);
-      for (let ch = 0; ch < chCount; ch++) {
-        audioBuffer.getChannelData(ch).set(rawChannels[ch]);
-      }
-
-      const source = context.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(browserInputGain);
-
-      let scheduledStart;
-      if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
-        const streamWasFlowing =
-          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.6;
-        if (streamWasFlowing) {
-          usbState.dropouts += 1;
-          if (window.BrowserAudioController && typeof window.BrowserAudioController.onStreamUnderrun === 'function') {
-            window.BrowserAudioController.onStreamUnderrun();
-          }
-          syncAudioDialogUI();
-        }
-
-        scheduledStart = now + browserPcmJitterTarget;
-      } else if (browserPcmNextTime > now + 1.5) {
-        browserPcmSources.forEach(stopBrowserSourceItem);
-        browserPcmSources = [];
-        scheduledStart = now + browserPcmJitterTarget;
-      } else {
-        scheduledStart = browserPcmNextTime;
-      }
-
-      lastBrowserPcmPushAt = now;
-
-      source.start(scheduledStart);
-      const endTime = scheduledStart + audioBuffer.duration;
-      browserPcmNextTime = endTime;
-      browserPcmActive = true;
-
-      const entry = { source, startTime: scheduledStart, endTime };
-      browserPcmSources.push(entry);
-
-      source.onended = () => {
-        try {
-          source.disconnect();
-        } catch (_) {}
-        browserPcmSources = browserPcmSources.filter(item => item.source !== source);
-        if (browserPcmSources.length === 0 && context && context.currentTime >= browserPcmNextTime - 0.01) {
-          browserPcmActive = false;
-        }
-      };
-
-      return true;
-    } catch (error) {
-      console.error('Browser PCM error:', error);
-      return false;
-    }
-  };
-
-  window.stopBrowserPcm = function () {
-    browserPcmSources.forEach(stopBrowserSourceItem);
-    browserPcmSources = [];
-    browserPcmNextTime = 0;
-    browserPcmActive = false;
-    lastBrowserPcmPushAt = 0;
-
-    const note = $('#youtubeNote');
-    if (note) {
-      note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
-      note.style.color = '';
-    }
-
-    return true;
-  };
-
-  window.softStopBrowserPcm = function () {
-    const note = $('#youtubeNote');
-    if (note) {
-      note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
-      note.style.color = '';
-    }
-    return true;
-  };
-
-  // --------------------------------------------------
-  // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
-  // --------------------------------------------------
-
-  const meterDisplayState = new Map();
-  const clipHoldUntil = new Map();
-
-  function analyzeMeter(analyser) {
-    if (!analyser) return { level: 0, peak: 0 };
-
-    const data = analyser.fftSize === meterScratchBuffer.length
-      ? meterScratchBuffer
-      : new Float32Array(analyser.fftSize);
-    analyser.getFloatTimeDomainData(data);
-
-    let sum = 0;
-    let peak = 0;
-    for (let i = 0; i < data.length; i++) {
-      const sample = data[i];
-      const absSample = Math.abs(sample);
-      if (absSample > peak) {
-        peak = absSample;
-      }
-      sum += sample * sample;
-    }
-
-    const rms = Math.sqrt(sum / data.length);
-    if (rms < 0.00002) return { level: 0, peak };
-
-    const db = 20 * Math.log10(Math.min(1, rms));
-    const normalized = Math.max(0, Math.min(1, (db + 62) / 62));
-
-    return {
-      level: (normalized ** 1.05) * 100,
-      peak
-    };
-  }
-
-  function updateNoiseGate(graph, dtSec) {
-    if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
-
-    if (graph.number === 1 || graph.number === 2) {
-      ch12Module.updateGate(graph, dtSec);
-      return;
-    }
-
-    const hasMic = graph.sources.some(item => item.kind === 'mic');
-
-    if (!hasMic) {
-      graph.gateOpen = false;
-      graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
-      return;
-    }
-
-    const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
-      ? gateScratchBuffer
-      : new Float32Array(graph.gateAnalyser.fftSize);
-    graph.gateAnalyser.getFloatTimeDomainData(data);
-
-    let sum = 0;
-    for (let i = 0; i < data.length; i++) {
-      sum += data[i] * data[i];
-    }
-    const rms = Math.sqrt(sum / data.length);
-
-    const openThreshold = 0.004;
-    const closeThreshold = 0.002;
-    const now = performance.now();
-
-    if (rms >= openThreshold) {
-      graph.gateOpen = true;
-      graph.gateHoldUntil = now + 220;
-    } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
-      graph.gateOpen = false;
-    }
-
-    const target = graph.gateOpen ? 1.0 : 0.0;
-    const tc = graph.gateOpen ? 0.004 : 0.09;
-    const current = graph.gateGain.gain.value;
-    const alpha = 1 - Math.exp(-dtSec / tc);
-    const next = current + (target - current) * alpha;
-
-    graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.004);
-  }
-
-  function stepMeterBallistics(id, targetValue, dtSec) {
-    const clampedTarget = Math.max(0, Math.min(100, Number(targetValue) || 0));
-    const prev = meterDisplayState.get(id) ?? 0;
-
-    let next;
-    if (clampedTarget >= prev) {
-      const attackAlpha = 1 - Math.exp(-dtSec / 0.008);
-      next = prev + (clampedTarget - prev) * attackAlpha;
-      if (clampedTarget - next < 0.5) next = clampedTarget;
-    } else {
-      const releaseAlpha = 1 - Math.exp(-dtSec / 0.34);
-      next = prev + (clampedTarget - prev) * releaseAlpha;
-      if (next < 0.05) next = 0;
-    }
-
-    meterDisplayState.set(id, next);
-    return next;
-  }
-
-  function meter(id, value, dtSec = 0.016) {
-    const node = document.getElementById(id);
-    if (!node) return 0;
-
-    const smoothed = stepMeterBallistics(id, value, dtSec);
-    node.style.height = `${smoothed.toFixed(2)}%`;
-    return smoothed;
-  }
-
-  function setClipState(clipEl, key, isClippingNow, nowMs) {
-    if (!clipEl) return;
-
-    const holdMs = 240;
-    if (isClippingNow) {
-      clipHoldUntil.set(key, nowMs + holdMs);
-    }
-
-    const active = (clipHoldUntil.get(key) ?? 0) > nowMs;
-    clipEl.classList.toggle('clipping', active);
-  }
-
-  function updateChannelSideClip(channelNumber, side, isClippingNow, nowMs) {
-    const strip = $(`.channel-strip[data-channel="${channelNumber}"]`);
-    if (!strip) return;
-
-    const tracks = $$('.meter-track', strip);
-    const track = side === 'L' ? tracks[0] : tracks[1];
-    const clipEl = track ? $('.clip-light', track) : null;
-
-    setClipState(clipEl, `ch-${channelNumber}-${side}`, isClippingNow, nowMs);
-  }
-
-  function updateDuckingEnvelope(micPeakLevel, dtSec) {
-    if (!context) return;
-
-    const activeVoice = micPeakLevel > 40;
-    const targetDepth = activeVoice ? Math.min(0.35, ((micPeakLevel - 40) / 60) * 0.25 + 0.1) : 0;
-
-    const tc = activeVoice ? 0.025 : 0.42;
-    const alpha = 1 - Math.exp(-dtSec / tc);
-    currentDuckDepth += (targetDepth - currentDuckDepth) * alpha;
-    if (!activeVoice && currentDuckDepth < 0.002) {
-      currentDuckDepth = 0;
-    }
-
-    const targetGain = Math.max(0.65, 1 - currentDuckDepth);
-
-    for (const chNum of [3, 4]) {
-      const ch = channels.get(chNum);
-      const duckNode = ch?.inserts?.duckGain;
-      if (!duckNode) continue;
-
-      const enabled = Boolean(ch.inserts.state?.duck);
-      const finalGain = enabled ? targetGain : 1.0;
-      duckNode.gain.setTargetAtTime(finalGain, context.currentTime, 0.008);
-    }
-  }
-
-  let meterAnimationRunning = false;
-  let lastMeterFrameTime = 0;
-
-  function animateMeters() {
-    if (meterAnimationRunning) return;
-    meterAnimationRunning = true;
-    lastMeterFrameTime = performance.now();
-
-    function frame(now) {
-      if (!context || context.state === 'closed') {
-        meterAnimationRunning = false;
-        return;
-      }
-
-      const dtSec = Math.max(0.001, Math.min(0.05, (now - lastMeterFrameTime) / 1000));
-      lastMeterFrameTime = now;
-
-      let micMaxLevel = 0;
-
-      for (const n of activeChannelIds) {
-        const graph = channels.get(n);
-        if (!graph) continue;
-
-        if (micChannelIds.includes(n)) {
-          updateNoiseGate(graph, dtSec);
-        }
-
-        const mL = analyzeMeter(graph.left);
-        const mR = analyzeMeter(graph.right);
-
-        if (micChannelIds.includes(n)) {
-          micMaxLevel = Math.max(micMaxLevel, mL.level, mR.level);
-        }
-
-        const dispL = meter(`meter${n}L`, mL.level, dtSec);
-        const dispR = meter(`meter${n}R`, mR.level, dtSec);
-
-        updateChannelSideClip(n, 'L', mL.peak >= 0.985 || dispL >= 96, now);
-        updateChannelSideClip(n, 'R', mR.peak >= 0.985 || dispR >= 96, now);
-      }
-
-      updateDuckingEnvelope(micMaxLevel, dtSec);
-
-      const masterStatL = analyzeMeter(masterL);
-      const masterStatR = analyzeMeter(masterR);
-
-      const left = meter('masterMeterL', masterStatL.level, dtSec);
-      const right = meter('masterMeterR', masterStatR.level, dtSec);
-
-      meter('meter5L', masterStatL.level, dtSec);
-      meter('meter5R', masterStatR.level, dtSec);
-
-      const clipLActive = masterStatL.peak >= 0.985 || left >= 96;
-      const clipRActive = masterStatR.peak >= 0.985 || right >= 96;
-
-      setClipState($('#clipL'), 'master-L', clipLActive, now);
-      setClipState($('#clipR'), 'master-R', clipRActive, now);
-      updateChannelSideClip(5, 'L', clipLActive, now);
-      updateChannelSideClip(5, 'R', clipRActive, now);
-
-      requestAnimationFrame(frame);
-    }
-
-    requestAnimationFrame(frame);
-  }
-
-  // --------------------------------------------------
-  // PAN CONTROL (TERHUBUNG KE CHANNEL STRIP)
-  // --------------------------------------------------
-
-  function updatePan(input) {
-    if (!input) return;
-
-    const strip = input.closest('.channel-strip[data-channel]');
-    const n = Number(input.dataset.pan || strip?.dataset.channel);
-    const raw = Number(input.value);
-    const value = Math.max(-100, Math.min(100, Number.isFinite(raw) ? raw : 0));
-    input.value = String(value);
-
-    const graph = channels.get(n);
-    const panBox = input.closest('.pan-box') || input.parentElement;
-    const outputEl = $('.pan-header output', panBox) || $('output', panBox);
-    const trackEl = $('.pan-track', panBox);
-    const fillEl = $('.pan-fill', panBox);
-    const thumbEl = $('.pan-thumb', panBox);
-
-    const pct = ((value + 100) / 200) * 100;
-    const center = 50;
-    const leftPct = Math.min(center, pct);
-    const widthPct = Math.abs(pct - center);
-
-    if (thumbEl) {
-      thumbEl.style.setProperty('--pan-pct', String(pct));
-    }
-
-    if (trackEl) {
-      trackEl.style.setProperty('--pan-fill-left', `${leftPct}%`);
-      trackEl.style.setProperty('--pan-fill-width', `${widthPct}%`);
-    }
-
-    if (fillEl) {
-      fillEl.style.setProperty('--pan-fill-left', `${leftPct}%`);
-      fillEl.style.setProperty('--pan-fill-width', `${widthPct}%`);
-    }
-
-    if (outputEl) {
-      outputEl.textContent =
-        value === 0
-          ? 'C'
-          : value < 0
-            ? `L${Math.round(Math.abs(value) * 0.64)}`
-            : `R${Math.round(value * 0.64)}`;
-    }
-
-    if (strip) {
-      strip.dataset.panValue = String(value);
-    }
-
-    if (graph?.panner && context && context.state !== 'closed') {
-      graph.panner.pan.cancelScheduledValues(context.currentTime);
-      graph.panner.pan.setTargetAtTime(value / 100, context.currentTime, 0.004);
-    }
-  }
-
-  // --------------------------------------------------
-  // AUDIO PLAYER (KHUSUS CHANNEL 4)
-  // --------------------------------------------------
-
-  const timeText = seconds =>
-    Number.isFinite(seconds)
-      ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
-      : '0:00';
-
-  const player = $('#audioPlayer');
-
-  function stopPlayer() {
-    if (!player) return;
-
-    player.pause();
-    player.currentTime = 0;
-
-    const playPlayer = $('#playPlayer');
-    const playerState = $('#playerState');
-
-    if (playPlayer) playPlayer.textContent = '▶';
-    if (playerState) playerState.textContent = 'PLAYER READY';
-  }
-
-  // --------------------------------------------------
-  // PAD / SOUNDBOARD (KHUSUS CHANNEL 6)
-  // --------------------------------------------------
-
-  function stopPadPlayback() {
-    if (padActiveSource) {
-      try {
-        padActiveSource.onended = null;
-        padActiveSource.stop();
-        padActiveSource.disconnect();
-      } catch (_) {}
-      padActiveSource = null;
-    }
-
-    cancelAnimationFrame(padRafId);
-
-    const bar = $('#padProgress');
-    const cur = $('#padCurrentTime');
-    const state = $('#padState');
-
-    if (bar) bar.style.width = '0%';
-    if (cur) cur.textContent = '0:00';
-    if (state && padBuffer) state.textContent = 'Ready';
-  }
-
-  $('#padAudioFile')?.addEventListener('change', async event => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!context) {
-      await startAudio();
-    }
-    if (!context) return;
-
-    stopPadPlayback();
-
-    if (padUrl) {
-      URL.revokeObjectURL(padUrl);
-    }
-    padUrl = URL.createObjectURL(file);
-
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      padBuffer = await context.decodeAudioData(arrayBuffer);
-
-      const nameEl = $('#padFileName');
-      const durEl = $('#padDuration');
-      const stateEl = $('#padState');
-
-      if (nameEl) nameEl.textContent = file.name;
-      if (durEl) durEl.textContent = timeText(padBuffer.duration);
-      if (stateEl) stateEl.textContent = 'Ready';
-
-      notify(`${file.name} siap dipicu di Channel PAD.`);
-    } catch (error) {
-      console.error(error);
-      notify('File audio PAD tidak dapat didekode.');
-    }
-  });
-
-  $('#triggerPad')?.addEventListener('click', async () => {
-    if (!padBuffer) {
-      notify('Pilih file SFX atau jingle terlebih dahulu.');
-      $('#padAudioFile')?.click();
-      return;
-    }
-
-    if (!context) {
-      await startAudio();
-    }
-    if (context?.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    const ch6 = channels.get(6);
-    if (!context || !ch6) return;
-
-    if (padActiveSource) {
-      try {
-        padActiveSource.onended = null;
-        padActiveSource.stop();
-        padActiveSource.disconnect();
-      } catch (_) {}
-    }
-    cancelAnimationFrame(padRafId);
-
-    const src = context.createBufferSource();
-    src.buffer = padBuffer;
-    src.connect(ch6.input);
-
-    const startedAt = context.currentTime;
-    const duration = padBuffer.duration;
-    src.start(startedAt);
-    padActiveSource = src;
-
-    const stateEl = $('#padState');
-    const bar = $('#padProgress');
-    const cur = $('#padCurrentTime');
-
-    if (stateEl) stateEl.textContent = 'Triggered';
-
-    const tickProgress = () => {
-      if (!padActiveSource || padActiveSource !== src || !context) return;
-      const elapsed = Math.max(0, context.currentTime - startedAt);
-      const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
-      if (bar) bar.style.width = `${pct}%`;
-      if (cur) cur.textContent = timeText(elapsed);
-      if (elapsed < duration) {
-        padRafId = requestAnimationFrame(tickProgress);
-      }
-    };
-    padRafId = requestAnimationFrame(tickProgress);
-
-    src.onended = () => {
-      if (padActiveSource === src) {
-        padActiveSource = null;
-      }
-      cancelAnimationFrame(padRafId);
-      if (bar) bar.style.width = '0%';
-      if (cur) cur.textContent = '0:00';
-      if (stateEl) stateEl.textContent = 'Ready';
-    };
-  });
-
-  $('#stopPad')?.addEventListener('click', stopPadPlayback);
-
-  // --------------------------------------------------
-  // USB INTERFACE ROUTING + GUEST POWER + PENGATURAN AUDIO TERPUSAT
-  // --------------------------------------------------
-
-  function findUsbAudioInput(inputs) {
-    if (!Array.isArray(inputs) || inputs.length === 0) return null;
-    if (usbState.preferredDeviceId) {
-      const explicit = inputs.find(d => d.deviceId === usbState.preferredDeviceId);
-      if (explicit) return explicit;
-    }
-    return (
-      inputs.find(d =>
-        /usb|interface|scarlett|focusrite|behringer|zoom|roland|yamaha|line|dac|audio/i.test(d.label)
-      ) ||
-      inputs.find(d => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications') ||
-      inputs[0]
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+
+.knob-control output {
+  font: 500 7.5px var(--mono);
+  color: #cfd6de;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.knob::after {
+  content: '';
+  position: absolute;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #4b5159, #1c2025 75%);
+  border: 1px solid #636a73;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.16), 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.knob i {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(var(--knob-angle, -135deg));
+  transition: none;
+}
+
+.knob i::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1.8px;
+  height: 14px;
+  border-radius: 2px;
+  background: #f2f5f8;
+  box-shadow: 0 0 3px rgba(255, 255, 255, 0.5);
+}
+
+/* ========================================================================== */
+/* MEDIA & MASTER TOP SECTIONS                                                */
+/* ========================================================================== */
+.media-source {
+  height: auto;
+  flex-shrink: 0;
+}
+
+.input-label {
+  display: block;
+  color: #dce1e7;
+  font: 7px var(--mono);
+  letter-spacing: 0.45px;
+  margin-bottom: 2px;
+}
+
+.capture-button {
+  width: 100%;
+  height: 18px;
+  margin-top: 3px;
+  border: 1px solid #647c54;
+  background: #233024;
+  color: #d2f59c;
+  border-radius: 3px;
+  font: 7px var(--mono);
+  letter-spacing: 0.1px;
+  cursor: pointer;
+}
+
+.capture-button:hover {
+  background: #2e4030;
+}
+
+.capture-note {
+  display: block;
+  font-size: 6.5px;
+  color: #c2c8d0;
+  margin-top: 2px;
+  line-height: 1.2;
+}
+
+.player-source {
+  height: auto;
+  flex-shrink: 0;
+}
+
+.file-drop {
+  height: 30px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px dashed var(--line);
+  background: var(--panel-dark);
+  border-radius: 3px;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.file-drop:hover {
+  border-color: #7c9252;
+}
+
+.file-icon {
+  color: var(--cyan);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.file-drop > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.file-drop b {
+  font-size: 7px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-drop small {
+  font-size: 6px;
+  color: #c2c8d0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-plus {
+  margin-left: auto;
+  color: #cfd6de;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.player-controls button {
+  height: 16px;
+  width: 17px;
+  flex-shrink: 0;
+  background: var(--panel-dark);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: #eef1f4;
+  font-size: 6.5px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.player-controls button:hover {
+  color: var(--lime);
+}
+
+.player-progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.progress-track {
+  height: 2.5px;
+  background: #1c2025;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-track i {
+  height: 100%;
+  width: 0;
+  background: var(--lime);
+  display: block;
+}
+
+.player-time,
+.player-extra {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  color: #cfd6de;
+  font: 6px var(--mono);
+  margin-top: 2px;
+}
+
+.player-state {
+  color: #c4e490;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.master-strip .insert-list {
+  display: flex;
+  align-items: stretch;
+}
+
+.master-routing {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  border: 1px solid var(--line);
+  background: var(--panel-dark);
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  padding: 5px 6px;
+  gap: 5px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.routing-icon {
+  display: grid;
+  place-items: center;
+  height: 18px;
+  width: 18px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  color: var(--lime);
+  background: #2f3822;
+  font-size: 11px;
+}
+
+.master-routing > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.master-routing b {
+  font: 700 7px var(--mono);
+  color: #eef2ea;
+  letter-spacing: 0.25px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.master-routing small {
+  font-size: 6px;
+  color: #b5beae;
+  line-height: 1.2;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.route-light {
+  margin-left: auto;
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--lime);
+  box-shadow: 0 0 6px #a5db4b88;
+}
+
+.pad-source {
+  height: auto;
+  flex-shrink: 0;
+}
+
+.pad-source .file-drop {
+  height: 28px;
+}
+
+.pad-source .player-controls {
+  margin-top: 3px;
+}
+
+.pad-source .player-time {
+  font-size: 6px;
+}
+
+/* ========================================================================== */
+/* AREA PAN, FADER & METERS                                                 */
+/* ========================================================================== */
+.media-spacer,
+.media-spacer-channel {
+  flex: 0 0 4px;
+  height: 4px;
+  min-height: 2px;
+  max-height: 4px;
+}
+
+.channel-strip .pan-box {
+  margin-top: 0;
+  padding: 7px 8px 8px;
+  border: none;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  border-radius: 0;
+  background: rgba(24, 27, 31, 0.25);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.channel-strip .pan-box .pan-header {
+  margin-bottom: 4px;
+}
+
+.channel-strip .pan-box .pan-slider-wrap {
+  width: 100%;
+  height: 18px;
+}
+
+.channel-strip.master-strip .pan-box-spacer {
+  height: 45px;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  flex-shrink: 0;
+}
+
+.channel-strip.mic-strip .pan-header output,
+.channel-strip.mic-strip .pan-fill {
+  color: var(--lime);
+  background: var(--lime);
+}
+
+.channel-strip.media-strip .pan-header output,
+.channel-strip.media-strip .pan-fill {
+  color: var(--cyan);
+  background: var(--cyan);
+}
+
+.channel-strip.aux-strip .pan-header output,
+.channel-strip.aux-strip .pan-fill {
+  color: #f3d06b;
+  background: #f3d06b;
+}
+
+.channel-strip .pan-box .pan-header output {
+  background: transparent;
+}
+
+.master-strip .master-fader-area {
+  flex-shrink: 0;
+}
+
+.fader-with-meter {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 210px;
+  min-height: 190px;
+  max-height: 230px;
+  padding: 8px 7px;
+  border: none;
+  border-bottom: 1px solid var(--strip-divider);
+  border-radius: 0;
+  background: #44444b;
+  box-shadow: none;
+}
+
+.fader-area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.fader-readout {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 14px;
+  font: 400 6.2px var(--mono);
+  color: #c5ccd4;
+  letter-spacing: 0.25px;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+}
+
+.fader-readout output {
+  font: 400 6.2px var(--mono);
+  color: #c5ccd4;
+  letter-spacing: 0.25px;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
+.fader-control {
+  flex: 1 1 auto;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding-left: 26px;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.34) 0,
+    rgba(255, 255, 255, 0.34) 1px,
+    transparent 1px,
+    transparent calc((100% - 1px) / 10)
+  );
+  background-size: 22px 100%;
+  background-position: calc(50% + 9px) top;
+  background-repeat: no-repeat;
+}
+
+.fader-scale {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  right: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fader-scale span {
+  font: 500 6px var(--mono);
+  color: #cfd6de;
+  line-height: 1;
+  letter-spacing: -0.35px;
+  padding-right: 3px;
+  transform: translateY(-35%);
+}
+
+.fader-control::before {
+  content: '';
+  position: absolute;
+  left: calc(50% + 9px);
+  transform: translateX(-50%);
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(90deg, #111418 0%, #2b3038 50%, #14171b 100%);
+  border-radius: 99px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85), 0 1px 0 rgba(255, 255, 255, 0.14);
+  z-index: 1;
+}
+
+.fader-control::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + 9px);
+  transform: translateX(-50%);
+  top: 12%;
+  height: 24%;
+  width: 24px;
+  pointer-events: none;
+  z-index: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.35) 1px, transparent 1px);
+  background-size: 4px 4px;
+  -webkit-mask-image: linear-gradient(90deg, #000 0 34%, transparent 34% 66%, #000 66% 100%);
+  mask-image: linear-gradient(90deg, #000 0 34%, transparent 34% 66%, #000 66% 100%);
+}
+
+.channel-fader {
+  position: absolute;
+  z-index: 4;
+  appearance: none;
+  -webkit-appearance: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  opacity: 0;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.fader-cap {
+  pointer-events: auto;
+  cursor: ns-resize;
+  position: absolute;
+  z-index: 5;
+  left: calc(50% + 9px);
+  top: calc((100 - var(--fader, 100)) * 1% - 18.5px);
+  transform: translateX(-50%);
+  width: 24px;
+  height: 37px;
+  border-radius: 2px;
+  background:
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      transparent 48%,
+      #ffffff 48%,
+      #ffffff 52%,
+      transparent 52%,
+      transparent 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #545a62 0px,
+      #2d3238 2px,
+      #16191d 5px,
+      #3b4149 6px
     );
+  border-top: 1px solid #2b3036;
+  border-bottom: 1px solid #0e1013;
+  border-left: 1px solid #5c636c;
+  border-right: 1px solid #5c636c;
+  box-shadow:
+    2px 4px 7px rgba(0, 0, 0, 0.7),
+    1px 1px 2px rgba(0, 0, 0, 0.85),
+    inset 0 2px 3px rgba(255, 255, 255, 0.24),
+    inset 0 -3px 5px rgba(0, 0, 0, 0.8);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fader-scale span:first-child,
+.fader-scale span:last-child {
+  transform: translateY(0);
+}
+
+.fader-scale span.zero {
+  color: var(--lime);
+  font-weight: 700;
+}
+
+.meter-area {
+  width: 18px;
+  height: calc(100% - 18px);
+  margin-top: 18px;
+  margin-right: 2px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+}
+
+.stereo-meter,
+.master-tall-meter {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+  display: flex;
+  gap: 1px;
+  background: #14171b;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.meter-track,
+.master-meter-track {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  background: #14171b;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.meter-fill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  overflow: hidden;
+  background: transparent;
+  transition: height 0.085s linear;
+}
+
+.meter-fill::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  min-height: 192px;
+  background: linear-gradient(
+    to top,
+    #4dad1d 0%,
+    #71cd29 65%,
+    #d6f455 72%,
+    #ffad48 86%,
+    #ff5b52 100%
+  );
+}
+
+.master-meter-track .meter-fill::before {
+  height: 100%;
+  min-height: 192px;
+  background: linear-gradient(
+    to top,
+    #4dad1d 0%,
+    #71d129 60%,
+    #c5e94d 82%,
+    #ffab44 94%,
+    #ff5750 100%
+  );
+}
+
+.meter-ticks {
+  display: none;
+}
+
+.clip-light {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 8px;
+  background: #3d362e;
+  z-index: 2;
+}
+
+.clip-light.clipping {
+  background: #ff453e;
+  box-shadow: 0 0 6px #ff453e;
+}
+
+/* ========================================================================== */
+/* PAN SLIDER HORIZONTAL & OUTPUT                                             */
+/* ========================================================================== */
+.pan-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  color: #e2e6eb;
+  font: 700 7px var(--mono);
+  letter-spacing: 0.4px;
+  min-width: 0;
+}
+
+.pan-header span {
+  flex-shrink: 0;
+}
+
+.pan-header output {
+  display: inline-block;
+  flex-shrink: 0;
+  color: var(--lime);
+  font: 700 7.5px var(--mono);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pan-slider-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 18px;
+  touch-action: none;
+}
+
+.pan-track {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  top: 2px;
+  border-radius: 5px;
+  background: var(--panel-dark);
+  border: 1px solid var(--line);
+  pointer-events: none;
+}
+
+.pan-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--pan-fill-left, 50%);
+  width: var(--pan-fill-width, 0%);
+  background: #fff;
+  border-radius: 2px;
+}
+
+.pan-center-mark {
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  bottom: 1px;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.pan-slider-wrap input[type="range"],
+.channel-strip[data-channel] input[type="range"][data-pan] {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.channel-strip[data-channel] input[type="range"][data-pan]:focus-visible ~ .pan-track {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 1px var(--lime);
+}
+
+.pan-thumb {
+  --pan-pct: 50;
+  position: absolute;
+  z-index: 3;
+  left: calc(6px + (100% - 12px) * (var(--pan-pct) / 100));
+  top: 55%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1px solid #5c636c;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* ========================================================================== */
+/* STRIP BOTTOM & FOOTER                                                      */
+/* ========================================================================== */
+.strip-bottom {
+  padding: 7px 6px;
+  border-top: 1px solid var(--strip-divider);
+  border-bottom: 1px solid var(--strip-divider);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.master-strip .strip-bottom {
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.channel-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.mix-toggle {
+  height: 20px;
+  min-width: 30px;
+  padding: 0 5px;
+  background: var(--panel-dark);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: #e2e6eb;
+  font: 6px var(--mono);
+  cursor: pointer;
+}
+
+.mix-toggle:hover {
+  border-color: #9ba3ad;
+  background: var(--panel-mid);
+}
+
+.mute-toggle.active {
+  background: #6a2828;
+  border-color: #c25752;
+  color: #ffb2aa;
+}
+
+.solo-toggle.active {
+  background: #3d4b1e;
+  border-color: #889e41;
+  color: var(--lime);
+}
+
+.master-bottom .master-pan-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #cfd6de;
+  font: 6.5px var(--mono);
+}
+
+.master-bottom .master-pan-label span:last-child {
+  color: #aeb5be;
+}
+
+.master-pan-label i {
+  font-style: normal;
+  color: var(--lime);
+}
+
+.footer-dot {
+  width: 4px;
+  height: 4px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #8c959f;
+}
+
+.master-footer-dot {
+  background: var(--lime);
+  box-shadow: 0 0 5px #c7fa5470;
+}
+
+.footer-right {
+  margin-left: auto;
+  color: #b5bcc4;
+}
+
+.page-footer {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--panel-dark);
+  border-top: 1px solid var(--line);
+  padding: 0 12px;
+  color: #c2c8d0;
+  font: 7.5px var(--mono);
+  letter-spacing: 0.55px;
+  flex-shrink: 0;
+}
+
+.page-footer b {
+  color: #d7e5be;
+  padding: 0 3px;
+}
+
+.footer-center {
+  color: #c2c8d0;
+}
+
+.footer-center i {
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--lime);
+  margin-right: 5px;
+  box-shadow: 0 0 5px #c7fa5470;
+}
+
+/* ========================================================================== */
+/* TOAST, DIALOG & SETTINGS                                                 */
+/* ========================================================================== */
+.toast {
+  position: fixed;
+  bottom: 48px;
+  left: 50%;
+  transform: translate(-50%, 20px);
+  background: var(--panel-dark);
+  border: 1px solid var(--line);
+  color: #eef1f4;
+  padding: 10px 15px;
+  border-radius: 4px;
+  font-size: 11px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: 0.25s;
+  z-index: 80;
+  max-width: 90vw;
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+dialog {
+  width: min(460px, calc(100% - 24px));
+  padding: 0;
+  background: var(--panel-dark);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 20px 80px rgba(0, 0, 0, 0.7);
+}
+
+dialog::backdrop {
+  background: rgba(10, 12, 15, 0.75);
+  backdrop-filter: blur(4px);
+}
+
+dialog form {
+  padding: 24px 26px 22px;
+  position: relative;
+}
+
+dialog .eyebrow {
+  color: var(--lime);
+}
+
+dialog h2 {
+  font-size: 22px;
+  letter-spacing: -0.8px;
+  margin: 8px 0 12px;
+}
+
+dialog ol {
+  padding-left: 18px;
+  color: #d6dce4;
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+dialog li {
+  padding-left: 4px;
+  margin-bottom: 4px;
+}
+
+dialog b {
+  color: #fff;
+}
+
+dialog .dialog-note {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #c2c8d0;
+  padding: 9px;
+  background: var(--panel-mid);
+  border-left: 2px solid #8ba74d;
+}
+
+.dialog-close {
+  position: absolute;
+  right: 14px;
+  top: 10px;
+  background: none;
+  border: 0;
+  color: #e2e6eb;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.dialog-ok {
+  width: 100%;
+  margin-top: 6px;
+  height: 34px;
+  background: var(--lime);
+  border: 0;
+  border-radius: 3px;
+  color: #18200e;
+  font: 9.5px var(--mono);
+  letter-spacing: 0.7px;
+  cursor: pointer;
+}
+
+.settings-dialog {
+  border: 1px solid #2e343d;
+  border-radius: 12px;
+  padding: 0;
+  background: #14171c;
+  color: #e6edf3;
+  max-width: 440px;
+  width: calc(100% - 24px);
+}
+
+.settings-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.settings-header,
+.settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #262b33;
+}
+
+.settings-footer {
+  border-top: 1px solid #262b33;
+  border-bottom: 0;
+  justify-content: flex-end;
+}
+
+.settings-header h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-body {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.settings-section h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #c7fa54;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.settings-row select {
+  background: #1f242c;
+  color: #e6edf3;
+  border: 1px solid #343b46;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  max-width: 58%;
+}
+
+.settings-row input[type="checkbox"]:not(.switch-toggle input) {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--lime);
+  cursor: pointer;
+}
+
+.preset-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preset-btn,
+.primary-btn,
+.icon-btn {
+  background: #222730;
+  color: #e6edf3;
+  border: 1px solid #343b46;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 12px;
+}
+
+.preset-btn.danger {
+  border-color: #6e3232;
+  color: #ff9b9b;
+}
+
+.primary-btn {
+  background: #c7fa54;
+  color: #111418;
+  border-color: #c7fa54;
+  font-weight: 600;
+}
+
+.app-shell #mixerConsoleView,
+.app-shell .channel-grid {
+  transition: transform 0.22s ease;
+  transform: translateY(0);
+}
+
+.app-shell.mixer-lowered #mixerConsoleView,
+.app-shell.mixer-lowered .channel-grid {
+  transform: translateY(0);
+}
+
+.app-shell.mixer-hidden .channel-grid {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .shortcut-hint {
+    display: none;
   }
 
-  function disconnectUsbInterfaceGraph() {
-    if (usbState.splitterNode) {
-      try {
-        usbState.splitterNode.disconnect();
-      } catch (_) {}
-      usbState.splitterNode = null;
-    }
-    if (usbState.sourceNode) {
-      try {
-        usbState.sourceNode.disconnect();
-      } catch (_) {}
-      usbState.sourceNode = null;
-    }
-    if (usbState.stream) {
-      usbState.stream.getTracks().forEach(t => {
-        try {
-          t.stop();
-        } catch (_) {}
-      });
-      usbState.stream = null;
-    }
-    usbState.connected = false;
-    usbState.deviceId = '';
+  .intro-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
   }
 
-  function wireUsbSplitterToChannels() {
-    if (!context || !usbState.sourceNode) return;
-    usbState.splitterNode = ch12Module.wireUsbSplitter(
-      context,
-      usbState.sourceNode,
-      usbState.splitterNode
-    );
+  .master-card {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell {
+    padding: 0;
   }
 
-  function populateAudioDeviceSelect() {
-    const sel = $('#audioDeviceSelect');
-    if (!sel) return;
-
-    const prevVal = usbState.preferredDeviceId || sel.value;
-    sel.innerHTML = '';
-
-    if (!usbState.devices.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = 'Default / Otomatis';
-      sel.appendChild(opt);
-      return;
-    }
-
-    usbState.devices.forEach((dev, idx) => {
-      const opt = document.createElement('option');
-      opt.value = dev.deviceId || `dev-${idx}`;
-      opt.textContent = dev.label || `Input Audio ${idx + 1}`;
-      sel.appendChild(opt);
-    });
-
-    if (prevVal && [...sel.options].some(o => o.value === prevVal)) {
-      sel.value = prevVal;
-    } else if (usbState.deviceId && [...sel.options].some(o => o.value === usbState.deviceId)) {
-      sel.value = usbState.deviceId;
-    }
+  .channel-grid {
+    grid-template-columns: repeat(11, minmax(102px, 1fr));
   }
 
-  function updateUsbVisualState() {
-    updateEngine();
-    ch12Module.updateVisualState();
-    populateAudioDeviceSelect();
-    syncAudioDialogUI();
+  .channel-strip {
+    min-width: 102px;
+    padding: 0;
   }
+}
 
-  async function syncUsbAudioInterface(autoConnect = true) {
-    if (!usbState.directUsb) {
-      disconnectUsbInterfaceGraph();
-      usbState.label = 'Direct USB dimatikan';
-      updateUsbVisualState();
-      return;
-    }
-
-    if (!navigator.mediaDevices?.enumerateDevices) {
-      usbState.label = 'Browser tidak mendukung mediaDevices';
-      updateUsbVisualState();
-      return;
-    }
-
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const inputs = devices.filter(d => d.kind === 'audioinput');
-      usbState.devices = inputs;
-
-      const candidate = findUsbAudioInput(inputs);
-      if (!candidate) {
-        disconnectUsbInterfaceGraph();
-        usbState.label = 'Interface USB terlepas';
-        updateUsbVisualState();
-        return;
-      }
-
-      const candidateLabel = candidate.label || 'USB Audio Interface';
-      const changed = candidate.deviceId !== usbState.deviceId;
-
-      if (!autoConnect && !usbState.stream) {
-        usbState.label = candidateLabel;
-        updateUsbVisualState();
-        return;
-      }
-
-      if (!changed && usbState.stream && usbState.connected) {
-        wireUsbSplitterToChannels();
-        updateUsbVisualState();
-        return;
-      }
-
-      if (!context) {
-        await startAudio();
-      }
-      if (!context) return;
-
-      disconnectUsbInterfaceGraph();
-
-      const audioConstraints = {
-        deviceId: candidate.deviceId ? { exact: candidate.deviceId } : undefined,
-        echoCancellation: false,
-        noiseSuppression: false,
-        autoGainControl: false,
-        channelCount: 2,
-        latency: usbState.bufferSamples / (context.sampleRate || 48000)
-      };
-
-      if (usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000') {
-        audioConstraints.sampleRate = Number(usbState.sampleRateOverride);
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
-        video: false
-      });
-
-      const track = stream.getAudioTracks()[0];
-      const resolvedLabel = track?.label || candidateLabel;
-
-      track?.addEventListener('ended', () => {
-        usbState.dropouts += 1;
-        disconnectUsbInterfaceGraph();
-        usbState.label = 'Kabel USB terputus';
-        updateUsbVisualState();
-        notify('Koneksi interface USB terputus.');
-      });
-
-      usbState.stream = stream;
-      usbState.sourceNode = context.createMediaStreamSource(stream);
-      usbState.deviceId = candidate.deviceId || 'active';
-      usbState.label = resolvedLabel;
-      usbState.connected = true;
-
-      wireUsbSplitterToChannels();
-      updateUsbVisualState();
-      notify(`Interface USB terhubung: ${resolvedLabel}`);
-    } catch (err) {
-      disconnectUsbInterfaceGraph();
-      usbState.label =
-        err?.name === 'NotAllowedError'
-          ? 'Izin audio/mikrofon diperlukan'
-          : 'Menunggu interface USB';
-      updateUsbVisualState();
-    }
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
-
-  function scheduleUsbSync(autoConnect = true) {
-    clearTimeout(usbState.refreshTimer);
-    usbState.refreshTimer = setTimeout(() => {
-      syncUsbAudioInterface(autoConnect).catch(() => {});
-    }, 120);
-  }
-
-  function pushAudioSettingsToNativeAndController() {
-    const targetRate =
-      usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
-        ? Number(usbState.sampleRateOverride)
-        : context?.sampleRate || 48000;
-
-    const ctrlCfg =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-        ? window.BrowserAudioController.getConfig()
-        : null;
-
-    if (typeof ctrlCfg?.effectiveJitterSec === 'number') {
-      browserPcmJitterTarget = Math.max(0.01, Math.min(1.0, ctrlCfg.effectiveJitterSec));
-    }
-
-    writeSavedMixerSettings({
-      directUsb: usbState.directUsb,
-      preferredDeviceId: usbState.preferredDeviceId,
-      sampleRateOverride: usbState.sampleRateOverride,
-      bufferSamples: usbState.bufferSamples,
-      autoBuffer: usbState.autoBuffer,
-      jitterPreset: browserPcmJitterTarget
-    });
-
-    if (window.AndroidBridge) {
-      const payload = JSON.stringify({
-        directUsb: usbState.directUsb,
-        deviceId: usbState.preferredDeviceId || usbState.deviceId || '',
-        bufferSamples: usbState.bufferSamples,
-        autoBuffer: usbState.autoBuffer,
-        micQueue: ctrlCfg?.micQueue || 'auto',
-        micQueueMultiplier: getActiveMicQueueMultiplier(),
-        sampleRate: targetRate
-      });
-
-      if (typeof window.AndroidBridge.applyAudioSettings === 'function') {
-        try {
-          window.AndroidBridge.applyAudioSettings(payload);
-        } catch (_) {}
-      } else if (typeof window.AndroidBridge.setAudioConfig === 'function') {
-        try {
-          window.AndroidBridge.setAudioConfig(payload);
-        } catch (_) {}
-      }
-    }
-  }
-
-  function applyAudioModesFromController() {
-    const cfg =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-        ? window.BrowserAudioController.getConfig()
-        : null;
-
-    if (!cfg) return;
-
-    const isLightMode = Boolean(cfg.lightMode);
-    const heavyInserts = ['dist', 'mega', 'trem', 'pan'];
-
-    [1, 2, 11].forEach(chId => {
-      const graph = channels.get(chId);
-      heavyInserts.forEach(fxName => {
-        const slot = $(`.insert-slot[data-channel="${chId}"][data-insert="${fxName}"]`);
-        if (isLightMode && slot?.classList.contains('active')) {
-          slot.classList.remove('active');
-        }
-        if (isLightMode && graph?.inserts?.state && fxName in graph.inserts.state) {
-          graph.inserts.state[fxName] = false;
-        }
-      });
-
-      if (isLightMode && graph?.effects && context) {
-        ['chorus', 'harm'].forEach(sendKey => {
-          const sendNode = graph.effects[sendKey];
-          if (sendNode?.gain) {
-            sendNode.gain.setTargetAtTime(0, context.currentTime, 0.004);
-          }
-          const fxSlider = $(`input[type="range"][data-channel="${chId}"][data-fx="${sendKey}"]`);
-          if (fxSlider && Number(fxSlider.value) > 0) {
-            applyEffect(fxSlider, 0);
-          }
-        });
-      }
-
-      if (isLightMode && graph?.inserts?.rebuild) {
-        graph.inserts.rebuild();
-      }
-    });
-
-    if (cfg.liveMode && typeof window.setBrowserJitterPreset === 'function') {
-      window.setBrowserJitterPreset(cfg.effectiveJitterSec);
-    }
-
-    syncShortcutState();
-  }
-
-  async function applyAudioSettings(options = {}) {
-    const devSel = $('#audioDeviceSelect');
-    const srSel = $('#audioSampleRateSelect');
-    const usbToggleEl = $('#audioDirectUsbToggle');
-    const autoToggleEl = $('#audioAutoBufferToggle');
-
-    if (devSel) {
-      usbState.preferredDeviceId = devSel.value;
-    }
-    if (srSel && ['auto', '44100', '48000'].includes(srSel.value)) {
-      usbState.sampleRateOverride = srSel.value;
-    }
-    if (usbToggleEl) {
-      usbState.directUsb = Boolean(usbToggleEl.checked);
-    }
-    if (typeof options.bufferSamples === 'number') {
-      usbState.bufferSamples = options.bufferSamples;
-    }
-    if (typeof options.autoBuffer === 'boolean') {
-      usbState.autoBuffer = options.autoBuffer;
-    } else if (autoToggleEl) {
-      usbState.autoBuffer = Boolean(autoToggleEl.checked);
-    }
-
-    const previousSampleRate = context?.sampleRate || 0;
-    const desiredSampleRate =
-      usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
-        ? Number(usbState.sampleRateOverride)
-        : 0;
-
-    pushAudioSettingsToNativeAndController();
-    applyAudioModesFromController();
-
-    const needsContextRecreate =
-      Boolean(options.recreateContext) ||
-      (context &&
-        context.state !== 'closed' &&
-        desiredSampleRate > 0 &&
-        previousSampleRate !== desiredSampleRate);
-
-    if (needsContextRecreate && context && context.state !== 'closed') {
-      disconnectUsbInterfaceGraph();
-      browserPcmSources.forEach(stopBrowserSourceItem);
-      browserPcmSources = [];
-      browserPcmNextTime = 0;
-      browserPcmActive = false;
-      meterAnimationRunning = false;
-
-      try {
-        await context.close();
-      } catch (_) {}
-      context = null;
-      masterGain = null;
-      browserInputGain = null;
-      masterSplitter = null;
-      masterL = null;
-      masterR = null;
-      playerSource = null;
-      playerBoundEl = null;
-
-      await startAudio();
-    } else if (context && context.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    if (usbState.directUsb) {
-      usbState.deviceId = '';
-      await syncUsbAudioInterface(true);
-    } else {
-      disconnectUsbInterfaceGraph();
-      usbState.label = 'Direct USB dimatikan';
-      updateUsbVisualState();
-    }
-
-    syncAudioDialogUI();
-
-    if (options.showToast) {
-      notify(`Audio: ${usbState.bufferSamples} smp · ${usbState.sampleRateOverride.toUpperCase()}`);
-    }
-  }
-
-  function setGuestPowerButtonState(ch, isOn) {
-    $$(`.guest-power-btn[data-guest-toggle="${ch}"]`).forEach(btn => {
-      btn.classList.toggle('active', Boolean(isOn));
-      btn.textContent = isOn ? 'ON' : 'OFF';
-      btn.setAttribute('aria-pressed', String(Boolean(isOn)));
-    });
-  }
-
-  $$('.guest-power-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const ch = Number(btn.dataset.guestToggle || 11);
-      const wantOn = !btn.classList.contains('active');
-
-      if (wantOn) {
-        if (!context) {
-          await startAudio();
-        }
-        const graph = channels.get(ch);
-        const alreadyConnected = graph?.sources?.some(item => item.kind === 'mic');
-        if (!alreadyConnected) {
-          await connectMic(ch);
-        }
-        const isNowConnected = Boolean(channels.get(ch)?.sources?.some(item => item.kind === 'mic'));
-        setGuestPowerButtonState(ch, isNowConnected);
-      } else {
-        disconnectChannelMic(ch);
-        setGuestPowerButtonState(ch, false);
-        notify('Jalur Guest dimatikan.');
-      }
-    });
-  });
-
-  // --------------------------------------------------
-  // AUDIO DIALOG (TAB "AUDIO" + INTEGRASI AUDIO-DIALOG.JS)
-  // --------------------------------------------------
-
-  function syncAudioDialogUI() {
-    const routes = getChannelRoutesMap();
-    const specEl = $('#audioDirectUsbSpec');
-    const readoutEl = $('#audioBufferReadout');
-    const srEl = $('#audioSampleRateVal');
-    const latEl = $('#audioLatencyVal');
-    const dropEl = $('#audioDropoutsVal');
-    const usbToggleEl = $('#audioDirectUsbToggle');
-    const autoToggleEl = $('#audioAutoBufferToggle');
-    const srSel = $('#audioSampleRateSelect');
-
-    if (usbToggleEl && usbToggleEl.checked !== usbState.directUsb) {
-      usbToggleEl.checked = usbState.directUsb;
-    }
-
-    if (autoToggleEl && autoToggleEl.checked !== usbState.autoBuffer) {
-      autoToggleEl.checked = usbState.autoBuffer;
-    }
-
-    if (srSel && srSel.value !== usbState.sampleRateOverride) {
-      srSel.value = usbState.sampleRateOverride;
-    }
-
-    const rate =
-      usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
-        ? Number(usbState.sampleRateOverride)
-        : context?.sampleRate || 48000;
-
-    const bufferMs = ((usbState.bufferSamples / rate) * 1000).toFixed(1);
-    const baseLatMs = (context?.baseLatency || 0) * 1000;
-    const totalLatencyMs = Math.max(2, Math.round((usbState.bufferSamples / rate) * 1000 * 2 + baseLatMs));
-
-    if (specEl) {
-      specEl.textContent = usbState.connected
-        ? `${usbState.label} · ${rate} Hz · CH1=${routes[1]} CH2=${routes[2]}`
-        : usbState.label;
-    }
-
-    $$('#audioBufferGroup .buffer-btn').forEach(btn => {
-      btn.classList.toggle('active', Number(btn.dataset.buffer) === usbState.bufferSamples);
-    });
-
-    if (readoutEl && !readoutEl.closest('#audioBufferModeGroup')) {
-      const modeText = usbState.directUsb ? 'Direct USB' : 'System Audio';
-      if (
-        window.BrowserAudioController &&
-        typeof window.BrowserAudioController.getConfig === 'function'
-      ) {
-        const bCfg = window.BrowserAudioController.getConfig();
-        const bMs = (bCfg.effectiveJitterSec * 1000).toFixed(1);
-        readoutEl.textContent =
-          `In use: ${usbState.bufferSamples} sample (${bufferMs} ms) · ${modeText} · Browser CH3: ${bMs} ms (${bCfg.bufferMode})`;
-      } else {
-        readoutEl.textContent = `In use: ${usbState.bufferSamples} sample (${bufferMs} ms) · ${modeText}`;
-      }
-    }
-
-    if (srEl) {
-      srEl.textContent = `${(rate / 1000).toFixed(rate % 1000 === 0 ? 0 : 1)} kHz`;
-    }
-
-    if (latEl) {
-      latEl.textContent = `${totalLatencyMs} ms`;
-    }
-
-    if (dropEl) {
-      dropEl.textContent = String(usbState.dropouts);
-    }
-  }
-
-  window.onNativeUsbAudioChanged = function (info) {
-    if (!info) return;
-    const specEl = $('#audioDirectUsbSpec');
-    const srEl = $('#audioSampleRateVal');
-
-    if (info.hasUsb && info.deviceName) {
-      usbState.label = info.deviceName;
-      if (specEl) {
-        specEl.textContent = `${info.deviceName} · ${info.sampleRate || 48000} Hz · Native USB`;
-      }
-    } else if (info.hasWired && !usbState.connected) {
-      usbState.label = 'Wired Headset terdeteksi · Low Latency';
-      if (specEl) {
-        specEl.textContent = usbState.label;
-      }
-    }
-
-    if (srEl && info.sampleRate) {
-      const khz = info.sampleRate / 1000;
-      srEl.textContent = `${Number.isInteger(khz) ? khz : khz.toFixed(1)} kHz`;
-    }
-
-    updateEngine();
-    if (usbState.directUsb) {
-      scheduleUsbSync(true);
-    } else {
-      syncAudioDialogUI();
-    }
-  };
-
-  const audioTabBtn = $('.top-tab[data-tab="audio"]');
-  const audioDialog = $('#audioDialog');
-
-  audioTabBtn?.addEventListener('click', async () => {
-    $$('.top-tab-bar .top-tab').forEach(t => t.classList.toggle('active', t === audioTabBtn));
-    await syncUsbAudioInterface(usbState.directUsb);
-    syncAudioDialogUI();
-    audioDialog?.showModal();
-  });
-
-  $('#closeAudioButton')?.addEventListener('click', () => {
-    audioDialog?.close();
-  });
-
-  $('#applyAudioButton')?.addEventListener('click', async () => {
-    await applyAudioSettings({ showToast: true });
-    audioDialog?.close();
-  });
-
-  $('#audioDirectUsbToggle')?.addEventListener('change', async e => {
-    usbState.directUsb = Boolean(e.target.checked);
-    await applyAudioSettings({ showToast: false });
-  });
-
-  $('#audioDeviceSelect')?.addEventListener('change', async e => {
-    usbState.preferredDeviceId = e.target.value;
-    await applyAudioSettings({ showToast: false });
-  });
-
-  $('#audioSampleRateSelect')?.addEventListener('change', async e => {
-    usbState.sampleRateOverride = e.target.value;
-    await applyAudioSettings({ recreateContext: true, showToast: false });
-  });
-
-  $$('#audioBufferGroup .buffer-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const nextBuf = Number(btn.dataset.buffer) || 128;
-      await applyAudioSettings({
-        bufferSamples: nextBuf,
-        autoBuffer: false,
-        showToast: false
-      });
-    });
-  });
-
-  $('#audioAutoBufferToggle')?.addEventListener('change', async e => {
-    const autoOn = Boolean(e.target.checked);
-    const nextBuf = autoOn ? (usbState.connected ? 128 : 256) : usbState.bufferSamples;
-    await applyAudioSettings({
-      bufferSamples: nextBuf,
-      autoBuffer: autoOn,
-      showToast: false
-    });
-  });
-
-  $('#runLatencyTestButton')?.addEventListener('click', async () => {
-    if (!context) {
-      await startAudio();
-    }
-    if (context?.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-    if (!context || !masterGain) return;
-
-    const statusEl = $('#audioLatencyTestStatus');
-    if (statusEl) statusEl.textContent = 'Mengirim 4 pulsa tick...';
-
-    const t0 = performance.now();
-    for (let i = 0; i < 4; i++) {
-      const osc = context.createOscillator();
-      const g = context.createGain();
-      osc.frequency.value = 1200;
-      g.gain.value = 0.08;
-      osc.connect(g);
-      g.connect(masterGain);
-
-      const startAt = context.currentTime + i * 0.14;
-      osc.start(startAt);
-      osc.stop(startAt + 0.03);
-    }
-
-    setTimeout(() => {
-      const roundTripMs = Math.max(2, Math.round(performance.now() - t0 - 420));
-      const latEl = $('#audioLatencyVal');
-      if (latEl) latEl.textContent = `${roundTripMs} ms`;
-      if (statusEl) statusEl.textContent = `Selesai · Estimasi round-trip: ${roundTripMs} ms`;
-    }, 620);
-  });
-
-  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
-    if (usbState.directUsb) {
-      scheduleUsbSync(true);
-    } else {
-      syncAudioDialogUI();
-    }
-    if (document.visibilityState === 'visible' && mixerAutoResumeEnabled) {
-      window.refreshAudioOutputRoute().catch(() => {});
-    }
-  });
-
-  function resumeContextIfSuspended() {
-    if (context && context.state === 'suspended') {
-      context.resume().catch(() => {});
-    }
-  }
-
-  // --------------------------------------------------
-  // EXPORT / IMPORT MIXER STATE
-  // --------------------------------------------------
-
-  window.exportMixerState = function () {
-    const rs = getRouteState();
-    const ctrlCfg =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-        ? window.BrowserAudioController.getConfig()
-        : null;
-
-    const currentRoutes = { ...getChannelRoutesMap() };
-
-    const snapshot = {
-      version: 1,
-      inputRoute: rs?.getActiveInputRoute?.() || currentRoutes[1] || '1',
-      channelRoutes: currentRoutes,
-      bufferSamples: usbState.bufferSamples,
-      autoBuffer: usbState.autoBuffer,
-      sampleRateOverride: usbState.sampleRateOverride,
-      directUsb: usbState.directUsb,
-      micQueue: ctrlCfg?.micQueue || 'auto',
-      channels: {}
-    };
-
-    for (const n of [...activeChannelIds, 5]) {
-      const fader = $(`.channel-fader[data-channel="${n}"]`);
-      const pan = $(`.channel-strip[data-channel="${n}"] [data-pan], [data-pan="${n}"]`);
-      const graph = channels.get(n);
-
-      snapshot.channels[n] = {
-        level: Number(fader?.value ?? graph?.level ?? defaults[n]?.level ?? 78),
-        pan: Number(pan?.value ?? 0),
-        mute: Boolean(graph?.mute),
-        solo: Boolean(graph?.solo),
-        inserts: graph?.inserts?.state ? { ...graph.inserts.state } : undefined
-      };
-    }
-
-    return snapshot;
-  };
-
-  window.importMixerState = function (snapshot) {
-    if (!snapshot || typeof snapshot !== 'object') return false;
-    const rs = getRouteState();
-
-    if (snapshot.channelRoutes && typeof snapshot.channelRoutes === 'object') {
-      if (snapshot.channelRoutes[1] && typeof rs?.setChannelInputRoute === 'function') {
-        rs.setChannelInputRoute(1, snapshot.channelRoutes[1], true);
-      }
-      if (snapshot.channelRoutes[2] && typeof rs?.setChannelInputRoute === 'function') {
-        rs.setChannelInputRoute(2, snapshot.channelRoutes[2], true);
-      }
-      rs?.syncRouteSelectsUI?.();
-    } else if (snapshot.inputRoute && ['1', '2', '1+2'].includes(rs?.normalizeInputRoute?.(snapshot.inputRoute) || '')) {
-      setInputRoute(snapshot.inputRoute, true);
-    }
-
-    if (snapshot.bufferSamples) {
-      usbState.bufferSamples = Number(snapshot.bufferSamples) || 128;
-    }
-    if (typeof snapshot.autoBuffer === 'boolean') {
-      usbState.autoBuffer = snapshot.autoBuffer;
-    }
-    if (snapshot.sampleRateOverride && ['auto', '44100', '48000'].includes(String(snapshot.sampleRateOverride))) {
-      usbState.sampleRateOverride = String(snapshot.sampleRateOverride);
-    }
-    if (typeof snapshot.directUsb === 'boolean') {
-      usbState.directUsb = snapshot.directUsb;
-    }
-    if (snapshot.micQueue && window.BrowserAudioController && typeof window.BrowserAudioController.configure === 'function') {
-      window.BrowserAudioController.configure({ micQueue: snapshot.micQueue });
-    }
-    pushAudioSettingsToNativeAndController();
-
-    if (snapshot.channels && typeof snapshot.channels === 'object') {
-      Object.entries(snapshot.channels).forEach(([chKey, cfg]) => {
-        const n = Number(chKey);
-        if (!Number.isFinite(n)) return;
-
-        if (typeof cfg.level === 'number') {
-          const fader = $(`.channel-fader[data-channel="${n}"]`);
-          if (fader) fader.value = String(cfg.level);
-          applyLevel(n, cfg.level);
-        }
-
-        if (typeof cfg.pan === 'number') {
-          const strip = $(`.channel-strip[data-channel="${n}"]`);
-          const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
-          if (pan) {
-            pan.value = String(cfg.pan);
-            updatePan(pan);
-          }
-        }
-
-        const graph = channels.get(n);
-        if (graph) {
-          graph.mute = Boolean(cfg.mute);
-          graph.solo = Boolean(cfg.solo);
-          const strip = $(`.channel-strip[data-channel="${n}"]`);
-          $('.mute-toggle', strip)?.classList.toggle('active', graph.mute);
-          $('.solo-toggle', strip)?.classList.toggle('active', graph.solo);
-
-          if (cfg.inserts && graph.inserts?.state) {
-            Object.entries(cfg.inserts).forEach(([insKey, enabled]) => {
-              if (insKey in graph.inserts.state) {
-                graph.inserts.state[insKey] = Boolean(enabled);
-                $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)
-                  ?.classList.toggle('active', Boolean(enabled));
-              }
-            });
-            graph.inserts.rebuild();
-          }
-        }
-      });
-    }
-
-    refreshChannelGains();
-    masterOutputGain();
-    syncShortcutState();
-    syncAudioDialogUI();
-    notify('Preset state mixer berhasil dimuat.');
-    return true;
-  };
-
-  function triggerAutoStartAudio() {
-    pushAudioSettingsToNativeAndController();
-    applyAudioModesFromController();
-    ch12Module.autoEnable(false).catch(() => {});
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', triggerAutoStartAudio, { once: true });
-  } else {
-    triggerAutoStartAudio();
-  }
-
-  document.addEventListener('pointerdown', resumeContextIfSuspended, { passive: true });
-  document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
-
-  $('#audioStart')?.addEventListener('click', startAudio);
-
-  $('#helpButton')?.addEventListener('click', () => {
-    $('#helpDialog')?.showModal();
-  });
-
-  $('#resetButton')?.addEventListener('click', () => {
-    stopPadPlayback();
-    getRouteState()?.resetRouteAndViewState?.();
-
-    if (window.BrowserAudioController && typeof window.BrowserAudioController.resetToDefaults === 'function') {
-      window.BrowserAudioController.resetToDefaults();
-      applyAudioModesFromController();
-    }
-
-    for (const ch of micChannelIds) {
-      disconnectChannelMic(ch);
-    }
-    setGuestPowerButtonState(11, false);
-
-    for (const n of [...activeChannelIds, 5]) {
-      const strip = $(`.channel-strip[data-channel="${n}"]`);
-      const fader = $(`.channel-fader[data-channel="${n}"]`);
-
-      if (strip && fader) {
-        fader.value = defaults[n].level;
-        applyLevel(n, fader.value);
-        strip.querySelectorAll('.mix-toggle').forEach(button => {
-          button.classList.remove('active');
-        });
-      }
-
-      const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
-      if (pan) {
-        pan.value = 0;
-        updatePan(pan);
-      }
-
-      const graph = channels.get(n);
-      if (graph) {
-        graph.mute = false;
-        graph.solo = false;
-      }
-
-      if (ch12Module.ids.includes(n)) {
-        for (const [effect, value] of Object.entries(defaults[n].effects)) {
-          const control = $(`[data-fx="${effect}"][data-channel="${n}"]`);
-          if (control) {
-            applyEffect(control, value);
-          }
-        }
-        if (graph?.inserts) {
-          for (const insKey of Object.keys(graph.inserts.state)) {
-            graph.inserts.state[insKey] = false;
-            const slotBtn = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
-            if (slotBtn) slotBtn.classList.remove('active');
-          }
-          graph.inserts.rebuild();
-        }
-      }
-
-      if ((n === 3 || n === 4) && graph?.inserts && defaults[n].inserts) {
-        for (const [insKey, insVal] of Object.entries(defaults[n].inserts)) {
-          graph.inserts.state[insKey] = insVal;
-          const slotBtn = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
-          if (slotBtn) {
-            slotBtn.classList.toggle('active', insVal);
-          }
-        }
-        graph.inserts.rebuild();
-      }
-    }
-
-    currentDuckDepth = 0;
-    wireUsbSplitterToChannels();
-    pushChannel3ToBrowser(defaults[3].level);
-    refreshChannelGains();
-    masterOutputGain();
-    syncShortcutState();
-    syncAudioDialogUI();
-
-    notify('Semua level dan efek dikembalikan ke pengaturan awal.');
-  });
-
-  initCapOnlyFaders();
-
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
-    if (input.dataset.panBound === '1') return;
-    input.dataset.panBound = '1';
-
-    const wrap = input.closest('.pan-slider-wrap') || input.parentElement;
-    let activePointerId = null;
-
-    const setPanFromClientX = clientX => {
-      if (!wrap) return;
-      const rect = wrap.getBoundingClientRect();
-      if (rect.width <= 0) return;
-
-      const thumbPad = 6;
-      const usableWidth = Math.max(1, rect.width - thumbPad * 2);
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPad) / usableWidth));
-      const panValue = Math.round(ratio * 200 - 100);
-
-      input.value = String(panValue);
-      updatePan(input);
-    };
-
-    updatePan(input);
-
-    input.addEventListener('input', () => {
-      updatePan(input);
-    });
-
-    wrap?.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      e.preventDefault();
-      try {
-        wrap.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-      setPanFromClientX(e.clientX);
-    });
-
-    wrap?.addEventListener('pointermove', e => {
-      if (activePointerId === e.pointerId) setPanFromClientX(e.clientX);
-    });
-
-    const releasePan = e => {
-      if (activePointerId === e.pointerId) {
-        activePointerId = null;
-        try {
-          wrap.releasePointerCapture?.(e.pointerId);
-        } catch (_) {}
-      }
-    };
-
-    wrap?.addEventListener('pointerup', releasePan);
-    wrap?.addEventListener('pointercancel', releasePan);
-
-    wrap?.addEventListener('dblclick', () => {
-      input.value = '0';
-      updatePan(input);
-    });
-  });
-
-  $$('.knob-control').forEach(control => {
-    const input = $('input[type="range"][data-fx]', control);
-    if (!input || control.dataset.knobBound === '1') return;
-    control.dataset.knobBound = '1';
-
-    const ch = Number(input.dataset.channel);
-    const fx = input.dataset.fx;
-    applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
-
-    let activePointerId = null;
-    let lastX = 0;
-    let lastY = 0;
-    let currentFloatVal = Number(input.value || 0);
-
-    const syncFromInput = () => {
-      currentFloatVal = Number(input.value || 0);
-      applyFxToRoute(fx, currentFloatVal, ch);
-    };
-
-    input.addEventListener('input', syncFromInput);
-    input.addEventListener('change', syncFromInput);
-
-    control.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      currentFloatVal = Number(input.value || 0);
-      try {
-        control.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-    });
-
-    control.addEventListener('pointermove', e => {
-      if (activePointerId !== e.pointerId) return;
-
-      const dx = e.clientX - lastX;
-      const dy = lastY - e.clientY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-
-      const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
-      const span = Number(input.max || 100) - Number(input.min || 0);
-      const stepPerPx = span / 150;
-
-      const minVal = Number(input.min || 0);
-      const maxVal = Number(input.max || 100);
-      currentFloatVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * stepPerPx));
-
-      applyFxToRoute(fx, currentFloatVal, ch);
-    });
-
-    const endDrag = e => {
-      if (activePointerId === e.pointerId) {
-        activePointerId = null;
-        try {
-          control.releasePointerCapture?.(e.pointerId);
-        } catch (_) {}
-      }
-    };
-
-    control.addEventListener('pointerup', endDrag);
-    control.addEventListener('pointercancel', endDrag);
-  });
-
-  $$('.mix-toggle').forEach(button => {
-    if (button.dataset.mixBound === '1') return;
-    button.dataset.mixBound = '1';
-
-    button.addEventListener('click', () => {
-      const n = Number(button.dataset.channel);
-      const graph = channels.get(n);
-
-      button.classList.toggle('active');
-
-      if (n === 5) {
-        masterOutputGain();
-        syncShortcutState();
-        return;
-      }
-
-      if (!graph) {
-        syncShortcutState();
-        return;
-      }
-
-      if (button.dataset.toggle === 'mute') {
-        graph.mute = button.classList.contains('active');
-      } else {
-        graph.solo = button.classList.contains('active');
-      }
-
-      refreshChannelGains();
-      syncShortcutState();
-    });
-  });
-
-  $$('.insert-slot').forEach(button => {
-    if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
-    button.dataset.insertBound = '1';
-
-    button.addEventListener('click', async () => {
-      if (!context) {
-        await startAudio();
-      }
-
-      const n = Number(button.dataset.channel);
-      const key = button.dataset.insert;
-
-      if (ch12Module.ids.includes(n) && getTargetsForChannel(n).length > 1) {
-        const nextState = !button.classList.contains('active');
-        await toggleInsertOnRoute(key, nextState, n);
-        return;
-      }
-
-      const graph = channels.get(n);
-      button.classList.toggle('active');
-      const isActive = button.classList.contains('active');
-
-      if (graph?.inserts && key in graph.inserts.state) {
-        graph.inserts.state[key] = isActive;
-        graph.inserts.rebuild();
-      }
-
-      syncShortcutState();
-    });
-  });
-
-  $$('[data-action="mic"]').forEach(button => {
-    if (button.dataset.micBound === '1') return;
-    button.dataset.micBound = '1';
-    button.addEventListener('click', () => {
-      const ch = Number(button.dataset.channel);
-      if (micChannelIds.includes(ch)) {
-        connectMic(ch);
-      }
-    });
-  });
-
-  $('#openBrowserModal')?.addEventListener('click', async () => {
-    if (!context) {
-      await startAudio();
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.openBrowser === 'function') {
-      window.AndroidBridge.openBrowser('https://m.youtube.com');
-    } else {
-      notify('Fitur In-App Browser tersedia pada aplikasi Android.');
-    }
-  });
-
-  $('#audioFile')?.addEventListener('change', event => {
-    const file = event.target.files?.[0];
-    if (!file || !player) return;
-
-    if (playerUrl) {
-      URL.revokeObjectURL(playerUrl);
-    }
-
-    playerUrl = URL.createObjectURL(file);
-    player.src = playerUrl;
-    player.load();
-    ensurePlayerConnected();
-
-    const fileNameEl = $('#fileName');
-    const playerStateEl = $('#playerState');
-    const playerProgressEl = $('#playerProgress');
-
-    if (fileNameEl) fileNameEl.textContent = file.name;
-    if (playerStateEl) playerStateEl.textContent = 'FILE LOADED';
-    if (playerProgressEl) playerProgressEl.style.width = '0%';
-
-    notify(`${file.name} berhasil dimuat ke player (Channel 4).`);
-  });
-
-  $('#playPlayer')?.addEventListener('click', async () => {
-    if (!player) return;
-
-    if (!player.src) {
-      notify('Pilih file audio terlebih dahulu.');
-      $('#audioFile')?.click();
-      return;
-    }
-
-    if (!context) {
-      await startAudio();
-    } else {
-      ensurePlayerConnected();
-    }
-
-    try {
-      const playPlayer = $('#playPlayer');
-      const playerState = $('#playerState');
-
-      if (player.paused) {
-        await player.play();
-        if (playPlayer) playPlayer.textContent = 'Ⅱ';
-        if (playerState) playerState.textContent = 'PLAYING';
-      } else {
-        player.pause();
-        if (playPlayer) playPlayer.textContent = '▶';
-        if (playerState) playerState.textContent = 'PAUSED';
-      }
-    } catch (error) {
-      console.error(error);
-      notify('Audio tidak dapat diputar. Periksa format file.');
-    }
-  });
-
-  $('#stopPlayer')?.addEventListener('click', stopPlayer);
-
-  if (player) {
-    player.addEventListener('timeupdate', () => {
-      const playerProgress = $('#playerProgress');
-      const currentTime = $('#currentTime');
-
-      if (playerProgress) {
-        playerProgress.style.width = `${player.duration ? (player.currentTime / player.duration) * 100 : 0}%`;
-      }
-
-      if (currentTime) {
-        currentTime.textContent = timeText(player.currentTime);
-      }
-    });
-
-    player.addEventListener('loadedmetadata', () => {
-      const durationEl = $('#duration');
-      if (durationEl) {
-        durationEl.textContent = timeText(player.duration);
-      }
-    });
-
-    player.addEventListener('ended', () => {
-      const playPlayer = $('#playPlayer');
-      const playerState = $('#playerState');
-
-      if (playPlayer) playPlayer.textContent = '▶';
-      if (playerState) playerState.textContent = 'PLAYBACK COMPLETE';
-    });
-  }
-
-  for (const n of [...activeChannelIds, 5]) {
-    const faderInput = $(`.channel-fader[data-channel="${n}"]`);
-    if (faderInput) {
-      setFader(n, faderInput.value);
-    }
-  }
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => updatePan(input));
-
-  // --------------------------------------------------
-  // VISIBILITY & CLEANUP
-  // --------------------------------------------------
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && mixerAutoResumeEnabled) {
-      window.refreshAudioOutputRoute().catch(() => {});
-    }
-  });
-
-  window.addEventListener('pagehide', () => {
-    clearTimeout(usbState.refreshTimer);
-    getRouteState()?.closeBottomLabelEditor?.();
-    window.stopBrowserPcm();
-    stopPadPlayback();
-    disconnectUsbInterfaceGraph();
-
-    if (padUrl) {
-      URL.revokeObjectURL(padUrl);
-      padUrl = null;
-    }
-
-    for (const ch of micChannelIds) {
-      disconnectChannelMic(ch);
-    }
-
-    if (playerUrl) {
-      URL.revokeObjectURL(playerUrl);
-      playerUrl = null;
-    }
-
-    if (context && context.state !== 'closed') {
-      context.close().catch(() => {});
-    }
-  });
-
-  function getAudioDiagnostics() {
-    const ctx = context;
-    const sampleRate =
-      usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
-        ? Number(usbState.sampleRateOverride)
-        : ctx?.sampleRate || 48000;
-
-    const burstFrames = usbState.bufferSamples || 128;
-    const effectiveJitterSec =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getEffectiveJitterSec === 'function'
-        ? window.BrowserAudioController.getEffectiveJitterSec()
-        : browserPcmJitterTarget;
-
-    const bufferFrames = Math.max(
-      burstFrames,
-      Math.round(effectiveJitterSec * sampleRate)
-    );
-    const bufferMs = ((bufferFrames / sampleRate) * 1000).toFixed(1);
-    const baseLatMs = ((ctx?.baseLatency || 0) * 1000).toFixed(2);
-    const totalLatMs = Math.max(
-      2,
-      Math.round((burstFrames / sampleRate) * 1000 * 2 + (ctx?.baseLatency || 0) * 1000)
-    );
-
-    const chLevelPct = n => {
-      const fader = $(`.channel-fader[data-channel="${n}"]`);
-      const g = channels.get(n);
-      if (g?.mute) return 0;
-      return Math.max(0, Math.min(100, Math.round(Number(fader?.value ?? g?.level ?? 0))));
-    };
-
-    const ctrlCfg =
-      window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
-        ? window.BrowserAudioController.getConfig()
-        : null;
-
-    return {
-      running: ctx?.state === 'running',
-      sampleRate,
-      inputChannels: usbState.connected ? 2 : 1,
-      burstFrames,
-      bufferFrames,
-      bufferMs,
-      dropouts: usbState.dropouts || 0,
-      latencyMs: totalLatMs,
-      engineAppMs: Number(baseLatMs) > 0 ? `${baseLatMs} ms` : `${((burstFrames / sampleRate) * 1000).toFixed(2)} ms`,
-      mmapStatus: window.AndroidBridge ? 'bridge' : 'no / no',
-      loadSummary: `Mic 1 ${chLevelPct(1)}% / Mic 2 ${chLevelPct(2)}% / Browser ${chLevelPct(3)}% / Player ${chLevelPct(4)}% / Master ${chLevelPct(5)}%`,
-      usbStatus: usbState.connected
-        ? `Terhubung (${usbState.label}) · dropouts ${usbState.dropouts || 0}`
-        : `${usbState.label} · dropouts ${usbState.dropouts || 0}`,
-      cpuStatus: `${String(ctrlCfg?.cpuPriority || 'max').toUpperCase()} · ${ctrlCfg?.lightMode ? 'Light ON' : 'Normal'}`
-    };
-  }
-
-  window.__sigitalllPadCore = {
-    notify,
-    startAudio,
-    getContext: () => context,
-    channels,
-    applyLevel,
-    setFader,
-    applyEffect,
-    applyFxToRoute,
-    toggleInsertOnRoute,
-    refreshChannelGains,
-    setInputRoute,
-    wireUsbSplitterToChannels,
-    syncAudioDialogUI,
-    applyAudioSettings,
-    applyAudioModesFromController,
-    getAudioDiagnostics
-  };
-})();
+}
