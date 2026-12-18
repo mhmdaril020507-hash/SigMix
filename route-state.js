@@ -5,6 +5,8 @@
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
   const BOTTOM_LABEL_STORAGE_KEY = 'sigitalll_channel_bottom_labels_v1';
+  const MAX_ACTIVE_DOCK_BARS = 3;
+
   const defaultBottomLabels = new WeakMap();
   let activeBottomLabelEditor = null;
   let cleanupBottomLabelEditor = null;
@@ -26,6 +28,9 @@
   let activeInputRoute = '1';
   let mixerPageHidden = false;
   let shortcutKeyOffset = 0;
+
+  const activeDockBars = [];
+  const hiddenDockBarContents = new Set();
 
   function notify(message) {
     const core = window.__sigitalllPadCore;
@@ -182,38 +187,148 @@
     updateKeyResetLabel();
   }
 
+  function ensureDockPermanent() {
+    const dock = $('#channelBottomDock');
+    if (!dock) return;
+    dock.hidden = false;
+    dock.style.display = 'flex';
+    dock.style.visibility = 'visible';
+    dock.style.opacity = '1';
+  }
+
+  function getDockKey(btn, index = 0) {
+    return btn?.dataset?.dockTab || btn?.id || `dock-${index}`;
+  }
+
+  function getDockContentTarget(btn) {
+    const tabKey = btn?.dataset?.dockTab || '';
+    if (tabKey === 'show') {
+      return $('#quickShortcutPanel');
+    }
+    if (tabKey === 'pad') {
+      return $('#padDetailPanel') || $('.channel-strip[data-channel="6"]');
+    }
+    if (tabKey === 'kontrol') {
+      return $('.channel-grid');
+    }
+    if (tabKey === 'sglink') {
+      return $('.channel-strip[data-channel="3"]');
+    }
+    if (tabKey === 'account') {
+      return $('#settingsDialog') || $('#openSettingsButton');
+    }
+    const selector = btn?.dataset?.scrollTarget;
+    return selector ? $(selector) : null;
+  }
+
+  function applyDockContentVisibility(btn, index = 0) {
+    if (!btn) return;
+    const key = getDockKey(btn, index);
+    const isContentHidden = hiddenDockBarContents.has(key);
+    btn.classList.toggle('bar-content-hidden', isContentHidden);
+
+    if (btn.id === 'dockHideToggleBtn') {
+      mixerPageHidden = isContentHidden;
+      const panel = $('#quickShortcutPanel');
+      const hideIcon = $('#dockHideIcon');
+      const hideLabel = $('#dockHideLabel');
+
+      if (panel) {
+        panel.hidden = isContentHidden;
+      }
+      btn.setAttribute('aria-expanded', String(!isContentHidden));
+      if (hideIcon) {
+        hideIcon.textContent = isContentHidden ? '▲' : '▼';
+      }
+      if (hideLabel) {
+        hideLabel.textContent = isContentHidden ? 'Show' : 'Hide';
+      }
+      if (!isContentHidden) {
+        syncShortcutPanelState();
+      }
+      ensureDockPermanent();
+      return;
+    }
+
+    const target = getDockContentTarget(btn);
+    if (target && target.tagName !== 'DIALOG') {
+      target.hidden = isContentHidden;
+      target.style.display = isContentHidden ? 'none' : '';
+    }
+    ensureDockPermanent();
+  }
+
+  function setActiveDockBar(btn, allButtons, index = 0) {
+    if (!btn) return;
+    const key = getDockKey(btn, index);
+    const existingIdx = activeDockBars.indexOf(key);
+
+    if (existingIdx !== -1) {
+      activeDockBars.splice(existingIdx, 1);
+    } else {
+      activeDockBars.push(key);
+      while (activeDockBars.length > MAX_ACTIVE_DOCK_BARS) {
+        activeDockBars.shift();
+      }
+    }
+
+    if (activeDockBars.length === 0) {
+      activeDockBars.push(key);
+    }
+
+    allButtons.forEach((b, idx) => {
+      const bKey = getDockKey(b, idx);
+      b.classList.toggle('active', activeDockBars.includes(bKey));
+    });
+  }
+
+  function toggleDockBarContent(btn, index = 0, forceHidden = null) {
+    if (!btn) return;
+    const key = getDockKey(btn, index);
+    const nextHidden = typeof forceHidden === 'boolean'
+      ? Boolean(forceHidden)
+      : !hiddenDockBarContents.has(key);
+
+    if (nextHidden) {
+      hiddenDockBarContents.add(key);
+    } else {
+      hiddenDockBarContents.delete(key);
+    }
+
+    applyDockContentVisibility(btn, index);
+    notify(
+      nextHidden
+        ? `Halaman bar "${btn.textContent.trim()}" disembunyikan (2x klik untuk menampilkan).`
+        : `Halaman bar "${btn.textContent.trim()}" ditampilkan.`
+    );
+  }
+
   function setMixerHiddenState(hidden) {
+    const hideBtn = $('#dockHideToggleBtn');
+    const dockButtons = $$('.dock-tab-btn');
+    const idx = hideBtn ? dockButtons.indexOf(hideBtn) : -1;
+    const key = hideBtn ? getDockKey(hideBtn, idx) : 'show';
+
     mixerPageHidden = Boolean(hidden);
+    if (mixerPageHidden) {
+      hiddenDockBarContents.add(key);
+    } else {
+      hiddenDockBarContents.delete(key);
+    }
 
     const shell = $('.app-shell');
-    const panel = $('#quickShortcutPanel');
-    const hideBtn = $('#dockHideToggleBtn');
-    const hideIcon = $('#dockHideIcon');
-    const hideLabel = $('#dockHideLabel');
-
     if (shell) {
       shell.classList.toggle('mixer-hidden', mixerPageHidden);
     }
 
-    if (panel) {
-      panel.hidden = !mixerPageHidden;
-    }
-
     if (hideBtn) {
-      hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
+      applyDockContentVisibility(hideBtn, idx);
+    } else {
+      const panel = $('#quickShortcutPanel');
+      if (panel) panel.hidden = !mixerPageHidden;
     }
 
-    if (hideIcon) {
-      hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
-    }
-
-    if (hideLabel) {
-      hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
-    }
-
-    if (mixerPageHidden) {
-      syncShortcutPanelState();
-    }
+    ensureDockPermanent();
   }
 
   function getEditableLabelKey(el, index) {
@@ -459,6 +574,8 @@
   }
 
   function initBottomDockAndLabels() {
+    ensureDockPermanent();
+
     try {
       const raw = localStorage.getItem(BOTTOM_LABEL_STORAGE_KEY);
       if (raw) {
@@ -476,18 +593,58 @@
       }
     } catch (_) {}
 
-    const dockButtons = $$('.dock-tab-btn:not(#dockHideToggleBtn)');
-    dockButtons.forEach(btn => {
+    const dockButtons = $$('.dock-tab-btn');
+
+    if (activeDockBars.length === 0) {
+      dockButtons.forEach((b, idx) => {
+        if (b.classList.contains('active') && activeDockBars.length < MAX_ACTIVE_DOCK_BARS) {
+          activeDockBars.push(getDockKey(b, idx));
+        }
+      });
+      if (activeDockBars.length === 0 && dockButtons[0]) {
+        activeDockBars.push(getDockKey(dockButtons[0], 0));
+      }
+    }
+
+    dockButtons.forEach((btn, idx) => {
+      const key = getDockKey(btn, idx);
+      btn.classList.toggle('active', activeDockBars.includes(key));
+      applyDockContentVisibility(btn, idx);
+
       if (btn.dataset.dockBound === '1') return;
       btn.dataset.dockBound = '1';
-      btn.addEventListener('click', () => {
-        dockButtons.forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
 
-        const selector = btn.dataset.scrollTarget;
-        if (selector) {
-          $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      let singleClickTimer = null;
+
+      btn.addEventListener('click', e => {
+        if (btn.id === 'dockHideToggleBtn') {
+          e.preventDefault();
         }
+        clearTimeout(singleClickTimer);
+        singleClickTimer = setTimeout(() => {
+          setActiveDockBar(btn, dockButtons, idx);
+
+          if (btn.id === 'dockHideToggleBtn') {
+            const nextHidden = !hiddenDockBarContents.has(key);
+            if (nextHidden) hiddenDockBarContents.add(key);
+            else hiddenDockBarContents.delete(key);
+            applyDockContentVisibility(btn, idx);
+            return;
+          }
+
+          const selector = btn.dataset.scrollTarget;
+          if (selector) {
+            $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+          }
+        }, 180);
+      });
+
+      btn.addEventListener('dblclick', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearTimeout(singleClickTimer);
+        setActiveDockBar(btn, dockButtons, idx);
+        toggleDockBarContent(btn, idx);
       });
     });
 
@@ -519,14 +676,7 @@
 
   function initBottomHideToggle() {
     const core = window.__sigitalllPadCore;
-    const hideBtn = $('#dockHideToggleBtn');
-    if (hideBtn && hideBtn.dataset.hideBound !== '1') {
-      hideBtn.dataset.hideBound = '1';
-      hideBtn.addEventListener('click', e => {
-        e.preventDefault();
-        setMixerHiddenState(!mixerPageHidden);
-      });
-    }
+    ensureDockPermanent();
 
     $$('[data-shortcut-toggle-mute]').forEach(btn => {
       if (btn.dataset.shortcutBound === '1') return;
@@ -663,10 +813,20 @@
 
   function resetRouteAndViewState() {
     closeBottomLabelEditor();
+    hiddenDockBarContents.clear();
+    activeDockBars.length = 0;
+    $$('.dock-tab-btn').forEach((btn, idx) => {
+      applyDockContentVisibility(btn, idx);
+      btn.classList.toggle('active', idx === 0);
+    });
+    if ($$('.dock-tab-btn')[0]) {
+      activeDockBars.push(getDockKey($$('.dock-tab-btn')[0], 0));
+    }
     setMixerHiddenState(false);
     shortcutKeyOffset = 0;
     setInputRoute('1', true);
     syncShortcutPanelState();
+    ensureDockPermanent();
   }
 
   function initRouteStateModule() {
@@ -687,6 +847,8 @@
     setMixerHiddenState,
     isMixerHidden: () => mixerPageHidden,
     getShortcutKeyOffset: () => shortcutKeyOffset,
+    getActiveDockBars: () => [...activeDockBars],
+    toggleDockBarContent,
     syncShortcutPanelState,
     closeBottomLabelEditor,
     resetRouteAndViewState
