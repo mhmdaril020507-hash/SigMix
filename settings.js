@@ -4,6 +4,8 @@
   const STORAGE_KEY = 'sigitalll_mixer_settings_v1';
   const USB_PROFILES_KEY = 'sigitalll_usb_profiles_v1';
   const MAX_BROWSER_GAIN = 2.5;
+  const MIN_SPLIT_WEIGHT = 0.15;
+  const MAX_SPLIT_WEIGHT = 0.85;
 
   const defaultSettings = {
     language: 'id',
@@ -120,6 +122,23 @@
     }
   };
 
+  function clampNumber(val, min, max, fallback) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(min, Math.min(max, num));
+  }
+
+  function callAndroidBridge(methodName, ...args) {
+    const bridge = window.AndroidBridge;
+    if (!bridge || typeof bridge[methodName] !== 'function') return false;
+    try {
+      bridge[methodName](...args);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function initSettingsModule() {
     const dialog = document.getElementById('settingsDialog');
     const openBtn = document.getElementById('openSettingsButton') || document.querySelector('.top-tab[data-tab="settings"]');
@@ -175,33 +194,11 @@
       });
     }
 
-    function applyLanguage(lang) {
-      const safeLang = lang === 'en' ? 'en' : 'id';
-      const dict = TRANSLATIONS[safeLang] || TRANSLATIONS.id;
-      document.documentElement.lang = safeLang;
-
-      document.querySelectorAll('[data-i18n]').forEach(el => {
-        const key = el.getAttribute('data-i18n');
-        if (key && Object.prototype.hasOwnProperty.call(dict, key)) {
-          el.textContent = dict[key];
-        }
-      });
-
-      window.__sigitalllLang = safeLang;
-      window.__sigitalllStrings = dict;
-      populateUsbProfileDropdown(loadSettings().activeUsbProfileKey);
-      updateUsbProfileStatusText(loadSettings());
-    }
-
-    window.getMixerText = function(key, fallback = '') {
-      const lang = window.__sigitalllLang === 'en' ? 'en' : 'id';
-      return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.id?.[key] ?? fallback;
-    };
-
     function loadUsbProfiles() {
       try {
         const raw = localStorage.getItem(USB_PROFILES_KEY);
-        return raw ? JSON.parse(raw) : {};
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === 'object' ? parsed : {};
       } catch (_) {
         return {};
       }
@@ -213,14 +210,48 @@
       } catch (_) {}
     }
 
+    function normalizeSettings(rawObj) {
+      const parsed = rawObj && typeof rawObj === 'object' ? rawObj : {};
+      return {
+        language: parsed.language === 'en' ? 'en' : 'id',
+        jitterPreset: clampNumber(parsed.jitterPreset, 0.05, 2.0, defaultSettings.jitterPreset),
+        browserGain: clampNumber(parsed.browserGain, 0, MAX_BROWSER_GAIN, defaultSettings.browserGain),
+        autoResume: typeof parsed.autoResume === 'boolean' ? parsed.autoResume : defaultSettings.autoResume,
+        splitWeight: clampNumber(parsed.splitWeight, MIN_SPLIT_WEIGHT, MAX_SPLIT_WEIGHT, defaultSettings.splitWeight),
+        homeUrl: typeof parsed.homeUrl === 'string' && parsed.homeUrl.trim()
+          ? parsed.homeUrl.trim()
+          : defaultSettings.homeUrl,
+        activeUsbProfileKey: typeof parsed.activeUsbProfileKey === 'string' ? parsed.activeUsbProfileKey : ''
+      };
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { ...defaultSettings };
+        return normalizeSettings(JSON.parse(raw));
+      } catch (_) {
+        return { ...defaultSettings };
+      }
+    }
+
+    function saveSettings(cfg) {
+      const clean = normalizeSettings(cfg);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+      } catch (_) {}
+      return clean;
+    }
+
     function updateUsbProfileStatusText(cfg) {
       if (!elUsbProfileStatus) return;
       const profiles = loadUsbProfiles();
-      const activeProf = cfg.activeUsbProfileKey ? profiles[cfg.activeUsbProfileKey] : null;
+      const activeKey = cfg?.activeUsbProfileKey || '';
+      const activeProf = activeKey ? profiles[activeKey] : null;
       if (activeProf?.label) {
         elUsbProfileStatus.textContent = activeProf.label;
-      } else if (cfg.activeUsbProfileKey) {
-        elUsbProfileStatus.textContent = cfg.activeUsbProfileKey.slice(0, 20);
+      } else if (activeKey) {
+        elUsbProfileStatus.textContent = activeKey.slice(0, 20);
       } else {
         elUsbProfileStatus.textContent = window.getMixerText('usbProfileDefault', 'Otomatis / Perangkat Aktif');
       }
@@ -250,6 +281,30 @@
         elUsbProfile.value = '';
       }
     }
+
+    function applyLanguage(lang, activeCfg = null) {
+      const safeLang = lang === 'en' ? 'en' : 'id';
+      const dict = TRANSLATIONS[safeLang] || TRANSLATIONS.id;
+      document.documentElement.lang = safeLang;
+
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (key && Object.prototype.hasOwnProperty.call(dict, key)) {
+          el.textContent = dict[key];
+        }
+      });
+
+      window.__sigitalllLang = safeLang;
+      window.__sigitalllStrings = dict;
+      const cfg = activeCfg ? normalizeSettings(activeCfg) : loadSettings();
+      populateUsbProfileDropdown(cfg.activeUsbProfileKey);
+      updateUsbProfileStatusText(cfg);
+    }
+
+    window.getMixerText = function(key, fallback = '') {
+      const lang = window.__sigitalllLang === 'en' ? 'en' : 'id';
+      return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.id?.[key] ?? fallback;
+    };
 
     window.registerUsbDeviceProfile = function(deviceInfo) {
       if (!deviceInfo) return '';
@@ -290,58 +345,23 @@
         delete profiles[cur.activeUsbProfileKey];
         saveUsbProfiles(profiles);
       }
-      const nextCfg = { ...cur, activeUsbProfileKey: '' };
-      saveSettings(nextCfg);
+      const nextCfg = saveSettings({ ...cur, activeUsbProfileKey: '' });
       syncForm(nextCfg);
       applySettingsToApp(nextCfg, false);
     };
 
-    function loadSettings() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { ...defaultSettings };
-        const parsed = JSON.parse(raw);
-        return {
-          ...defaultSettings,
-          ...parsed,
-          jitterPreset: Number.isFinite(Number(parsed.jitterPreset))
-            ? Number(parsed.jitterPreset)
-            : defaultSettings.jitterPreset,
-          browserGain: Number.isFinite(Number(parsed.browserGain))
-            ? Number(parsed.browserGain)
-            : defaultSettings.browserGain,
-          splitWeight: Number.isFinite(Number(parsed.splitWeight))
-            ? Number(parsed.splitWeight)
-            : defaultSettings.splitWeight,
-          autoResume: typeof parsed.autoResume === 'boolean'
-            ? parsed.autoResume
-            : defaultSettings.autoResume,
-          activeUsbProfileKey: typeof parsed.activeUsbProfileKey === 'string'
-            ? parsed.activeUsbProfileKey
-            : ''
-        };
-      } catch (_) {
-        return { ...defaultSettings };
-      }
-    }
-
-    function saveSettings(cfg) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
-      } catch (_) {}
-    }
-
     function syncForm(cfg) {
+      const clean = normalizeSettings(cfg);
       isSyncingGainForm = true;
       try {
-        if (elLang) elLang.value = cfg.language === 'en' ? 'en' : 'id';
-        if (elJitter) elJitter.value = String(cfg.jitterPreset);
-        if (elGain) elGain.value = String(cfg.browserGain);
-        if (elAutoResume) elAutoResume.checked = Boolean(cfg.autoResume);
-        if (elSplit) elSplit.value = String(cfg.splitWeight);
-        if (elHomeUrl) elHomeUrl.value = String(cfg.homeUrl);
-        populateUsbProfileDropdown(cfg.activeUsbProfileKey || '');
-        updateUsbProfileStatusText(cfg);
+        if (elLang) elLang.value = clean.language;
+        if (elJitter) elJitter.value = String(clean.jitterPreset);
+        if (elGain) elGain.value = String(clean.browserGain);
+        if (elAutoResume) elAutoResume.checked = Boolean(clean.autoResume);
+        if (elSplit) elSplit.value = String(clean.splitWeight);
+        if (elHomeUrl) elHomeUrl.value = String(clean.homeUrl);
+        populateUsbProfileDropdown(clean.activeUsbProfileKey);
+        updateUsbProfileStatusText(clean);
       } finally {
         isSyncingGainForm = false;
       }
@@ -368,59 +388,46 @@
     }
 
     function applySettingsToApp(cfg, persistUsbProfile = false) {
-      applyLanguage(cfg.language);
+      const clean = normalizeSettings(cfg);
+      applyLanguage(clean.language, clean);
 
-      const safeGain = Math.max(0, Math.min(MAX_BROWSER_GAIN, Number(cfg.browserGain)));
-      if (typeof window.setBrowserSourceLevel === 'function' && Number.isFinite(safeGain)) {
-        window.setBrowserSourceLevel(safeGain);
+      if (typeof window.setBrowserSourceLevel === 'function') {
+        window.setBrowserSourceLevel(clean.browserGain);
       }
 
-      const safeJitter = Number(cfg.jitterPreset);
-      if (Number.isFinite(safeJitter)) {
-        if (typeof window.setBrowserJitterPreset === 'function') {
-          window.setBrowserJitterPreset(safeJitter);
-        }
-        if (window.BrowserAudioController && typeof window.BrowserAudioController.configure === 'function') {
-          window.BrowserAudioController.configure({ jitterSec: safeJitter });
-        }
+      if (typeof window.setBrowserJitterPreset === 'function') {
+        window.setBrowserJitterPreset(clean.jitterPreset);
+      }
+      if (window.BrowserAudioController && typeof window.BrowserAudioController.configure === 'function') {
+        window.BrowserAudioController.configure({ jitterSec: clean.jitterPreset });
       }
 
       if (typeof window.setMixerAutoResume === 'function') {
-        window.setMixerAutoResume(Boolean(cfg.autoResume));
+        window.setMixerAutoResume(Boolean(clean.autoResume));
       }
 
-      if (persistUsbProfile && cfg.activeUsbProfileKey) {
+      if (persistUsbProfile && clean.activeUsbProfileKey) {
         const profiles = loadUsbProfiles();
-        const existing = profiles[cfg.activeUsbProfileKey];
+        const existing = profiles[clean.activeUsbProfileKey];
         if (existing) {
-          profiles[cfg.activeUsbProfileKey] = {
+          profiles[clean.activeUsbProfileKey] = {
             ...existing,
-            browserGain: safeGain
+            browserGain: clean.browserGain
           };
           saveUsbProfiles(profiles);
         }
       }
 
-      if (window.AndroidBridge) {
-        if (typeof window.AndroidBridge.setBrowserVolume === 'function' && Number.isFinite(safeGain)) {
-          try {
-            const normVol01 = Math.max(0, Math.min(1, safeGain / MAX_BROWSER_GAIN));
-            window.AndroidBridge.setBrowserVolume(normVol01);
-          } catch (_) {}
-        }
-        if (typeof window.AndroidBridge.setSplitWeight === 'function' && Number.isFinite(Number(cfg.splitWeight))) {
-          try { window.AndroidBridge.setSplitWeight(Number(cfg.splitWeight)); } catch (_) {}
-        }
-        if (typeof window.AndroidBridge.setHomeUrl === 'function') {
-          try { window.AndroidBridge.setHomeUrl(String(cfg.homeUrl)); } catch (_) {}
-        }
-      }
+      const normVol01 = clampNumber(clean.browserGain / MAX_BROWSER_GAIN, 0, 1, 0);
+      callAndroidBridge('setBrowserVolume', normVol01);
+      callAndroidBridge('setSplitWeight', clean.splitWeight);
+      callAndroidBridge('setHomeUrl', clean.homeUrl);
 
-      window.__sigitalllMixerSettings = { ...cfg, browserGain: safeGain };
-      updateUsbProfileStatusText({ ...cfg, browserGain: safeGain });
+      window.__sigitalllMixerSettings = { ...clean };
+      updateUsbProfileStatusText(clean);
 
       try {
-        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: { ...cfg, browserGain: safeGain } }));
+        window.dispatchEvent(new CustomEvent('sigitalll:settings-updated', { detail: { ...clean } }));
       } catch (_) {}
     }
 
@@ -471,19 +478,17 @@
       const key = elUsbProfile.value;
       const cur = loadSettings();
       if (!key) {
-        const updated = { ...cur, activeUsbProfileKey: '' };
-        saveSettings(updated);
+        const updated = saveSettings({ ...cur, activeUsbProfileKey: '' });
         applySettingsToApp(updated, false);
         return;
       }
       const profiles = loadUsbProfiles();
       const prof = profiles[key];
-      const nextCfg = {
+      const nextCfg = saveSettings({
         ...cur,
         activeUsbProfileKey: key,
         browserGain: typeof prof?.browserGain === 'number' ? prof.browserGain : cur.browserGain
-      };
-      saveSettings(nextCfg);
+      });
       syncForm(nextCfg);
       applySettingsToApp(nextCfg, false);
     });
@@ -495,15 +500,14 @@
 
     elGain?.addEventListener('change', () => {
       if (isSyncingGainForm) return;
-      const val = Math.max(0, Math.min(MAX_BROWSER_GAIN, Number(elGain.value) || 0));
+      const val = clampNumber(elGain.value, 0, MAX_BROWSER_GAIN, 0);
       const cur = loadSettings();
-      const nextCfg = { ...cur, browserGain: val };
-      saveSettings(nextCfg);
+      const nextCfg = saveSettings({ ...cur, browserGain: val });
       applySettingsToApp(nextCfg, true);
     });
 
     elLang?.addEventListener('change', () => {
-      applyLanguage(elLang.value);
+      applyLanguage(elLang.value, loadSettings());
     });
 
     openBtn?.addEventListener('click', openSettingsDialog);
@@ -511,31 +515,29 @@
     dialog?.addEventListener('close', () => setActiveTab(previousActiveTab || 'scene'));
 
     saveBtn?.addEventListener('click', () => {
-      const next = {
+      const next = saveSettings({
         language: elLang?.value === 'en' ? 'en' : 'id',
-        jitterPreset: Number(elJitter?.value ?? defaultSettings.jitterPreset),
-        browserGain: Number(elGain?.value ?? defaultSettings.browserGain),
+        jitterPreset: elJitter?.value ?? defaultSettings.jitterPreset,
+        browserGain: elGain?.value ?? defaultSettings.browserGain,
         autoResume: Boolean(elAutoResume?.checked),
-        splitWeight: Number(elSplit?.value ?? defaultSettings.splitWeight),
-        homeUrl: String(elHomeUrl?.value ?? defaultSettings.homeUrl),
-        activeUsbProfileKey: String(elUsbProfile?.value ?? '')
-      };
-      saveSettings(next);
+        splitWeight: elSplit?.value ?? defaultSettings.splitWeight,
+        homeUrl: elHomeUrl?.value ?? defaultSettings.homeUrl,
+        activeUsbProfileKey: elUsbProfile?.value ?? ''
+      });
       applySettingsToApp(next, true);
       closeSettingsDialog();
       showToast(window.getMixerText('settingsSavedToast'));
     });
 
     resetBtn?.addEventListener('click', () => {
-      saveSettings(defaultSettings);
-      syncForm(defaultSettings);
-      applySettingsToApp(defaultSettings, false);
+      const cleanDefault = saveSettings(defaultSettings);
+      syncForm(cleanDefault);
+      applySettingsToApp(cleanDefault, false);
       showToast(window.getMixerText('settingsResetToast'));
     });
 
     document.getElementById('presetSholawat')?.addEventListener('click', () => {
-      const cfg = { ...loadSettings(), jitterPreset: 0.45, browserGain: 2.0 };
-      saveSettings(cfg);
+      const cfg = saveSettings({ ...loadSettings(), jitterPreset: 0.45, browserGain: 2.0 });
       syncForm(cfg);
       applySettingsToApp(cfg, true);
       applyQuickPresetState('vocal');
@@ -544,8 +546,7 @@
     });
 
     document.getElementById('presetDj')?.addEventListener('click', () => {
-      const cfg = { ...loadSettings(), jitterPreset: 0.38, browserGain: 2.2 };
-      saveSettings(cfg);
+      const cfg = saveSettings({ ...loadSettings(), jitterPreset: 0.38, browserGain: 2.2 });
       syncForm(cfg);
       applySettingsToApp(cfg, true);
       applyQuickPresetState('dj');
