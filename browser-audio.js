@@ -6,6 +6,8 @@
 
   const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
   const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
+  const MIXER_LOWERED_CLASS = 'mixer-lowered';
+  const DOUBLE_TAP_DELAY_MS = 260;
 
   const DEFAULT_CONFIG = {
     transferMs: 1,
@@ -128,7 +130,6 @@
     const { iframes, videos } = findYoutubeElements();
 
     iframes.forEach(frame => {
-      // Pastikan frame tidak terkena display:none atau visibility:hidden yang memicu pause
       if (frame.style.display === 'none') {
         frame.style.display = 'block';
       }
@@ -165,6 +166,61 @@
         window.AndroidBridge.keepBrowserMediaAlive(Boolean(shouldKeepYoutubePlaying));
       } catch (_) {}
     }
+  }
+
+  function setMixerLowered(lowered) {
+    const shell = $('.app-shell') || document.body;
+    if (!shell) return;
+    shell.classList.toggle(MIXER_LOWERED_CLASS, Boolean(lowered));
+
+    if (lowered) {
+      keepYoutubeAliveInBackground();
+    }
+  }
+
+  function isVideoOrOutsideControlArea(target) {
+    if (!target || !(target instanceof Element)) return false;
+    if (target.closest('.top-tab-bar, dialog, button, input, select, textarea, .channel-strip')) {
+      return false;
+    }
+    return Boolean(
+      target.closest('iframe, video, [data-video-area], [data-browser-panel], .browser-panel')
+    );
+  }
+
+  function bindMixerTapGestures() {
+    let singleTapTimer = null;
+
+    document.addEventListener(
+      'click',
+      event => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+
+        const tabBar = target.closest('.top-tab-bar');
+        if (tabBar) {
+          if (target.closest('.top-tab, .reset-button')) return;
+
+          if (singleTapTimer !== null) {
+            clearTimeout(singleTapTimer);
+            singleTapTimer = null;
+            setMixerLowered(true);
+            return;
+          }
+
+          singleTapTimer = setTimeout(() => {
+            singleTapTimer = null;
+            setMixerLowered(false);
+          }, DOUBLE_TAP_DELAY_MS);
+          return;
+        }
+
+        if (isVideoOrOutsideControlArea(target)) {
+          setMixerLowered(true);
+        }
+      },
+      { passive: true }
+    );
   }
 
   function computeEffectiveJitterSec() {
@@ -420,6 +476,9 @@
       shouldKeepYoutubePlaying = true;
       keepYoutubeAliveInBackground();
     },
+    setMixerLowered(lowered) {
+      setMixerLowered(lowered);
+    },
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
       if (typeof nextCfg.bufferMode === 'string') {
@@ -462,6 +521,7 @@
     syncControlsFromState();
     bindSegmentedControls();
     bindBackgroundPlaybackGuard();
+    bindMixerTapGestures();
     applyToMixerEngine(false);
   }
 
