@@ -1,5 +1,4 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
-
 :root {
   color-scheme: dark;
   --panel-dark: #44444b;
@@ -15,16 +14,18 @@
   --sans: 'Manrope', sans-serif;
 
   /* Tinggi bar bawah & tinggi awal mixer mengambang */
-  --bottom-dock-height: 44px;
-  --mixer-height: 62dvh;
+  --bottom-dock-height: 40px;
+  --mixer-height: 65dvh;
 
   /* Warna border horizontal memanjang & garis pemisah kolom channel */
-  --strip-divider: rgba(255, 255, 255, 0.28);
-  --channel-col-divider: rgba(255, 255, 255, 0.22);
+  --strip-divider: rgba(255, 255, 255, 0.24);
+  --channel-col-divider: rgba(255, 255, 255, 0.20);
 
-  /* Tinggi seragam bagian INSERT agar garis SENDS sejajar lurus antar-channel */
-  --insert-row-height: 162px;
+  /* Tinggi seragam bagian INSERT & SENDS agar fader lebih lapang */
+  --insert-row-height: 170px;
+  --sends-row-height: 245px;
 }
+
 
 * {
   box-sizing: border-box;
@@ -54,14 +55,13 @@ body {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--bottom-dock-height, 44px) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--bottom-dock-height, 40px) + env(safe-area-inset-bottom, 0px));
   top: auto;
   width: 100%;
   max-width: 100%;
-  /* Gunakan tinggi yang cukup agar strip mixer tidak terpotong, atau 100dvh dikurangi dock */
-  height: var(--mixer-height, 62dvh);
-  min-height: 220px;
-  max-height: calc(100dvh - var(--bottom-dock-height, 44px) - env(safe-area-inset-bottom, 0px));
+  height: var(--mixer-height, 65dvh);
+  min-height: 240px;
+  max-height: calc(100dvh - var(--bottom-dock-height, 40px) - env(safe-area-inset-bottom, 0px));
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -70,9 +70,7 @@ body {
   background: var(--panel-dark);
   border-top: 1px solid var(--line);
   box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.55);
-  overflow-y: auto;
-  overflow-x: clip;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
   z-index: 40;
 }
 
@@ -257,10 +255,9 @@ body {
 .top-tab-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 4px 4px;
   background: #44444b;
-  border-bottom: 1px solid var(--line);
   overflow-x: auto;
   flex-shrink: 0;
 }
@@ -270,10 +267,10 @@ body {
   padding: 0 14px;
   background: var(--panel-dark);
   border: 1px solid var(--line);
-  border-radius: 1px;
+  border-radius: 0;
   color: #dce2e8;
   font: 500 9px var(--mono);
-  letter-spacing: 0.4px;
+  letter-spacing: 0;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
@@ -448,20 +445,15 @@ h1 span {
   font-size: 11px;
 }
 
-
 /* ========================================================================== */
 /* CONSOLE                                                                    */
 /* ========================================================================== */
 .console {
-  flex: 1 0 auto;
-  border-left: none;
-  border-right: none;
-  border-bottom: none;
-  border-top: 0;
+  flex: 1 1 auto;
+  border: 0;
   border-radius: 0;
   background: transparent;
-  overflow-x: clip;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -542,24 +534,22 @@ h1 span {
 /* ========================================================================== */
 .channel-grid {
   display: grid;
-  grid-template-columns: repeat(11, minmax(104px, 1fr));
+  grid-template-columns: repeat(11, minmax(92px, 1fr));
   align-items: stretch;
   gap: 0;
   padding: 0;
   width: 100%;
   max-width: 100%;
   background: #44444b;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
-  scroll-padding-left: 0;
 }
 
 .channel-strip {
-  min-width: 104px;
+  min-width: 92px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -571,6 +561,7 @@ h1 span {
   border: none;
   border-right: 1px solid var(--channel-col-divider);
   box-shadow: none;
+  min-height: 0;
 }
 
 .channel-strip[data-channel="3"] {
@@ -598,8 +589,7 @@ h1 span {
 
 .channel-strip.master-strip {
   --strip-divider: rgba(255, 255, 255, 0.32);
-  border-left: 8px solid rgba(250, 250, 250, 0.08);
-  background: #44444b;
+  border-left: 8px solid rgba(66, 66, 66, 0.45);
 }
 
 /* ========================================================================== */
@@ -749,23 +739,26 @@ h1 span {
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
-  padding: 7px 8px 9px;
+  padding: 4px 4px;
   display: flex;
   flex-direction: column;
 }
 
 .card-insert {
-  flex: 0 0 var(--insert-row-height);
-  height: var(--insert-row-height);
-  min-height: var(--insert-row-height);
-  max-height: var(--insert-row-height);
+  flex: 0 0 var(--insert-row-height, 170px);
+  height: var(--insert-row-height, 170px);
+  min-height: var(--insert-row-height, 170px);
+  max-height: var(--insert-row-height, 170px);
   overflow: hidden;
 }
 
 .card-sends {
-  flex: 1 1 auto;
-  min-height: 235px;
-  gap: 6px;
+  flex: 0 0 var(--sends-row-height);
+  height: var(--sends-row-height);
+  min-height: var(--sends-row-height);
+  max-height: var(--sends-row-height);
+  gap: 5px;
+  overflow: hidden;
 }
 
 .card-insert + .card-sends {
@@ -778,7 +771,8 @@ h1 span {
   border-top: 1px solid var(--strip-divider);
   border-radius: 0;
   padding: 0;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-height: 0;
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -788,21 +782,23 @@ h1 span {
 
 .empty-send-box {
   flex: 1 1 auto;
-  min-height: 185px;
+  min-height: 0;
+  max-height: none;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
   color: #aeb5be;
-  font-size: 8.5px;
-  line-height: 1.35;
+  font-size: 8px;
+  line-height: 1.25;
 }
-
 .channel-bottom-label {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4px 6px;
+  min-height: 22px;
+  max-height: 24px;
+  padding: 1px 4px;
   text-align: center;
   cursor: pointer;
   white-space: nowrap;
@@ -816,6 +812,8 @@ h1 span {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 20px;
+  max-height: 24px;
   padding: 2px 3px;
   border-radius: 1px;
   background: linear-gradient(180deg, rgba(225, 225, 225, 0.25), rgba(225, 225, 225, 0.08));
@@ -939,11 +937,6 @@ h1 span {
   color: var(--lime);
 }
 
-.source-control {
-  min-height: 40px;
-  flex-shrink: 0;
-}
-
 .source-button {
   width: 100%;
   height: 38px;
@@ -1023,20 +1016,12 @@ h1 span {
   letter-spacing: 0.6px;
 }
 
-.fx-badge {
-  border: 1px solid var(--line);
-  background: var(--panel-dark);
-  border-radius: 3px;
-  padding: 1px 3.5px;
-  color: #fff;
-  font-size: 6px;
-}
-
 .fx-section .knob-row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 6px 4px;
+  margin-top: 4px;
+  align-items: start;
 }
 
 .knob-control {
@@ -1457,12 +1442,11 @@ h1 span {
 .fader-with-meter {
   display: flex;
   align-items: stretch;
-  gap: 8px;
-  flex: 0 0 auto;
-  height: 210px;
-  min-height: 190px;
-  max-height: 230px;
-  padding: 8px 7px;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 150px;
+  max-height: none;
+  padding: 6px 6px;
   border: none;
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
