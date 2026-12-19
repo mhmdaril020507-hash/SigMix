@@ -1117,8 +1117,8 @@ public class MainActivity extends BridgeActivity {
         public void setMixerVisible(boolean visible) {
             runOnUiThread(() -> {
                 String js = visible
-                    ? "var s=document.querySelector('.app-shell');if(s){s.classList.remove('is-hidden');s.removeAttribute('hidden');}"
-                    : "var s=document.querySelector('.app-shell');if(s){s.classList.add('is-hidden');}";
+                    ? "var s=document.querySelector('.app-shell');if(s){s.classList.remove('is-hidden','mixer-hidden');s.removeAttribute('hidden');}"
+                    : "var s=document.querySelector('.app-shell');if(s){s.classList.add('is-hidden','mixer-hidden');}";
                 evalMixerJs(js);
             });
         }
