@@ -69,6 +69,7 @@ public class MainActivity extends BridgeActivity {
     private static final String KEY_CANCELED_USB = "canceled_usb_devices";
     private static final float DEFAULT_BROWSER_WEIGHT = 0.48f;
     private static final int REQ_AUDIO_PERMISSION = 1001;
+    private static final int BOTTOM_DOCK_HEIGHT_DP = 44;
 
     private static final String UA_MOBILE =
             "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
@@ -598,7 +599,7 @@ public class MainActivity extends BridgeActivity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.parseColor("#1f2124"));
-        panel.setPadding(0, dp(24), 0, 0);
+        panel.setPadding(0, dp(24), 0, dp(BOTTOM_DOCK_HEIGHT_DP));
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1110,6 +1111,16 @@ public class MainActivity extends BridgeActivity {
                 "var n=document.getElementById('youtubeNote');" +
                 "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
             ));
+        }
+
+        @JavascriptInterface
+        public void setMixerVisible(boolean visible) {
+            runOnUiThread(() -> {
+                String js = visible
+                    ? "var s=document.querySelector('.app-shell');if(s){s.classList.remove('is-hidden');s.removeAttribute('hidden');}"
+                    : "var s=document.querySelector('.app-shell');if(s){s.classList.add('is-hidden');}";
+                evalMixerJs(js);
+            });
         }
 
         @JavascriptInterface
