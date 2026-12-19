@@ -626,7 +626,8 @@
         ? Number((Math.round((clamped - min) / step) * step + min).toFixed(4))
         : clamped;
     const finalVal = Math.min(max, Math.max(min, stepped));
-    const pct = ((finalVal - min) / (max - min || 1)) * 100;
+    const ratio = (finalVal - min) / (max - min || 1); // 0 = bawah, 1 = atas
+    const pct = ratio * 100;
 
     if (faderInput) {
       faderInput.value = String(finalVal);
@@ -639,6 +640,16 @@
 
     if (cap) {
       cap.style.setProperty('--fader', String(pct));
+
+      if (faderControl) {
+        const trackH = faderControl.clientHeight || faderControl.getBoundingClientRect().height || 0;
+        const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 37;
+        const travel = Math.max(0, trackH - capH);
+        const topPx = (1 - ratio) * travel;
+
+        cap.style.top = `${topPx}px`;
+        cap.style.bottom = 'auto';
+      }
     }
 
     if (dbOut) {
@@ -654,6 +665,40 @@
   }
 
   function initCapOnlyFaders() {
+    const getTravelPx = (control, cap) => {
+      const trackH = control.clientHeight || control.getBoundingClientRect().height || 0;
+      const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 37;
+      return Math.max(1, trackH - capH);
+    };
+
+    const syncVisualCap = (strip, control, slider, cap) => {
+      const min = Number(slider.min ?? 0);
+      const max = Number(slider.max ?? 100);
+      const span = max - min || 100;
+      const val = Math.max(min, Math.min(max, Number(slider.value ?? defaults[Number(strip.dataset.channel)]?.level ?? 0)));
+      const ratio = (val - min) / span; // 0 = bawah, 1 = atas
+      const travel = getTravelPx(control, cap);
+      const topPx = (1 - ratio) * travel;
+
+      cap.style.top = `${topPx}px`;
+      cap.style.bottom = 'auto';
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(entries => {
+            for (const entry of entries) {
+              const control = entry.target;
+              const strip = control.closest('.channel-strip[data-channel]');
+              const slider = strip ? $('.channel-fader', strip) : null;
+              const cap = strip ? $('.fader-cap', strip) : null;
+              if (strip && control && slider && cap) {
+                syncVisualCap(strip, control, slider, cap);
+              }
+            }
+          })
+        : null;
+
     $$('.channel-strip[data-channel]').forEach(strip => {
       const number = Number(strip.dataset.channel);
       const control = $('.fader-control', strip);
@@ -664,12 +709,17 @@
       if (control.dataset.capBound === '1') return;
       control.dataset.capBound = '1';
 
+      if (resizeObserver) {
+        resizeObserver.observe(control);
+      }
+
       const min = Number(slider.min ?? 0);
       const max = Number(slider.max ?? 100);
       const span = max - min || 100;
-      const pxForFullRange = 230;
 
-      setFader(number, Number(slider.value || defaults[number]?.level || 0));
+      const initialVal = Number(slider.value || defaults[number]?.level || 0);
+      setFader(number, initialVal);
+      syncVisualCap(strip, control, slider, cap);
 
       control.addEventListener('pointerdown', e => {
         if (!cap.contains(e.target)) {
@@ -687,15 +737,22 @@
         } catch (_) {}
 
         let lastY = e.clientY;
-        let floatVal = Number(slider.value || defaults[number]?.level || 0);
+        let floatVal = Math.max(
+          min,
+          Math.min(max, Number(slider.value ?? defaults[number]?.level ?? 0))
+        );
 
         const onPointerMove = moveEvent => {
           const dy = lastY - moveEvent.clientY;
           lastY = moveEvent.clientY;
-          const nextVal = Math.max(min, Math.min(max, floatVal + (dy / pxForFullRange) * span));
+
+          const travel = getTravelPx(control, cap);
+          const nextVal = Math.max(min, Math.min(max, floatVal + (dy / travel) * span));
           floatVal = nextVal;
+
           const rounded = Math.round(nextVal * 2) / 2;
           applyLevel(number, rounded);
+          syncVisualCap(strip, control, slider, cap);
         };
 
         const onPointerUp = upEvent => {
@@ -707,6 +764,7 @@
           cap.removeEventListener('pointermove', onPointerMove);
           cap.removeEventListener('pointerup', onPointerUp);
           cap.removeEventListener('pointercancel', onPointerUp);
+          syncVisualCap(strip, control, slider, cap);
           slider.dispatchEvent(new Event('change', { bubbles: true }));
         };
 
@@ -717,11 +775,13 @@
 
       slider.addEventListener('input', () => {
         applyLevel(number, slider.value);
+        syncVisualCap(strip, control, slider, cap);
       });
 
       slider.addEventListener('change', () => {
         const rounded = Math.round(Number(slider.value || 0) * 2) / 2;
         applyLevel(number, rounded);
+        syncVisualCap(strip, control, slider, cap);
       });
     });
   }
