@@ -19,25 +19,10 @@
 </head>
 <body>
 
-  <!-- ANTARMUKA DIGITAL MIXER UTAMA -->
-  <main class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="Beranda Sigitalll Mixer">
-        <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
-        <span class="brand-name">sigitalll<span class="brand-dot">.</span></span>
-        <span class="brand-divider"></span>
-        <span class="brand-product">DIGITAL MIXER</span>
-      </a>
-      <div class="topbar-right">
-        <div class="engine-status">
-          <span class="status-light" id="engineLight"></span>
-          <span id="engineStatus">ENGINE OFFLINE</span>
-        </div>
-        <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
-      </div>
-    </header>
+
 
     <!-- KOTAK DI PALING ATAS (BAR TAB) -->
+    <main class="app-shell">
     <nav class="top-tab-bar" aria-label="Tampilan Konsol">
       <button type="button" class="top-tab active" data-tab="scene">Scene</button>
       <button type="button" class="top-tab" id="openSettingsButton" data-tab="settings">Settings</button>
@@ -45,7 +30,17 @@
       <button type="button" class="top-tab" data-tab="record">Record</button>
       <button type="button" class="top-tab" data-tab="player">Player</button>
       <button type="button" class="reset-button" id="resetButton"><span>↺</span> RESET MIX</button>
+         <header>
+          <div class="topbar-right">
+        <div class="engine-status">
+          <span class="status-light" id="engineLight"></span>
+          <span id="engineStatus">ENGINE OFFLINE</span>
+        </div>
+        <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
+        </header>
+      </div>
     </nav>
+    
 
     <!-- PANEL RECORD (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB RECORD DIBUKA) -->
     <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" hidden>
@@ -90,7 +85,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">6</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <button type="button" class="insert-slot active" data-insert="strip" data-channel="1">Channel Strip</button>
             <button type="button" class="insert-slot active" data-insert="tune" data-channel="1">Tune</button>
@@ -102,7 +97,7 @@
         </section>
 
         <section class="card-sends fx-section">
-          <div class="section-title"><span>SENDS</span><span class="fx-badge">4</span></div>
+          <div class="section-title"><span>SENDS</span></div>
           <div class="source-control">
             <input class="mic-device" data-channel="1" type="file" accept="audio/*" hidden>
           </div>
@@ -189,7 +184,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">6</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <button type="button" class="insert-slot active" data-insert="strip" data-channel="2">Channel Strip</button>
             <button type="button" class="insert-slot active" data-insert="tune" data-channel="2">Tune</button>
@@ -201,7 +196,7 @@
         </section>
 
         <section class="card-sends fx-section">
-          <div class="section-title"><span>SENDS</span><span class="fx-badge">4</span></div>
+          <div class="section-title"><span>SENDS</span></div>
           <div class="source-control">
             <input class="mic-device" data-channel="2" type="file" accept="audio/*" hidden>
           </div>
@@ -285,7 +280,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">2</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <button type="button" class="insert-slot active" data-insert="strip" data-channel="11">Channel Strip</button>
             <button type="button" class="insert-slot" data-insert="tune" data-channel="11">Tune</button>
@@ -346,7 +341,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">4</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <button type="button" class="insert-slot" data-insert="trans" data-channel="3">TRANS</button>
             <button type="button" class="insert-slot" data-insert="eq" data-channel="3">EQ</button>
@@ -409,7 +404,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">4</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <button type="button" class="insert-slot" data-insert="trans" data-channel="4">TRANS</button>
             <button type="button" class="insert-slot" data-insert="eq" data-channel="4">EQ</button>
@@ -472,7 +467,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">0</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="insert-slot empty-slot">Tanpa insert</div>
           </div>
@@ -530,7 +525,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">0</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="insert-slot empty-slot">Tanpa insert</div>
           </div>
@@ -588,7 +583,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">0</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="insert-slot empty-slot">Tanpa insert</div>
           </div>
@@ -646,7 +641,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">0</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="insert-slot empty-slot">Tanpa insert</div>
           </div>
@@ -704,7 +699,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">0</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="insert-slot empty-slot">Tanpa insert</div>
           </div>
@@ -762,7 +757,7 @@
         </div>
 
         <section class="card-insert insert-section">
-          <div class="section-title"><span>INSERT</span><span class="fx-badge">L/R</span></div>
+          <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="master-routing">
               <span class="routing-icon">⌁</span>
@@ -812,49 +807,58 @@
       </article>
     </div>
 
-    <!-- PANEL SHORTCUT KONTROL CEPAT (MUNCUL SAAT HIDE / SHOW DIKLIK) -->
-    <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true" hidden>
-      <div class="shortcut-panel-header">
-        <span>KONTROL CEPAT</span>
-        <span class="shortcut-route-badge" id="shortcutRouteBadge">ROUTE: IN 1</span>
-      </div>
+<!-- PANEL SHORTCUT KONTROL CEPAT (MUNCUL SAAT HIDE / SHOW DIKLIK) -->
+<section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" hidden>
+  <!-- Mode Pintasan Cepat -->
+  <div class="shortcut-grid" id="shortcutQuickGrid">
+    <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mic 1</button>
+    <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="2">Mic 2</button>
+    <button type="button" class="shortcut-btn" data-shortcut-insert="3:duck">Ducking Browser</button>
+    <button type="button" class="shortcut-btn" data-shortcut-insert="4:duck">Ducking Media</button>
 
-      <div class="shortcut-grid">
-        <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mute 1</button>
-        <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="2">Mute 2</button>
-        <button type="button" class="shortcut-btn" data-shortcut-insert="3:duck">Ducking Browser</button>
-        <button type="button" class="shortcut-btn" data-shortcut-route-insert="mega">Megaphone</button>
+    <button type="button" class="shortcut-btn" data-shortcut-route-fx="chorus">Send Chorus Mic 1</button>
+    <button type="button" class="shortcut-btn" data-shortcut-route-fx="echo">Send Delay Mic 1</button>
+    <button type="button" class="shortcut-btn" data-shortcut-route-fx="reverb">Send Reverb Mic 1</button>
+    <button type="button" class="shortcut-btn" data-shortcut-route-fx="harm">Send Harmony Mic 1</button>
 
-        <button type="button" class="shortcut-btn" data-shortcut-route-fx="chorus">Chorus</button>
-        <button type="button" class="shortcut-btn" data-shortcut-route-fx="echo">Echo</button>
-        <button type="button" class="shortcut-btn" data-shortcut-route-fx="reverb">Reverb</button>
-        <button type="button" class="shortcut-btn" data-shortcut-route-fx="harm">Harm</button>
+    <button type="button" class="shortcut-btn" data-shortcut-insert="1:trem">Send Phaser</button>
+    <button type="button" class="shortcut-btn" id="shortcutAllSends">Semua send</button>
+    <button type="button" class="shortcut-btn" data-shortcut-route-insert="mega">Megaphone Mic 1</button>
+    <button type="button" class="shortcut-btn" data-shortcut-insert="1:tune">Unyson Mic 1</button>
 
-        <button type="button" class="shortcut-btn" id="shortcutKeyDown">Key -1</button>
-        <button type="button" class="shortcut-btn" id="shortcutKeyUp">Key +1</button>
-        <button type="button" class="shortcut-btn" id="shortcutKeyReset">Reset<br><small>0</small></button>
-        <button type="button" class="shortcut-btn" id="shortcutClearFx">Semua efek</button>
-      </div>
-    </section>
+    <button type="button" class="shortcut-btn" id="shortcutKeyDown">Key -1<small>-1</small></button>
+    <button type="button" class="shortcut-btn" id="shortcutKeyUp">Key +1<small>+1</small></button>
+    <button type="button" class="shortcut-btn" id="shortcutKeyReset">Reset<small>0</small></button>
+    <button type="button" class="shortcut-btn" id="shortcutClearFx">Semua efek</button>
+  </div>
 
-    <nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
-      <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
-        <span class="dock-tab-label">Kontrol</span>
-      </button>
-      <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
-        <span class="dock-tab-label">Pad</span>
-      </button>
-      <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="false" aria-controls="quickShortcutPanel">
-        <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▲</span>
-        <span class="dock-tab-label" id="dockHideLabel">Show</span>
-      </button>
-      <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
-        <span class="dock-tab-label">SG Link</span>
-      </button>
-      <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton">
-        <span class="dock-tab-label">Account</span>
-      </button>
-    </nav>
+  <!-- Mode Pad 1-16 -->
+  <div class="shortcut-pad-view" id="shortcutPadView" hidden>
+    <div class="shortcut-kit-bar">
+      <button type="button" class="shortcut-kit-btn" id="shortcutKitBtn">Kit ▾</button>
+    </div>
+    <div class="shortcut-grid" id="shortcutPadGrid"></div>
+  </div>
+</section>
+
+<nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
+  <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
+    <span class="dock-tab-label">Kontrol</span>
+  </button>
+  <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
+    <span class="dock-tab-label">Pad</span>
+  </button>
+  <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="false" aria-controls="quickShortcutPanel">
+    <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▲</span>
+    <span class="dock-tab-label" id="dockHideLabel">Hide</span>
+  </button>
+  <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
+    <span class="dock-tab-label">SG Link</span>
+  </button>
+  <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton">
+    <span class="dock-tab-label">Account</span>
+  </button>
+</nav>
 
     <!-- ELEMEN MEDIA TERSEMBUNYI & TOAST -->
     <input type="file" id="audioFile" accept="audio/*" hidden>
@@ -865,7 +869,7 @@
     <!-- HELP DIALOG -->
     <dialog id="helpDialog">
       <form method="dialog">
-        <button type="submit" class="dialog-close" aria-label="Tutup bantuan">×</button>
+        <button type="button" class="dialog-close" aria-label="Tutup bantuan" onclick="this.closest('dialog').close()">×</button>
         <div class="eyebrow">QUICK START</div>
         <h2 data-i18n="helpTitle">Siap untuk live?</h2>
         <ol>
