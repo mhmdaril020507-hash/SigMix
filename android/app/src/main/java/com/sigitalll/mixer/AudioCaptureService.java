@@ -44,11 +44,7 @@ public class MediaCaptureService extends Service {
         return START_STICKY;
     }
 
-    private void startAsForeground() {
-        if (isForegroundStarted) {
-            return;
-        }
-
+    private Notification buildNotification() {
         int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             pendingFlags |= PendingIntent.FLAG_IMMUTABLE;
@@ -72,7 +68,7 @@ public class MediaCaptureService extends Service {
             pendingFlags
         );
 
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+        return new NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SigMix")
             .setContentText("Audio browser aktif di mixer...")
             .setSmallIcon(android.R.drawable.ic_media_play)
@@ -80,6 +76,18 @@ public class MediaCaptureService extends Service {
             .setOngoing(true)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
             .build();
+    }
+
+    private void startAsForeground() {
+        Notification notification = buildNotification();
+
+        if (isForegroundStarted) {
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.notify(NOTIFICATION_ID, notification);
+            }
+            return;
+        }
 
         try {
             int foregroundType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
