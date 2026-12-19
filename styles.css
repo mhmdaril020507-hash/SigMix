@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
+
 :root {
   color-scheme: dark;
   --panel-dark: #44444b;
@@ -13,19 +14,17 @@
   --mono: 'DM Mono', monospace;
   --sans: 'Manrope', sans-serif;
 
-  /* Tinggi bar bawah & tinggi awal mixer mengambang */
+  /* Tinggi bar bawah & tinggi awal mixer */
   --bottom-dock-height: 40px;
-  --mixer-height: 65dvh;
+  --mixer-height: calc(100dvh - var(--bottom-dock-height, 40px) - env(safe-area-inset-bottom, 0px));
+  --insert-row-height: 160px;
+  --sends-row-height: 250px;
+  --fader-cap-h: 37px;
 
   /* Warna border horizontal memanjang & garis pemisah kolom channel */
   --strip-divider: rgba(255, 255, 255, 0.24);
   --channel-col-divider: rgba(255, 255, 255, 0.20);
-
-  /* Tinggi seragam bagian INSERT & SENDS agar fader lebih lapang */
-  --insert-row-height: 170px;
-  --sends-row-height: 245px;
 }
-
 
 * {
   box-sizing: border-box;
@@ -38,7 +37,7 @@ body {
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
-  background: transparent;
+  background: var(--panel-dark);
   color: var(--text);
   font-family: var(--sans);
 }
@@ -49,17 +48,17 @@ body {
 }
 
 /* ========================================================================== */
-/* FLOATING APP SHELL (MENGAMBANG DI ATAS BROWSER & DI ATAS BOTTOM DOCK)      */
+/* APP SHELL                                                                  */
 /* ========================================================================== */
 .app-shell {
   position: fixed;
+  top: 0;
   left: 0;
   right: 0;
-  bottom: calc(var(--bottom-dock-height, 40px) + env(safe-area-inset-bottom, 0px));
-  top: auto;
+  bottom: env(safe-area-inset-bottom, 0px);
   width: 100%;
   max-width: 100%;
-  height: var(--mixer-height, 65dvh);
+  height: var(--mixer-height);
   min-height: 240px;
   max-height: calc(100dvh - var(--bottom-dock-height, 40px) - env(safe-area-inset-bottom, 0px));
   padding: 0;
@@ -450,13 +449,13 @@ h1 span {
 /* ========================================================================== */
 .console {
   flex: 1 1 auto;
+  min-height: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   margin: 0;
 }
 
@@ -530,7 +529,7 @@ h1 span {
 }
 
 /* ========================================================================== */
-/* CHANNEL GRID & CONNECTED STRIPS (LEBAR LEBIH LEGA & SEJAJAR)               */
+/* CHANNEL GRID & CONNECTED STRIPS                                            */
 /* ========================================================================== */
 .channel-grid {
   display: grid;
@@ -540,7 +539,7 @@ h1 span {
   padding: 0;
   width: 100%;
   max-width: 100%;
-  background: #44444b;
+  background: var(--panel-dark);
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: auto;
@@ -557,7 +556,7 @@ h1 span {
   gap: 0;
   padding: 0;
   border-radius: 0;
-  background: transparent;
+  background: #3d3f46;
   border: none;
   border-right: 1px solid var(--channel-col-divider);
   box-shadow: none;
@@ -597,7 +596,7 @@ h1 span {
 /* ========================================================================== */
 .card-input-target,
 .card-title-only {
-  background: rgba(24, 27, 31, 0.3);
+  background: #2f3238;
   border: none;
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
@@ -611,6 +610,7 @@ h1 span {
   height: 42px;
   min-height: 42px;
   max-height: 42px;
+  flex-shrink: 0;
 }
 
 .card-input-target .input-select-wrap {
@@ -680,7 +680,7 @@ h1 span {
 /* CARD GUEST ON / OFF                                                        */
 /* ========================================================================== */
 .card-guest-toggle {
-  background: rgba(24, 27, 31, 0.34);
+  background: #2c2f35;
   border: none;
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
@@ -694,6 +694,7 @@ h1 span {
   height: 42px;
   min-height: 42px;
   max-height: 42px;
+  flex-shrink: 0;
 }
 
 .guest-card-title {
@@ -730,11 +731,11 @@ h1 span {
 }
 
 /* ========================================================================== */
-/* CARD INSERT, SENDS & BOTTOM                                                */
+/* CARD INSERT & SENDS (TINGGI TETAP)                                         */
 /* ========================================================================== */
 .card-insert,
 .card-sends {
-  background: rgba(24, 27, 31, 0.22);
+  background: #34373e;
   border: none;
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
@@ -742,22 +743,22 @@ h1 span {
   padding: 4px 4px;
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
 }
 
 .card-insert {
-  flex: 0 0 var(--insert-row-height, 170px);
-  height: var(--insert-row-height, 170px);
-  min-height: var(--insert-row-height, 170px);
-  max-height: var(--insert-row-height, 170px);
+  flex: 0 0 var(--insert-row-height, 160px);
+  height: var(--insert-row-height, 160px);
+  min-height: var(--insert-row-height, 160px);
+  max-height: var(--insert-row-height, 160px);
   overflow: hidden;
 }
 
 .card-sends {
-  flex: 0 0 var(--sends-row-height);
-  height: var(--sends-row-height);
-  min-height: var(--sends-row-height);
-  max-height: var(--sends-row-height);
-  gap: 5px;
+  flex: 0 0 var(--sends-row-height, 250px);
+  height: var(--sends-row-height, 250px);
+  min-height: var(--sends-row-height, 250px);
+  max-height: var(--sends-row-height, 250px);
   overflow: hidden;
 }
 
@@ -792,6 +793,7 @@ h1 span {
   font-size: 8px;
   line-height: 1.25;
 }
+
 .channel-bottom-label {
   display: flex;
   align-items: center;
@@ -806,6 +808,7 @@ h1 span {
   text-overflow: ellipsis;
   touch-action: manipulation;
   box-sizing: border-box;
+  flex-shrink: 0;
 }
 
 .channel-box-header {
@@ -1019,7 +1022,7 @@ h1 span {
 .fx-section .knob-row {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 6px 4px;
+  gap: 6px 6px;
   margin-top: 4px;
   align-items: start;
 }
@@ -1392,7 +1395,7 @@ h1 span {
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
-  background: rgba(24, 27, 31, 0.25);
+  background: #2e3137;
   flex-shrink: 0;
   min-width: 0;
 }
@@ -1439,18 +1442,20 @@ h1 span {
   flex-shrink: 0;
 }
 
+/* Bagian fader & meter yang ikut memanjang/memendek saat tinggi mixer berubah */
 .fader-with-meter {
   display: flex;
   align-items: stretch;
   gap: 6px;
   flex: 1 1 auto;
-  min-height: 150px;
+  min-height: 110px;
   max-height: none;
+  height: auto;
   padding: 6px 6px;
   border: none;
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
-  background: #44444b;
+  background: var(--panel-dark);
   box-shadow: none;
 }
 
@@ -1489,6 +1494,7 @@ h1 span {
   height: 100%;
   min-height: 0;
   padding-left: 26px;
+  touch-action: none;
   background-image: repeating-linear-gradient(
     to bottom,
     rgba(255, 255, 255, 0.34) 0,
@@ -1576,10 +1582,10 @@ h1 span {
   position: absolute;
   z-index: 5;
   left: calc(50% + 9px);
-  top: calc((100 - var(--fader, 100)) * 1% - 18.5px);
+  top: calc((100 - var(--fader, 100)) * 1% - (var(--fader-cap-h, 37px) / 2));
   transform: translateX(-50%);
   width: 24px;
-  height: 37px;
+  height: var(--fader-cap-h, 37px);
   border-radius: 2px;
   background:
     linear-gradient(
@@ -1674,7 +1680,8 @@ h1 span {
   left: 0;
   right: 0;
   bottom: 0;
-  height: 192px;
+  height: 100%;
+  min-height: 192px;
   background: linear-gradient(
     to top,
     #4dad1d 0%,
@@ -1686,7 +1693,8 @@ h1 span {
 }
 
 .master-meter-track .meter-fill::before {
-  height: 192px;
+  height: 100%;
+  min-height: 192px;
   background: linear-gradient(
     to top,
     #4dad1d 0%,
@@ -1817,7 +1825,7 @@ h1 span {
 }
 
 /* ========================================================================== */
-/* STRIP BOTTOM & FOOTER                                                      */
+/* STRIP BOTTOM (MUTE & SOLO TETAP TAMPIL & TIDAK IKUT MEMANJANG)           */
 /* ========================================================================== */
 .strip-bottom {
   padding: 7px 6px;
@@ -1827,6 +1835,7 @@ h1 span {
   justify-content: center;
   align-items: center;
   gap: 4px;
+  flex: 0 0 auto;
   flex-shrink: 0;
 }
 
@@ -1838,9 +1847,15 @@ h1 span {
 .channel-buttons {
   display: flex;
   gap: 4px;
+  flex: 0 0 auto;
 }
 
-.mix-toggle {
+.mix-toggle,
+.mute-toggle,
+.solo-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 20px;
   min-width: 30px;
   padding: 0 5px;
@@ -1850,9 +1865,12 @@ h1 span {
   color: #e2e6eb;
   font: 600 6px var(--mono);
   cursor: pointer;
+  flex: 0 0 auto;
 }
 
-.mix-toggle:hover {
+.mix-toggle:hover,
+.mute-toggle:hover,
+.solo-toggle:hover {
   border-color: #9ba3ad;
   background: var(--panel-mid);
 }
