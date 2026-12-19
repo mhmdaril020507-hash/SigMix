@@ -181,9 +181,12 @@
         const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
         const minVal = Number(input.min || 0);
         const maxVal = Number(input.max || 100);
-        const span = maxVal - minVal || 100;
-        currentFloatVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * (span / 170)));
-        window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
+        const span = (maxVal - minVal) || 100;
+        const nextVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * (span / 170)));
+        if (!Number.isNaN(nextVal)) {
+          currentFloatVal = nextVal;
+          window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
+        }
       });
 
       const endDrag = (e) => {
@@ -291,6 +294,8 @@
   $('#resetButton')?.addEventListener('click', () => {
     const usbState = hooks?.getUsbState?.();
     stopPadPlayback?.();
+    stopPlayer?.();
+    syncPlayerButtons(false);
     hooks?.setMixerHiddenState?.(false);
     hooks?.resetShortcutKeyOffset?.();
 
@@ -521,6 +526,12 @@
     const ch6 = channels?.get?.(6);
     if (!context || !ch6) return;
 
+    const prevRafId = core.getPadRafId?.();
+    if (prevRafId) {
+      cancelAnimationFrame(prevRafId);
+      core.setPadRafId?.(null);
+    }
+
     const prevSource = core.getPadActiveSource?.();
     if (prevSource) {
       try {
@@ -528,9 +539,8 @@
         prevSource.stop();
         prevSource.disconnect();
       } catch (_) {}
+      core.setPadActiveSource?.(null);
     }
-    const prevRafId = core.getPadRafId?.();
-    if (prevRafId) cancelAnimationFrame(prevRafId);
 
     const src = context.createBufferSource();
     src.buffer = padBuffer;
@@ -547,7 +557,7 @@
     if (stateEl) stateEl.textContent = 'Triggered';
 
     const tickProgress = () => {
-      if (!core.getPadActiveSource?.() || core.getPadActiveSource?.() !== src || !context) return;
+      if (core.getPadActiveSource?.() !== src || !context) return;
       const elapsed = Math.max(0, context.currentTime - startedAt);
       const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
       if (bar) bar.style.width = `${pct}%`;
@@ -563,7 +573,10 @@
     src.onended = () => {
       if (core.getPadActiveSource?.() === src) core.setPadActiveSource?.(null);
       const rafId = core.getPadRafId?.();
-      if (rafId) cancelAnimationFrame(rafId);
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        core.setPadRafId?.(null);
+      }
       if (bar) bar.style.width = '0%';
       if (cur) cur.textContent = '0:00';
       if (stateEl) stateEl.textContent = 'Ready';
@@ -592,6 +605,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && core.getMixerAutoResumeEnabled?.()) {
+      resumeContextIfSuspended();
       window.refreshAudioOutputRoute?.().catch(() => {});
     }
   });
