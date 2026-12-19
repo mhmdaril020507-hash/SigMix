@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/mainRoot"
     android:layout_width="match_parent"
@@ -93,7 +94,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Beranda browser"
                     android:src="@android:drawable/ic_menu_compass"
-                    android:tint="#c7fa54" />
+                    app:tint="#c7fa54" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserBack"
@@ -103,7 +104,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Kembali ke halaman sebelumnya"
                     android:src="@android:drawable/ic_media_previous"
-                    android:tint="#e6edf3" />
+                    app:tint="#e6edf3" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserReload"
@@ -113,7 +114,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Muat ulang halaman"
                     android:src="@android:drawable/ic_popup_sync"
-                    android:tint="#e6edf3" />
+                    app:tint="#e6edf3" />
 
                 <EditText
                     android:id="@+id/browserUrlInput"
@@ -167,7 +168,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Tutup panel browser"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
-                    android:tint="#ff9b9b" />
+                    app:tint="#ff9b9b" />
             </LinearLayout>
 
             <!-- WebView konten browser -->
@@ -225,11 +226,14 @@
         <LinearLayout
             android:id="@+id/bottomStatusBar"
             android:layout_width="match_parent"
-            android:layout_height="28dp"
+            android:layout_height="wrap_content"
+            android:minHeight="28dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:background="#1a1d22">
 
             <View
