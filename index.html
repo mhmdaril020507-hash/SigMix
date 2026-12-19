@@ -813,7 +813,7 @@
     </div>
 
     <!-- PANEL SHORTCUT KONTROL CEPAT (MUNCUL SAAT HIDE / SHOW DIKLIK) -->
-    <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" hidden>
+    <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true" hidden>
       <div class="shortcut-panel-header">
         <span>KONTROL CEPAT</span>
         <span class="shortcut-route-badge" id="shortcutRouteBadge">ROUTE: IN 1</span>
@@ -844,9 +844,9 @@
       <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
         <span class="dock-tab-label">Pad</span>
       </button>
-      <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="true" aria-controls="quickShortcutPanel">
-        <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▼</span>
-        <span class="dock-tab-label" id="dockHideLabel">Hide</span>
+      <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="false" aria-controls="quickShortcutPanel">
+        <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▲</span>
+        <span class="dock-tab-label" id="dockHideLabel">Show</span>
       </button>
       <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
         <span class="dock-tab-label">SG Link</span>
@@ -865,7 +865,7 @@
     <!-- HELP DIALOG -->
     <dialog id="helpDialog">
       <form method="dialog">
-        <button type="button" class="dialog-close" aria-label="Tutup bantuan" onclick="this.closest('dialog').close()">×</button>
+        <button type="submit" class="dialog-close" aria-label="Tutup bantuan">×</button>
         <div class="eyebrow">QUICK START</div>
         <h2 data-i18n="helpTitle">Siap untuk live?</h2>
         <ol>
