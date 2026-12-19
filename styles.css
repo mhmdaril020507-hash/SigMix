@@ -54,14 +54,14 @@ body {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: var(--bottom-dock-height);
+  bottom: calc(var(--bottom-dock-height, 44px) + env(safe-area-inset-bottom, 0px));
   top: auto;
   width: 100%;
   max-width: 100%;
-  height: var(--mixer-height);
-  min-height: 120px;
-  max-height: calc(100dvh - var(--bottom-dock-height));
-  padding: 0 0 12px;
+  height: var(--mixer-height, 62dvh);
+  min-height: 180px;
+  max-height: calc(100dvh - var(--bottom-dock-height, 44px) - env(safe-area-inset-bottom, 0px));
+  padding: 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
@@ -74,6 +74,11 @@ body {
   -webkit-overflow-scrolling: touch;
   z-index: 40;
   transition: height 0.16s ease;
+}
+
+.app-shell.is-hidden,
+.app-shell[hidden] {
+  display: none !important;
 }
 
 .app-shell.is-resizing {
@@ -443,9 +448,10 @@ h1 span {
 /* CONSOLE                                                                    */
 /* ========================================================================== */
 .console {
+  flex: 1 0 auto;
   border-left: none;
   border-right: none;
-  border-bottom: 1px solid var(--strip-divider);
+  border-bottom: none;
   border-top: 0;
   border-radius: 0;
   background: transparent;
@@ -525,7 +531,6 @@ h1 span {
   font-size: 10.5px;
   margin-right: 2px;
 }
-
 
 /* ========================================================================== */
 /* CHANNEL GRID & CONNECTED STRIPS (LEBAR LEBIH LEGA & SEJAJAR)               */
@@ -2172,13 +2177,13 @@ dialog .dialog-note {
   .shortcut-hint {
     display: none;
   }
-  
+
   .intro-row {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
-  
+
   .master-card {
     min-width: 0;
     width: 100%;
@@ -2187,13 +2192,13 @@ dialog .dialog-note {
 
 @media (max-width: 560px) {
   .app-shell {
-    padding: 0 0 12px;
+    padding: 0;
   }
-  
+
   .channel-grid {
     grid-template-columns: repeat(11, minmax(102px, 1fr));
   }
-  
+
   .channel-strip {
     min-width: 102px;
     padding: 0;
@@ -2201,7 +2206,6 @@ dialog .dialog-note {
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   *,
   *::before,
   *::after {
