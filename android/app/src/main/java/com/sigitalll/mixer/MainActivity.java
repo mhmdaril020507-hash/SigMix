@@ -67,9 +67,8 @@ public class MainActivity extends BridgeActivity {
     private static final String TAG = "MixerAudio";
     private static final String PREFS_NAME = "sigitalll_native_prefs";
     private static final String KEY_CANCELED_USB = "canceled_usb_devices";
-    private static final float DEFAULT_BROWSER_WEIGHT = 0.48f;
+    private static final float DEFAULT_BROWSER_WEIGHT = 0.35f;
     private static final int REQ_AUDIO_PERMISSION = 1001;
-    private static final int BOTTOM_DOCK_HEIGHT_DP = 44;
 
     private static final String UA_MOBILE =
             "Mozilla/5.0 (Linux; Android 16; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
@@ -137,7 +136,6 @@ public class MainActivity extends BridgeActivity {
 
         super.onCreate(savedInstanceState);
 
-        // Jaga layar tetap menyala selama live streaming / mixing
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         setupAudioSystem();
@@ -158,47 +156,48 @@ public class MainActivity extends BridgeActivity {
 
             View originalCapRoot = contentRoot.getChildAt(0);
             contentRoot.removeView(originalCapRoot);
-            originalCapRoot.setBackgroundColor(Color.TRANSPARENT);
 
-            // Layout utama FrameLayout: browser memenuhi layar penuh di belakang,
-            // sedangkan mixer mengambang di atasnya dengan latar transparan.
-            FrameLayout floatingRoot = new FrameLayout(this);
-            floatingRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
+            LinearLayout splitRoot = new LinearLayout(this);
+            splitRoot.setOrientation(LinearLayout.VERTICAL);
+            splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
 
             browserPanel = buildBrowserPanel();
             browserPanel.setVisibility(View.VISIBLE);
-            floatingRoot.addView(browserPanel, new FrameLayout.LayoutParams(
+            splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                0,
+                defaultSplitWeight
             ));
 
             splitDividerContainer = buildSplitDividerBar();
-            splitDividerContainer.setVisibility(View.GONE);
+            splitDividerContainer.setVisibility(View.VISIBLE);
+            splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(22)
+            ));
 
             mainWebViewContainer = new FrameLayout(this);
-            mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
             mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
-            floatingRoot.addView(mainWebViewContainer, new FrameLayout.LayoutParams(
+            splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                0,
+                1f - defaultSplitWeight
             ));
 
-            contentRoot.addView(floatingRoot, new FrameLayout.LayoutParams(
+            contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
 
             setupSplitDivider();
 
-            floatingRoot.post(() -> {
+            splitRoot.post(() -> {
                 try {
                     WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
                     if (capWebView != null) {
-                        capWebView.setBackgroundColor(Color.TRANSPARENT);
-                        capWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                         capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
                     }
                     initBrowserWebView();
@@ -219,11 +218,9 @@ public class MainActivity extends BridgeActivity {
             File[] files = cacheDir.listFiles();
             if (files == null) return;
             for (File f : files) {
-                if (f.isFile()) {
-                    if (System.currentTimeMillis() - f.lastModified() > 86_400_000L) {
-                        //noinspection ResultOfMethodCallIgnored
-                        f.delete();
-                    }
+                if (f.isFile() && System.currentTimeMillis() - f.lastModified() > 86_400_000L) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
                 }
             }
         } catch (Exception ignored) {}
@@ -363,8 +360,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        // Sengaja tidak memanggil browserWebView.onPause()
-        // supaya audio browser tetap berjalan saat app kehilangan fokus.
     }
 
     private SharedPreferences getNativePrefs() {
@@ -599,7 +594,7 @@ public class MainActivity extends BridgeActivity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.parseColor("#1f2124"));
-        panel.setPadding(0, dp(24), 0, dp(BOTTOM_DOCK_HEIGHT_DP));
+        panel.setPadding(0, dp(24), 0, 0);
 
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -870,7 +865,23 @@ public class MainActivity extends BridgeActivity {
     private void applySplitWeights(float targetBrowserWeight) {
         if (browserPanel == null || mainWebViewContainer == null) return;
         if (browserPanel.getVisibility() != View.VISIBLE) return;
-        currentBrowserWeight = Math.max(0.15f, Math.min(0.80f, targetBrowserWeight));
+
+        float clamped = Math.max(0.15f, Math.min(0.80f, targetBrowserWeight));
+        currentBrowserWeight = clamped;
+
+        if (browserPanel.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams bParams = (LinearLayout.LayoutParams) browserPanel.getLayoutParams();
+            bParams.height = 0;
+            bParams.weight = clamped;
+            browserPanel.setLayoutParams(bParams);
+        }
+
+        if (mainWebViewContainer.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams mParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
+            mParams.height = 0;
+            mParams.weight = 1f - clamped;
+            mainWebViewContainer.setLayoutParams(mParams);
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -879,6 +890,10 @@ public class MainActivity extends BridgeActivity {
 
         splitDivider.setOnTouchListener((v, event) -> {
             if (browserPanel.getVisibility() != View.VISIBLE) return false;
+            View parent = splitDividerContainer != null ? (View) splitDividerContainer.getParent() : (View) v.getParent();
+            int parentHeight = parent != null ? parent.getHeight() : 0;
+            if (parentHeight <= 0) return false;
+
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 long now = System.currentTimeMillis();
@@ -890,9 +905,16 @@ public class MainActivity extends BridgeActivity {
                 }
                 lastDividerTapTime = now;
                 lastSplitRawY = event.getRawY();
+                v.setPressed(true);
                 return true;
             } else if (action == MotionEvent.ACTION_MOVE) {
+                float dy = event.getRawY() - lastSplitRawY;
                 lastSplitRawY = event.getRawY();
+                float deltaWeight = dy / (float) parentHeight;
+                applySplitWeights(currentBrowserWeight + deltaWeight);
+                return true;
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.setPressed(false);
                 return true;
             }
             return false;
@@ -903,10 +925,12 @@ public class MainActivity extends BridgeActivity {
         if (browserPanel == null || mainWebViewContainer == null) return;
         if (visible) {
             browserPanel.setVisibility(View.VISIBLE);
+            if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.VISIBLE);
             applySplitWeights(currentBrowserWeight);
             applyVolumeToWebMedia(currentBrowserVolume);
         } else {
             browserPanel.setVisibility(View.GONE);
+            if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.GONE);
             if (browserWebView != null) {
                 browserWebView.evaluateJavascript(
                     "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
@@ -914,6 +938,13 @@ public class MainActivity extends BridgeActivity {
                 );
             }
             resetBrowserAudioBridge();
+
+            if (mainWebViewContainer.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams mParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
+                mParams.height = 0;
+                mParams.weight = 1f;
+                mainWebViewContainer.setLayoutParams(mParams);
+            }
         }
     }
 
@@ -944,6 +975,17 @@ public class MainActivity extends BridgeActivity {
         String hookJs = "(function() {" +
             "var AudioCtx = window.AudioContext || window.webkitAudioContext;" +
             "if (!AudioCtx) return;" +
+            "if (!window.__sigVolLock) {" +
+            "  window.__sigVolLock = true;" +
+            "  var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');" +
+            "  if (vd && vd.set) {" +
+            "    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {" +
+            "      configurable: true," +
+            "      get: function() { return vd.get.call(this); }," +
+            "      set: function(v) { vd.set.call(this, 1.0); }" +
+            "    });" +
+            "  }" +
+            "}" +
             "function ensureCtx() {" +
             "  if (!window.__sigitalllCtx || window.__sigitalllCtx.state === 'closed') {" +
             "    window.__sigitalllCtx = new AudioCtx();" +
@@ -976,8 +1018,8 @@ public class MainActivity extends BridgeActivity {
             "  proc.connect(window.__sigitalllSilentSink);" +
             "  proc.onaudioprocess = function(ev) {" +
             "    if (el.paused || el.ended) return;" +
-            "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
             "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+            "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
             "    window.__sigitalllLastPcmAt = Date.now();" +
             "    var l = ev.inputBuffer.getChannelData(0);" +
             "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
@@ -1111,16 +1153,6 @@ public class MainActivity extends BridgeActivity {
                 "var n=document.getElementById('youtubeNote');" +
                 "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
             ));
-        }
-
-        @JavascriptInterface
-        public void setMixerVisible(boolean visible) {
-            runOnUiThread(() -> {
-                String js = visible
-                    ? "var s=document.querySelector('.app-shell');if(s){s.classList.remove('is-hidden','mixer-hidden');s.removeAttribute('hidden');}"
-                    : "var s=document.querySelector('.app-shell');if(s){s.classList.add('is-hidden','mixer-hidden');}";
-                evalMixerJs(js);
-            });
         }
 
         @JavascriptInterface
