@@ -1502,10 +1502,18 @@ jobs:
               "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
               "android.permission.POST_NOTIFICATIONS",
           ]
+          missing_perms = []
           for perm in perms:
               tag = f"    <uses-permission android:name=\"{perm}\" />"
               if perm not in txt:
-                  txt = txt.replace("<application", tag + "\n\n    <application", 1)
+                  missing_perms.append(tag)
+          if missing_perms:
+              perm_block = "\n".join(missing_perms) + "\n\n"
+              if "<application" in txt:
+                  txt = txt.replace("<application", perm_block + "    <application", 1)
+              else:
+                  txt = txt.replace("</manifest>", perm_block + "</manifest>", 1)
+
           if "android:usesCleartextTraffic=" not in txt:
               txt = txt.replace(
                   "<application",
