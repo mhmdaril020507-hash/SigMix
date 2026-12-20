@@ -35,6 +35,13 @@
 
   const player = core.getPlayer?.() || $('#audioPlayer');
 
+  function syncNativeMixerVisibility() {
+    const isHidden = Boolean(hooks?.isMixerHiddenState?.() ?? false);
+    try {
+      window.AndroidBridge?.setMixerVisible?.(!isHidden);
+    } catch (_) {}
+  }
+
   function safeStartAudio() {
     if (typeof startAudio !== 'function') return Promise.resolve();
     try {
@@ -81,6 +88,7 @@
     window.__sigitalllAudioDialog?.initAudioDialogBindings?.();
     window.__sigitalllLabelsDock?.initBottomDockAndLabels?.();
     window.__sigitalllLabelsDock?.initBottomHideToggle?.();
+    syncNativeMixerVisibility();
 
     // --------------------------------------------------
     // PAN CONTROL
@@ -185,6 +193,7 @@
         const nextVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * (span / 170)));
         if (!Number.isNaN(nextVal)) {
           currentFloatVal = nextVal;
+          input.value = String(Math.round(nextVal));
           window.__sigitalllAudioDialog?.applyFxToRoute?.(fx, currentFloatVal, ch);
         }
       });
@@ -297,6 +306,7 @@
     stopPlayer?.();
     syncPlayerButtons(false);
     hooks?.setMixerHiddenState?.(false);
+    syncNativeMixerVisibility();
     hooks?.resetShortcutKeyOffset?.();
 
     if (usbState) {
@@ -604,13 +614,15 @@
   document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
 
   document.addEventListener('visibilitychange', () => {
+    syncNativeMixerVisibility();
     if (document.visibilityState === 'visible' && core.getMixerAutoResumeEnabled?.()) {
       resumeContextIfSuspended();
-      window.refreshAudioOutputRoute?.().catch(() => {});
+      Promise.resolve(window.refreshAudioOutputRoute?.()).catch(() => {});
     }
   });
 
   window.addEventListener('focus', () => {
+    syncNativeMixerVisibility();
     if (core.getMixerAutoResumeEnabled?.()) {
       resumeContextIfSuspended();
     }
