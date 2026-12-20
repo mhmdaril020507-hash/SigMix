@@ -17,12 +17,18 @@
   <link rel="stylesheet" href="echo-detail.css">
   <link rel="stylesheet" href="record-player.css">
 </head>
+
 <body>
-
-
+  <!-- ====================================================================== -->
+  <!-- SHELL MIXER UTAMA                                                      -->
+  <!-- ====================================================================== -->
+  <main class="app-shell" id="mixerAppShell">
+    <!-- GARIS PUTIH 1: MENINGGIKAN & MENURUNKAN MIXER -->
+    <div class="mixer-resize-handle" id="mixerHeightGrip" role="separator" aria-orientation="horizontal" aria-label="Tarik untuk mengubah tinggi mixer" tabindex="0">
+      <span class="mixer-resize-grip"></span>
+    </div>
 
     <!-- KOTAK DI PALING ATAS (BAR TAB) -->
-    <main class="app-shell">
     <nav class="top-tab-bar" aria-label="Tampilan Konsol">
       <button type="button" class="top-tab active" data-tab="scene">Scene</button>
       <button type="button" class="top-tab" id="openSettingsButton" data-tab="settings">Settings</button>
@@ -30,19 +36,16 @@
       <button type="button" class="top-tab" data-tab="record">Record</button>
       <button type="button" class="top-tab" data-tab="player">Player</button>
       <button type="button" class="reset-button" id="resetButton"><span>↺</span> RESET MIX</button>
-         <header>
-          <div class="topbar-right">
+      <header class="topbar-right">
         <div class="engine-status">
           <span class="status-light" id="engineLight"></span>
           <span id="engineStatus">ENGINE OFFLINE</span>
         </div>
         <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
-        </header>
-      </div>
+      </header>
     </nav>
-    
 
-    <!-- PANEL RECORD (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB RECORD DIBUKA) -->
+    <!-- PANEL RECORD -->
     <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" hidden>
       <div class="panel-bar">
         <strong>RECORD MIX</strong>
@@ -57,7 +60,7 @@
       </div>
     </section>
 
-    <!-- PANEL PLAYER (TERSEMBUNYI DI HALAMAN UTAMA, MUNCUL HANYA SAAT TAB PLAYER DIBUKA) -->
+    <!-- PANEL PLAYER -->
     <section class="player-panel" id="playerPanel" aria-label="Pemutar Audio Channel 4" aria-hidden="true" hidden>
       <div class="panel-bar">
         <strong>CH 4 PLAYER</strong>
@@ -71,6 +74,7 @@
       </div>
     </section>
 
+    <!-- GRID CHANNEL -->
     <div class="channel-grid">
       <!-- CHANNEL 1: MIC 1 -->
       <article class="channel-strip mic-strip" data-channel="1">
@@ -152,10 +156,8 @@
             </div>
             <div class="meter-area">
               <div class="stereo-meter">
-                <div class="meter-track"><div class="meter-fill" id="meter1L"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
-                <div class="meter-track"><div class="meter-fill" id="meter1R"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter1L"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter1R"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
               </div>
             </div>
           </div>
@@ -251,10 +253,8 @@
             </div>
             <div class="meter-area">
               <div class="stereo-meter">
-                <div class="meter-track"><div class="meter-fill" id="meter2L"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
-                <div class="meter-track"><div class="meter-fill" id="meter2R"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter2L"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter2R"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
               </div>
             </div>
           </div>
@@ -274,9 +274,7 @@
       <article class="channel-strip mic-strip" data-channel="11">
         <div class="card-guest-toggle">
           <span class="guest-card-title">GUEST</span>
-          <button type="button" class="guest-power-btn" data-guest-toggle="11" aria-pressed="false" aria-label="Saklar jalur Guest">
-            OFF
-          </button>
+          <button type="button" class="guest-power-btn" data-guest-toggle="11" aria-pressed="false" aria-label="Saklar jalur Guest">OFF</button>
         </div>
 
         <section class="card-insert insert-section">
@@ -315,10 +313,8 @@
             </div>
             <div class="meter-area">
               <div class="stereo-meter">
-                <div class="meter-track"><div class="meter-fill" id="meter11L"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
-                <div class="meter-track"><div class="meter-fill" id="meter11R"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter11L"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter11R"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
               </div>
             </div>
           </div>
@@ -378,10 +374,8 @@
             </div>
             <div class="meter-area">
               <div class="stereo-meter">
-                <div class="meter-track"><div class="meter-fill" id="meter3L"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
-                <div class="meter-track"><div class="meter-fill" id="meter3R"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter3L"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter3R"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
               </div>
             </div>
           </div>
@@ -441,10 +435,8 @@
             </div>
             <div class="meter-area">
               <div class="stereo-meter">
-                <div class="meter-track"><div class="meter-fill" id="meter4L"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
-                <div class="meter-track"><div class="meter-fill" id="meter4R"></div>
-                <div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter4L"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
+                <div class="meter-track"><div class="meter-fill" id="meter4R"></div><div class="meter-ticks"></div><span class="clip-light"></span></div>
               </div>
             </div>
           </div>
@@ -807,494 +799,7 @@
       </article>
     </div>
 
-<!-- PANEL SHORTCUT KONTROL CEPAT (MUNCUL SAAT HIDE / SHOW DIKLIK) -->
-<section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" hidden>
-  <!-- Mode Pintasan Cepat -->
-  <div class="shortcut-grid" id="shortcutQuickGrid">
-    <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mic 1</button>
-    <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="2">Mic 2</button>
-    <button type="button" class="shortcut-btn" data-shortcut-insert="3:duck">Ducking Browser</button>
-    <button type="button" class="shortcut-btn" data-shortcut-insert="4:duck">Ducking Media</button>
-
-    <button type="button" class="shortcut-btn" data-shortcut-route-fx="chorus">Send Chorus Mic 1</button>
-    <button type="button" class="shortcut-btn" data-shortcut-route-fx="echo">Send Delay Mic 1</button>
-    <button type="button" class="shortcut-btn" data-shortcut-route-fx="reverb">Send Reverb Mic 1</button>
-    <button type="button" class="shortcut-btn" data-shortcut-route-fx="harm">Send Harmony Mic 1</button>
-
-    <button type="button" class="shortcut-btn" data-shortcut-insert="1:trem">Send Phaser</button>
-    <button type="button" class="shortcut-btn" id="shortcutAllSends">Semua send</button>
-    <button type="button" class="shortcut-btn" data-shortcut-route-insert="mega">Megaphone Mic 1</button>
-    <button type="button" class="shortcut-btn" data-shortcut-insert="1:tune">Unyson Mic 1</button>
-
-    <button type="button" class="shortcut-btn" id="shortcutKeyDown">Key -1<small>-1</small></button>
-    <button type="button" class="shortcut-btn" id="shortcutKeyUp">Key +1<small>+1</small></button>
-    <button type="button" class="shortcut-btn" id="shortcutKeyReset">Reset<small>0</small></button>
-    <button type="button" class="shortcut-btn" id="shortcutClearFx">Semua efek</button>
-  </div>
-
-  <!-- Mode Pad 1-16 -->
-  <div class="shortcut-pad-view" id="shortcutPadView" hidden>
-    <div class="shortcut-kit-bar">
-      <button type="button" class="shortcut-kit-btn" id="shortcutKitBtn">Kit ▾</button>
-    </div>
-    <div class="shortcut-grid" id="shortcutPadGrid"></div>
-  </div>
-</section>
-
-<nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
-  <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
-    <span class="dock-tab-label">Kontrol</span>
-  </button>
-  <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
-    <span class="dock-tab-label">Pad</span>
-  </button>
-  <button type="button" class="dock-tab-btn" id="dockHideToggleBtn" data-dock-tab="hide-toggle" aria-expanded="false" aria-controls="quickShortcutPanel">
-    <span class="dock-tab-icon" id="dockHideIcon" aria-hidden="true">▲</span>
-    <span class="dock-tab-label" id="dockHideLabel">Hide</span>
-  </button>
-  <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
-    <span class="dock-tab-label">SG Link</span>
-  </button>
-  <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton">
-    <span class="dock-tab-label">Account</span>
-  </button>
-</nav>
-
-    <!-- ELEMEN MEDIA TERSEMBUNYI & TOAST -->
-    <input type="file" id="audioFile" accept="audio/*" hidden>
-    <input type="file" id="padAudioFile" accept="audio/*" hidden>
-    <audio id="audioPlayer" preload="metadata" hidden></audio>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-    <!-- HELP DIALOG -->
-    <dialog id="helpDialog">
-      <form method="dialog">
-        <button type="button" class="dialog-close" aria-label="Tutup bantuan" onclick="this.closest('dialog').close()">×</button>
-        <div class="eyebrow">QUICK START</div>
-        <h2 data-i18n="helpTitle">Siap untuk live?</h2>
-        <ol>
-          <li data-i18n="helpStep1">Mixer aktif otomatis saat aplikasi dibuka.</li>
-          <li data-i18n="helpStep2">Hubungkan microphone di Channel 1 &amp; 2. Efek vokal tersedia pada knob tiap channel.</li>
-          <li data-i18n="helpStep3">Buka menu Browser di atas lalu putar video agar masuk ke Channel 3.</li>
-          <li data-i18n="helpStep4">Channel 4: pilih file audio lokal untuk diputar lewat mixer.</li>
-          <li data-i18n="helpStep5">Channel Pad dan Aux 1–4 mengatur level soundboard serta routing atau monitoring channel.</li>
-        </ol>
-        <button type="submit" class="dialog-ok" data-i18n="helpOk">MENGERTI</button>
-      </form>
-    </dialog>
-
-    <!-- SETTINGS DIALOG -->
-    <dialog id="settingsDialog" class="settings-dialog">
-      <form method="dialog" class="settings-card">
-        <div class="settings-header">
-          <h2 data-i18n="settingsTitle">Pengaturan Mixer &amp; Browser</h2>
-          <button type="button" id="closeSettingsButton" class="icon-btn" aria-label="Tutup pengaturan">✕</button>
-        </div>
-
-        <div class="settings-body">
-          <section class="settings-section">
-            <h3 data-i18n="secAudioBrowser">Audio &amp; Browser (Channel 3)</h3>
-
-            <label class="settings-row">
-              <span data-i18n="langLabel">Bahasa / Language</span>
-              <select id="setLanguage">
-                <option value="id">Bahasa Indonesia</option>
-                <option value="en">English</option>
-              </select>
-            </label>
-
-            <label class="settings-row">
-              <span data-i18n="jitterLabel">Preset Jitter Buffer PCM</span>
-              <select id="setJitterPreset">
-                <option value="0.25" data-i18n="jitterLow">Low Latency (0.25s)</option>
-                <option value="0.38" data-i18n="jitterBalanced">Balanced (0.38s)</option>
-                <option value="0.55" data-i18n="jitterSafe">Extra Safe / Anti-Stall (0.55s)</option>
-              </select>
-            </label>
-
-            <label class="settings-row">
-              <span data-i18n="gainLabel">Gain Bawaan Browser</span>
-              <select id="setBrowserGain">
-                <option value="1.0">1.0x (0.0 dB)</option>
-                <option value="1.5">1.5x (+3.5 dB)</option>
-                <option value="2.0">2.0x (+6.0 dB)</option>
-                <option value="2.5">2.5x (+8.0 dB)</option>
-              </select>
-            </label>
-
-            <label class="settings-row">
-              <span data-i18n="autoResumeLabel">Auto-Resume Audio saat Kembali</span>
-              <input type="checkbox" id="setAutoResume">
-            </label>
-          </section>
-
-          <section class="settings-section">
-            <h3 data-i18n="secSplitDisplay">Split Screen &amp; Tampilan</h3>
-
-            <label class="settings-row">
-              <span data-i18n="splitLabel">Tinggi Bawaan Panel Browser</span>
-              <select id="setSplitWeight">
-                <option value="0.35" data-i18n="splitSmall">Kecil (35%)</option>
-                <option value="0.48" data-i18n="splitMedium">Sedang (48%)</option>
-                <option value="0.62" data-i18n="splitLarge">Besar (62%)</option>
-              </select>
-            </label>
-
-            <label class="settings-row">
-              <span data-i18n="homeUrlLabel">URL Beranda (Tombol ⌂)</span>
-              <select id="setHomeUrl">
-                <option value="home" data-i18n="homeShortcut">Halaman Pintasan Bawaan</option>
-                <option value="https://m.youtube.com" data-i18n="homeYoutube">YouTube Mobile (m.youtube.com)</option>
-                <option value="https://www.google.com" data-i18n="homeGoogle">Google</option>
-              </select>
-            </label>
-          </section>
-
-          <section class="settings-section">
-            <h3 data-i18n="secQuickPreset">Preset Mixer Cepat</h3>
-            <div class="preset-actions">
-              <button type="button" id="presetSholawat" class="preset-btn" data-i18n="presetSholawat">Vocal / Live</button>
-              <button type="button" id="presetDj" class="preset-btn" data-i18n="presetDj">DJ / Musik</button>
-              <button type="button" id="resetSettingsButton" class="preset-btn danger" data-i18n="resetSettings">Reset Pengaturan</button>
-            </div>
-          </section>
-        </div>
-
-        <div class="settings-footer">
-          <button type="button" id="saveSettingsButton" class="primary-btn" data-i18n="saveSettings">Simpan &amp; Terapkan</button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- AUDIO SETTINGS & STATUS DIALOG -->
-    <dialog id="audioDialog" class="settings-dialog audio-dialog">
-      <form method="dialog" class="settings-card">
-        <div class="settings-header">
-          <div>
-            <h2>Audio</h2>
-            <small class="audio-subtitle">Pengaturan dan status audio</small>
-          </div>
-          <button type="button" id="closeAudioButton" class="icon-btn" aria-label="Tutup pengaturan audio">✕</button>
-        </div>
-
-        <div class="settings-body">
-          <!-- DIRECT USB SETTINGS -->
-          <section class="settings-section">
-            <h3>Pengaturan Direct USB</h3>
-            <p class="audio-hint-note">
-              Aktifkan atau nonaktifkan pada kartu Interface. Menggunakan jalur browser/Web Audio untuk input audio USB kelas standar dengan cadangan otomatis saat terlepas.
-            </p>
-
-            <div class="audio-usb-card">
-              <div class="audio-usb-meta">
-                <strong id="audioDirectUsbTitle">Direct USB</strong>
-                <small id="audioDirectUsbSpec">Menunggu perangkat audio USB...</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioDirectUsbToggle" checked>
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div>
-                <strong>Lock latency</strong>
-                <small class="audio-row-desc">Menjaga cadangan buffer tetap stabil agar tidak mudah melonjak saat beban berubah.</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioLockLatencyToggle" checked>
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div>
-                <strong>Maono: hubungkan USB-C ke port ponsel</strong>
-                <small class="audio-row-desc">Menyalurkan interface USB-C secara rapi pada perangkat yang mendukung saat Direct USB aktif.</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioMaonoUsbToggle" checked>
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <label class="settings-row">
-              <span>Perangkat Input</span>
-              <select id="audioDeviceSelect">
-                <option value="">Default / Otomatis</option>
-              </select>
-            </label>
-
-            <label class="settings-row">
-              <span>Sample Rate Target</span>
-              <select id="audioSampleRateSelect">
-                <option value="auto" selected>Auto (Native)</option>
-                <option value="48000">48 kHz</option>
-                <option value="44100">44.1 kHz</option>
-              </select>
-            </label>
-
-            <div class="settings-row">
-              <span>Profil Perangkat USB</span>
-              <div class="audio-profile-controls">
-                <span id="audioUsbProfileStatus">Otomatis tersimpan</span>
-                <button type="button" class="preset-btn" id="resetUsbProfileButton">Reset Profil</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- LENGTH OF ONE TRANSFER (MS) -->
-          <section class="settings-section">
-            <h3>Durasi per transfer (ms)</h3>
-            <div class="seg-group" id="audioTransferLengthGroup" role="group" aria-label="Durasi per transfer dalam milidetik">
-              <button type="button" class="seg-btn" data-transfer-ms="0.5">0,5</button>
-              <button type="button" class="seg-btn active" data-transfer-ms="1">1</button>
-              <button type="button" class="seg-btn" data-transfer-ms="2">2</button>
-              <button type="button" class="seg-btn" data-transfer-ms="4">4</button>
-            </div>
-
-            <div class="settings-row">
-              <span>Naikkan otomatis saat dropout</span>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioRaiseAutoToggle" checked>
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-          </section>
-
-          <!-- TRANSFERS IN THE QUEUE -->
-          <section class="settings-section">
-            <h3>Jumlah antrean transfer (buffer lebih kecil lebih cepat, tetapi lebih rentan dropout)</h3>
-            <div class="seg-group" id="audioQueueGroup" role="group" aria-label="Jumlah antrean transfer">
-              <button type="button" class="seg-btn" data-queue="2">2</button>
-              <button type="button" class="seg-btn active" data-queue="3">3</button>
-              <button type="button" class="seg-btn" data-queue="4">4</button>
-              <button type="button" class="seg-btn" data-queue="6">6</button>
-              <button type="button" class="seg-btn" data-queue="8">8</button>
-            </div>
-            <div class="audio-buffer-readout" id="audioBufferReadout">
-              Aktif: UAC2 high speed, out 2 ch 16 bit, in 2 ch 32 bit, 48000 Hz, transfer 1,0 ms × 3
-            </div>
-          </section>
-
-          <!-- CPU PRIORITY -->
-          <section class="settings-section">
-            <h3>Prioritas CPU</h3>
-            <p class="audio-hint-note">
-              Menjaga thread audio tetap responsif untuk mengurangi glitch. Mode Max menjaga stabilitas pemrosesan tertinggi dengan konsumsi baterai lebih besar.
-            </p>
-            <div class="seg-group" id="audioCpuPriorityGroup" role="group" aria-label="Prioritas CPU">
-              <button type="button" class="seg-btn" data-cpu-priority="automatic">Automatic</button>
-              <button type="button" class="seg-btn" data-cpu-priority="pin-big">Pin big cores</button>
-              <button type="button" class="seg-btn" data-cpu-priority="off">Off</button>
-              <button type="button" class="seg-btn active" data-cpu-priority="max">Max</button>
-            </div>
-            <div class="audio-buffer-readout" id="audioCpuPriorityDesc">
-              Mode Max aktif · Prioritas audio tinggi &amp; jendela buffer stabil
-            </div>
-          </section>
-
-          <!-- BUFFER MODE -->
-          <section class="settings-section">
-            <h3>Mode buffer</h3>
-            <p class="audio-hint-note">
-              Stable: paling aman dengan latency lebih tinggi. Balanced: latency rendah. Fast: latency lebih rendah. Fastest: latency terendah dengan penambahan buffer adaptif setelah dropout.
-            </p>
-            <div class="seg-group" id="audioBufferModeGroup" role="group" aria-label="Mode buffer">
-              <button type="button" class="seg-btn active" data-buffer-mode="stable">Stable</button>
-              <button type="button" class="seg-btn" data-buffer-mode="balanced">Balanced</button>
-              <button type="button" class="seg-btn" data-buffer-mode="fast">Fast</button>
-              <button type="button" class="seg-btn" data-buffer-mode="fastest">Fastest</button>
-            </div>
-          </section>
-
-          <!-- MIC QUEUE AND BUFFER BEHAVIOUR -->
-          <section class="settings-section">
-            <h3>Antrean mic &amp; perilaku buffer</h3>
-            <span class="audio-sublabel">Antrean mic (burst)</span>
-            <div class="seg-group" id="audioMicQueueGroup" role="group" aria-label="Antrean mic burst">
-              <button type="button" class="seg-btn active" data-mic-queue="auto">Auto</button>
-              <button type="button" class="seg-btn" data-mic-queue="0.25">¼</button>
-              <button type="button" class="seg-btn" data-mic-queue="0.5">½</button>
-              <button type="button" class="seg-btn" data-mic-queue="1">1</button>
-              <button type="button" class="seg-btn" data-mic-queue="2">2</button>
-              <button type="button" class="seg-btn" data-mic-queue="4">4</button>
-            </div>
-
-            <div class="settings-row">
-              <div>
-                <strong>Naikkan ukuran otomatis setelah dropout</strong>
-                <small class="audio-row-desc" id="audioGrowReadout">Aktif sekarang: output buffer 7,3 ms, antrean mic auto</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioGrowAfterDropoutToggle">
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <span class="audio-sublabel">Preset mic</span>
-            <div class="seg-group" id="audioMicPresetGroup" role="group" aria-label="Preset mic">
-              <button type="button" class="seg-btn active" data-mic-preset="unprocessed">Unprocessed</button>
-              <button type="button" class="seg-btn" data-mic-preset="voice">Voice</button>
-              <button type="button" class="seg-btn" data-mic-preset="generic">Generic</button>
-              <button type="button" class="seg-btn" data-mic-preset="camcorder">Camcorder</button>
-            </div>
-          </section>
-
-          <!-- JALUR OUTPUT -->
-          <section class="settings-section">
-            <h3>Jalur output</h3>
-            <p class="audio-hint-note">Pilih jalur keluaran utama sesuai kebutuhan monitoring atau streaming.</p>
-            <div class="seg-group" id="audioOutputPathGroup" role="group" aria-label="Jalur output">
-              <button type="button" class="seg-btn active" data-output-path="media">Media</button>
-              <button type="button" class="seg-btn" data-output-path="game">Game</button>
-            </div>
-          </section>
-
-          <!-- AUTOMATIC CALIBRATION -->
-          <section class="settings-section">
-            <div class="audio-latency-test">
-              <div>
-                <strong>Kalibrasi otomatis</strong>
-                <small id="audioCalibStatus">Menguji kombinasi buffer &amp; timing lalu menyimpan profil per jalur</small>
-              </div>
-              <button type="button" class="preset-btn" id="runCalibrationButton">Mulai</button>
-            </div>
-          </section>
-
-          <!-- LIVE MODE & LIGHT MODE -->
-          <section class="settings-section">
-            <div class="settings-row">
-              <div>
-                <strong>Live mode</strong>
-                <small class="audio-row-desc">Mengutamakan respons latency rendah untuk vokal langsung &amp; monitoring.</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioLiveModeToggle" checked>
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div>
-                <strong>Light mode</strong>
-                <small class="audio-row-desc">Mengurangi beban insert berat pada Mic 1 &amp; Mic 2 untuk menghemat CPU.</small>
-              </div>
-              <label class="switch-toggle">
-                <input type="checkbox" id="audioLightModeToggle">
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-          </section>
-
-          <!-- STATUS AUDIO -->
-          <section class="settings-section">
-            <h3>Status audio</h3>
-            <div class="audio-status-grid">
-              <div class="audio-stat-box">
-                <strong id="audioSampleRateVal">48000 Hz</strong>
-                <span>Sample rate</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioInputChVal">2 ch</strong>
-                <span>Input</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioBurstVal">128 fr</strong>
-                <span>Burst</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioBufferFramesVal">348 fr (7,3 ms)</strong>
-                <span>Buffer</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioDropoutsVal">0</strong>
-                <span>xrun / Dropouts</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioLatencyVal">7,3 ms</strong>
-                <span>Latency</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioEngineAppVal">5,33 ms</strong>
-                <span>Engine app</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioMmapVal">no / no</strong>
-                <span>MMAP out / in</span>
-              </div>
-              <div class="audio-stat-box">
-                <strong id="audioRouteReadout">low latency, exclusive</strong>
-                <span>Jalur</span>
-              </div>
-            </div>
-
-            <div class="audio-detail-list">
-              <div class="settings-row">
-                <span>Beban per bagian</span>
-                <span id="audioLoadPerPartVal">Mic 1 0% / Mic 2 0% / Browser / Player / Master</span>
-              </div>
-              <div class="settings-row">
-                <span>Status Direct USB</span>
-                <span id="audioDirectUsbStatusVal">Siaga · dropouts 0</span>
-              </div>
-              <div class="settings-row">
-                <span>Prioritas CPU &amp; puncak</span>
-                <span id="audioCpuStatusVal">Max · ~11%</span>
-              </div>
-              <div class="settings-row">
-                <span>Hook browser</span>
-                <span id="audioHookBrowserVal">PCM bus → Channel 3</span>
-              </div>
-            </div>
-
-            <div class="audio-latency-test">
-              <div>
-                <strong>Uji latency (round-trip)</strong>
-                <small id="audioLatencyTestStatus">Memutar 4 pulsa "tick" untuk mengukur timing round-trip</small>
-              </div>
-              <button type="button" class="preset-btn" id="runLatencyTestButton">Uji</button>
-            </div>
-
-            <details class="audio-advanced-details">
-              <summary>Lanjutan</summary>
-              <div class="audio-advanced-body">
-                <label class="settings-row">
-                  <span>Gain Output / Interface</span>
-                  <select id="audioInterfaceGainSelect">
-                    <option value="1.0" selected>1.0x (0.0 dB)</option>
-                    <option value="1.25">1.25x (+1.9 dB)</option>
-                    <option value="1.5">1.5x (+3.5 dB)</option>
-                    <option value="2.0">2.0x (+6.0 dB)</option>
-                  </select>
-                </label>
-              </div>
-            </details>
-          </section>
-        </div>
-
-        <!-- BAR BROWSER DI BAGIAN BAWAH DIALOG -->
-        <div class="audio-dialog-browser-bar">
-          <span class="audio-browser-icon" aria-hidden="true">♫</span>
-          <input
-            type="range"
-            id="audioBrowserVolumeSlider"
-            min="0"
-            max="100"
-            step="0.5"
-            value="78"
-            aria-label="Volume Browser"
-          >
-          <span class="audio-browser-db" id="audioBrowserVolumeReadout">Browser 0.0 dB</span>
-        </div>
-
-        <div class="settings-footer">
-          <button type="button" id="applyAudioButton" class="primary-btn">Terapkan</button>
-        </div>
-      </form>
-    </dialog>
-
-    <!-- PANEL DETAIL ECHO (MUNCUL SAAT KNOB ECHO DI CHANNEL DIKLIK 2X) -->
+    <!-- PANEL DETAIL ECHO -->
     <section class="echo-detail-panel" id="echoDetailPanel" aria-label="Pengaturan Detail Echo" aria-hidden="true">
       <header class="echo-panel-header">
         <div class="echo-title-group">
@@ -1413,6 +918,488 @@
       </footer>
     </section>
   </main>
+
+  <!-- ====================================================================== -->
+  <!-- DI LUAR .app-shell: PANEL HIDE / SHORTCUT                              -->
+  <!-- ====================================================================== -->
+  <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true">
+    <!-- GARIS PUTIH 2: BUKA / TUTUP & TARIK PANEL SHORTCUT -->
+    <div class="hide-sheet-handle" id="hideSheetGrip" role="button" tabindex="0" aria-label="Tarik untuk buka atau tutup panel shortcut">
+      <span class="mixer-resize-grip"></span>
+    </div>
+
+    <!-- Mode Pintasan Cepat -->
+    <div class="shortcut-grid" id="shortcutQuickGrid">
+      <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="2">Mic 2</button>
+      <button type="button" class="shortcut-btn" data-shortcut-insert="3:duck">Ducking Browser</button>
+      <button type="button" class="shortcut-btn" data-shortcut-insert="4:duck">Ducking Media</button>
+
+      <button type="button" class="shortcut-btn" data-shortcut-route-fx="chorus">Send Chorus Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-route-fx="echo">Send Delay Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-route-fx="reverb">Send Reverb Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-route-fx="harm">Send Harmony Mic 1</button>
+
+      <button type="button" class="shortcut-btn" data-shortcut-insert="1:trem">Send Phaser</button>
+      <button type="button" class="shortcut-btn" id="shortcutAllSends">Semua send</button>
+      <button type="button" class="shortcut-btn" data-shortcut-route-insert="mega">Megaphone Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-insert="1:tune">Unyson Mic 1</button>
+
+      <button type="button" class="shortcut-btn" id="shortcutKeyDown">Key -1<small>-1</small></button>
+      <button type="button" class="shortcut-btn" id="shortcutKeyUp">Key +1<small>+1</small></button>
+      <button type="button" class="shortcut-btn" id="shortcutKeyReset">Reset<small>0</small></button>
+      <button type="button" class="shortcut-btn" id="shortcutClearFx">Semua efek</button>
+    </div>
+
+    <!-- Mode Pad 1-16 -->
+    <div class="shortcut-pad-view" id="shortcutPadView" hidden>
+      <div class="shortcut-kit-bar">
+        <button type="button" class="shortcut-kit-btn" id="shortcutKitBtn">Kit ▾</button>
+      </div>
+      <div class="shortcut-grid" id="shortcutPadGrid"></div>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- DI LUAR .app-shell: BAR UTAMA BAWAH APK (TANPA TOMBOL HIDE)            -->
+  <!-- ====================================================================== -->
+  <nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
+    <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
+      <span class="dock-tab-label">Kontrol</span>
+    </button>
+    <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
+      <span class="dock-tab-label">Pad</span>
+    </button>
+    <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
+      <span class="dock-tab-label">SG Link</span>
+    </button>
+    <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton">
+      <span class="dock-tab-label">Account</span>
+    </button>
+  </nav>
+
+  <!-- ELEMEN MEDIA TERSEMBUNYI & TOAST -->
+  <input type="file" id="audioFile" accept="audio/*" hidden>
+  <input type="file" id="padAudioFile" accept="audio/*" hidden>
+  <audio id="audioPlayer" preload="metadata" hidden></audio>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- HELP DIALOG -->
+  <dialog id="helpDialog">
+    <form method="dialog">
+      <button type="button" class="dialog-close" aria-label="Tutup bantuan" onclick="this.closest('dialog').close()">×</button>
+      <div class="eyebrow">QUICK START</div>
+      <h2 data-i18n="helpTitle">Siap untuk live?</h2>
+      <ol>
+        <li data-i18n="helpStep1">Mixer aktif otomatis saat aplikasi dibuka.</li>
+        <li data-i18n="helpStep2">Hubungkan microphone di Channel 1 &amp; 2. Efek vokal tersedia pada knob tiap channel.</li>
+        <li data-i18n="helpStep3">Buka menu Browser di atas lalu putar video agar masuk ke Channel 3.</li>
+        <li data-i18n="helpStep4">Channel 4: pilih file audio lokal untuk diputar lewat mixer.</li>
+        <li data-i18n="helpStep5">Channel Pad dan Aux 1–4 mengatur level soundboard serta routing atau monitoring channel.</li>
+      </ol>
+      <button type="submit" class="dialog-ok" data-i18n="helpOk">MENGERTI</button>
+    </form>
+  </dialog>
+
+  <!-- SETTINGS DIALOG -->
+  <dialog id="settingsDialog" class="settings-dialog">
+    <form method="dialog" class="settings-card">
+      <div class="settings-header">
+        <h2 data-i18n="settingsTitle">Pengaturan Mixer &amp; Browser</h2>
+        <button type="button" id="closeSettingsButton" class="icon-btn" aria-label="Tutup pengaturan">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <section class="settings-section">
+          <h3 data-i18n="secAudioBrowser">Audio &amp; Browser (Channel 3)</h3>
+
+          <label class="settings-row">
+            <span data-i18n="langLabel">Bahasa / Language</span>
+            <select id="setLanguage">
+              <option value="id">Bahasa Indonesia</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+
+          <label class="settings-row">
+            <span data-i18n="jitterLabel">Preset Jitter Buffer PCM</span>
+            <select id="setJitterPreset">
+              <option value="0.25" data-i18n="jitterLow">Low Latency (0.25s)</option>
+              <option value="0.38" data-i18n="jitterBalanced">Balanced (0.38s)</option>
+              <option value="0.55" data-i18n="jitterSafe">Extra Safe / Anti-Stall (0.55s)</option>
+            </select>
+          </label>
+
+          <label class="settings-row">
+            <span data-i18n="gainLabel">Gain Bawaan Browser</span>
+            <select id="setBrowserGain">
+              <option value="1.0">1.0x (0.0 dB)</option>
+              <option value="1.5">1.5x (+3.5 dB)</option>
+              <option value="2.0">2.0x (+6.0 dB)</option>
+              <option value="2.5">2.5x (+8.0 dB)</option>
+            </select>
+          </label>
+
+          <label class="settings-row">
+            <span data-i18n="autoResumeLabel">Auto-Resume Audio saat Kembali</span>
+            <input type="checkbox" id="setAutoResume">
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h3 data-i18n="secSplitDisplay">Split Screen &amp; Tampilan</h3>
+
+          <label class="settings-row">
+            <span data-i18n="splitLabel">Tinggi Bawaan Panel Browser</span>
+            <select id="setSplitWeight">
+              <option value="0.35" data-i18n="splitSmall">Kecil (35%)</option>
+              <option value="0.48" data-i18n="splitMedium">Sedang (48%)</option>
+              <option value="0.62" data-i18n="splitLarge">Besar (62%)</option>
+            </select>
+          </label>
+
+          <label class="settings-row">
+            <span data-i18n="homeUrlLabel">URL Beranda (Tombol ⌂)</span>
+            <select id="setHomeUrl">
+              <option value="home" data-i18n="homeShortcut">Halaman Pintasan Bawaan</option>
+              <option value="https://m.youtube.com" data-i18n="homeYoutube">YouTube Mobile (m.youtube.com)</option>
+              <option value="https://www.google.com" data-i18n="homeGoogle">Google</option>
+            </select>
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h3 data-i18n="secQuickPreset">Preset Mixer Cepat</h3>
+          <div class="preset-actions">
+            <button type="button" id="presetSholawat" class="preset-btn" data-i18n="presetSholawat">Vocal / Live</button>
+            <button type="button" id="presetDj" class="preset-btn" data-i18n="presetDj">DJ / Musik</button>
+            <button type="button" id="resetSettingsButton" class="preset-btn danger" data-i18n="resetSettings">Reset Pengaturan</button>
+          </div>
+        </section>
+      </div>
+
+      <div class="settings-footer">
+        <button type="button" id="saveSettingsButton" class="primary-btn" data-i18n="saveSettings">Simpan &amp; Terapkan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- AUDIO SETTINGS & STATUS DIALOG -->
+  <dialog id="audioDialog" class="settings-dialog audio-dialog">
+    <form method="dialog" class="settings-card">
+      <div class="settings-header">
+        <div>
+          <h2>Audio</h2>
+          <small class="audio-subtitle">Pengaturan dan status audio</small>
+        </div>
+        <button type="button" id="closeAudioButton" class="icon-btn" aria-label="Tutup pengaturan audio">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <section class="settings-section">
+          <h3>Pengaturan Direct USB</h3>
+          <p class="audio-hint-note">
+            Aktifkan atau nonaktifkan pada kartu Interface. Menggunakan jalur browser/Web Audio untuk input audio USB kelas standar dengan cadangan otomatis saat terlepas.
+          </p>
+
+          <div class="audio-usb-card">
+            <div class="audio-usb-meta">
+              <strong id="audioDirectUsbTitle">Direct USB</strong>
+              <small id="audioDirectUsbSpec">Menunggu perangkat audio USB...</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioDirectUsbToggle" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <strong>Lock latency</strong>
+              <small class="audio-row-desc">Menjaga cadangan buffer tetap stabil agar tidak mudah melonjak saat beban berubah.</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioLockLatencyToggle" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <strong>Maono: hubungkan USB-C ke port ponsel</strong>
+              <small class="audio-row-desc">Menyalurkan interface USB-C secara rapi pada perangkat yang mendukung saat Direct USB aktif.</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioMaonoUsbToggle" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <label class="settings-row">
+            <span>Perangkat Input</span>
+            <select id="audioDeviceSelect">
+              <option value="">Default / Otomatis</option>
+            </select>
+          </label>
+
+          <label class="settings-row">
+            <span>Sample Rate Target</span>
+            <select id="audioSampleRateSelect">
+              <option value="auto" selected>Auto (Native)</option>
+              <option value="48000">48 kHz</option>
+              <option value="44100">44.1 kHz</option>
+            </select>
+          </label>
+
+          <div class="settings-row">
+            <span>Profil Perangkat USB</span>
+            <div class="audio-profile-controls">
+              <span id="audioUsbProfileStatus">Otomatis tersimpan</span>
+              <button type="button" class="preset-btn" id="resetUsbProfileButton">Reset Profil</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Durasi per transfer (ms)</h3>
+          <div class="seg-group" id="audioTransferLengthGroup" role="group" aria-label="Durasi per transfer dalam milidetik">
+            <button type="button" class="seg-btn" data-transfer-ms="0.5">0,5</button>
+            <button type="button" class="seg-btn active" data-transfer-ms="1">1</button>
+            <button type="button" class="seg-btn" data-transfer-ms="2">2</button>
+            <button type="button" class="seg-btn" data-transfer-ms="4">4</button>
+          </div>
+
+          <div class="settings-row">
+            <span>Naikkan otomatis saat dropout</span>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioRaiseAutoToggle" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Jumlah antrean transfer (buffer lebih kecil lebih cepat, tetapi lebih rentan dropout)</h3>
+          <div class="seg-group" id="audioQueueGroup" role="group" aria-label="Jumlah antrean transfer">
+            <button type="button" class="seg-btn" data-queue="2">2</button>
+            <button type="button" class="seg-btn active" data-queue="3">3</button>
+            <button type="button" class="seg-btn" data-queue="4">4</button>
+            <button type="button" class="seg-btn" data-queue="6">6</button>
+            <button type="button" class="seg-btn" data-queue="8">8</button>
+          </div>
+          <div class="audio-buffer-readout" id="audioBufferReadout">
+            Aktif: UAC2 high speed, out 2 ch 16 bit, in 2 ch 32 bit, 48000 Hz, transfer 1,0 ms × 3
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Prioritas CPU</h3>
+          <p class="audio-hint-note">
+            Menjaga thread audio tetap responsif untuk mengurangi glitch. Mode Max menjaga stabilitas pemrosesan tertinggi dengan konsumsi baterai lebih besar.
+          </p>
+          <div class="seg-group" id="audioCpuPriorityGroup" role="group" aria-label="Prioritas CPU">
+            <button type="button" class="seg-btn" data-cpu-priority="automatic">Automatic</button>
+            <button type="button" class="seg-btn" data-cpu-priority="pin-big">Pin big cores</button>
+            <button type="button" class="seg-btn" data-cpu-priority="off">Off</button>
+            <button type="button" class="seg-btn active" data-cpu-priority="max">Max</button>
+          </div>
+          <div class="audio-buffer-readout" id="audioCpuPriorityDesc">
+            Mode Max aktif · Prioritas audio tinggi &amp; jendela buffer stabil
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Mode buffer</h3>
+          <p class="audio-hint-note">
+            Stable: paling aman dengan latency lebih tinggi. Balanced: latency rendah. Fast: latency lebih rendah. Fastest: latency terendah dengan penambahan buffer adaptif setelah dropout.
+          </p>
+          <div class="seg-group" id="audioBufferModeGroup" role="group" aria-label="Mode buffer">
+            <button type="button" class="seg-btn active" data-buffer-mode="stable">Stable</button>
+            <button type="button" class="seg-btn" data-buffer-mode="balanced">Balanced</button>
+            <button type="button" class="seg-btn" data-buffer-mode="fast">Fast</button>
+            <button type="button" class="seg-btn" data-buffer-mode="fastest">Fastest</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Antrean mic &amp; perilaku buffer</h3>
+          <span class="audio-sublabel">Antrean mic (burst)</span>
+          <div class="seg-group" id="audioMicQueueGroup" role="group" aria-label="Antrean mic burst">
+            <button type="button" class="seg-btn active" data-mic-queue="auto">Auto</button>
+            <button type="button" class="seg-btn" data-mic-queue="0.25">¼</button>
+            <button type="button" class="seg-btn" data-mic-queue="0.5">½</button>
+            <button type="button" class="seg-btn" data-mic-queue="1">1</button>
+            <button type="button" class="seg-btn" data-mic-queue="2">2</button>
+            <button type="button" class="seg-btn" data-mic-queue="4">4</button>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <strong>Naikkan ukuran otomatis setelah dropout</strong>
+              <small class="audio-row-desc" id="audioGrowReadout">Aktif sekarang: output buffer 7,3 ms, antrean mic auto</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioGrowAfterDropoutToggle">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <span class="audio-sublabel">Preset mic</span>
+          <div class="seg-group" id="audioMicPresetGroup" role="group" aria-label="Preset mic">
+            <button type="button" class="seg-btn active" data-mic-preset="unprocessed">Unprocessed</button>
+            <button type="button" class="seg-btn" data-mic-preset="voice">Voice</button>
+            <button type="button" class="seg-btn" data-mic-preset="generic">Generic</button>
+            <button type="button" class="seg-btn" data-mic-preset="camcorder">Camcorder</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Jalur output</h3>
+          <p class="audio-hint-note">Pilih jalur keluaran utama sesuai kebutuhan monitoring atau streaming.</p>
+          <div class="seg-group" id="audioOutputPathGroup" role="group" aria-label="Jalur output">
+            <button type="button" class="seg-btn active" data-output-path="media">Media</button>
+            <button type="button" class="seg-btn" data-output-path="game">Game</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <div class="audio-latency-test">
+            <div>
+              <strong>Kalibrasi otomatis</strong>
+              <small id="audioCalibStatus">Menguji kombinasi buffer &amp; timing lalu menyimpan profil per jalur</small>
+            </div>
+            <button type="button" class="preset-btn" id="runCalibrationButton">Mulai</button>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <div class="settings-row">
+            <div>
+              <strong>Live mode</strong>
+              <small class="audio-row-desc">Mengutamakan respons latency rendah untuk vokal langsung &amp; monitoring.</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioLiveModeToggle" checked>
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+
+          <div class="settings-row">
+            <div>
+              <strong>Light mode</strong>
+              <small class="audio-row-desc">Mengurangi beban insert berat pada Mic 1 &amp; Mic 2 untuk menghemat CPU.</small>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="audioLightModeToggle">
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="settings-section">
+          <h3>Status audio</h3>
+          <div class="audio-status-grid">
+            <div class="audio-stat-box">
+              <strong id="audioSampleRateVal">48000 Hz</strong>
+              <span>Sample rate</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioInputChVal">2 ch</strong>
+              <span>Input</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioBurstVal">128 fr</strong>
+              <span>Burst</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioBufferFramesVal">348 fr (7,3 ms)</strong>
+              <span>Buffer</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioDropoutsVal">0</strong>
+              <span>xrun / Dropouts</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioLatencyVal">7,3 ms</strong>
+              <span>Latency</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioEngineAppVal">5,33 ms</strong>
+              <span>Engine app</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioMmapVal">no / no</strong>
+              <span>MMAP out / in</span>
+            </div>
+            <div class="audio-stat-box">
+              <strong id="audioRouteReadout">low latency, exclusive</strong>
+              <span>Jalur</span>
+            </div>
+          </div>
+
+          <div class="audio-detail-list">
+            <div class="settings-row">
+              <span>Beban per bagian</span>
+              <span id="audioLoadPerPartVal">Mic 1 0% / Mic 2 0% / Browser / Player / Master</span>
+            </div>
+            <div class="settings-row">
+              <span>Status Direct USB</span>
+              <span id="audioDirectUsbStatusVal">Siaga · dropouts 0</span>
+            </div>
+            <div class="settings-row">
+              <span>Prioritas CPU &amp; puncak</span>
+              <span id="audioCpuStatusVal">Max · ~11%</span>
+            </div>
+            <div class="settings-row">
+              <span>Hook browser</span>
+              <span id="audioHookBrowserVal">PCM bus → Channel 3</span>
+            </div>
+          </div>
+
+          <div class="audio-latency-test">
+            <div>
+              <strong>Uji latency (round-trip)</strong>
+              <small id="audioLatencyTestStatus">Memutar 4 pulsa "tick" untuk mengukur timing round-trip</small>
+            </div>
+            <button type="button" class="preset-btn" id="runLatencyTestButton">Uji</button>
+          </div>
+
+          <details class="audio-advanced-details">
+            <summary>Lanjutan</summary>
+            <div class="audio-advanced-body">
+              <label class="settings-row">
+                <span>Gain Output / Interface</span>
+                <select id="audioInterfaceGainSelect">
+                  <option value="1.0" selected>1.0x (0.0 dB)</option>
+                  <option value="1.25">1.25x (+1.9 dB)</option>
+                  <option value="1.5">1.5x (+3.5 dB)</option>
+                  <option value="2.0">2.0x (+6.0 dB)</option>
+                </select>
+              </label>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <div class="audio-dialog-browser-bar">
+        <span class="audio-browser-icon" aria-hidden="true">♫</span>
+        <input
+          type="range"
+          id="audioBrowserVolumeSlider"
+          min="0"
+          max="100"
+          step="0.5"
+          value="78"
+          aria-label="Volume Browser"
+        >
+        <span class="audio-browser-db" id="audioBrowserVolumeReadout">Browser 0.0 dB</span>
+      </div>
+
+      <div class="settings-footer">
+        <button type="button" id="applyAudioButton" class="primary-btn">Terapkan</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="app.js"></script>
   <script src="browser-audio.js"></script>
