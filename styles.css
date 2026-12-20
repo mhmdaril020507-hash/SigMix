@@ -16,7 +16,10 @@
 
   /* Tinggi bar bawah & tinggi awal mixer */
   --bottom-dock-height: 40px;
-  --mixer-height: calc(100dvh - var(--bottom-dock-height, 40px) - env(safe-area-inset-bottom, 0px));
+  --mixer-bottom-gap: 8px;
+  --mixer-height: calc(
+    100dvh - var(--bottom-dock-height, 40px) - var(--mixer-bottom-gap, 8px) - env(safe-area-inset-bottom, 0px));
+
   --insert-row-height: 160px;
   --sends-row-height: 250px;
   --fader-cap-h: 37px;
@@ -37,7 +40,7 @@ body {
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
-  background: var(--panel-dark);
+  background: transparent;
   color: var(--text);
   font-family: var(--sans);
 }
@@ -52,51 +55,61 @@ body {
 /* ========================================================================== */
 .app-shell {
   position: fixed;
-  top: 0;
+  top: auto;
   left: 0;
   right: 0;
-  bottom: env(safe-area-inset-bottom, 0px);
+  bottom: calc(var(--bottom-dock-height, 40px) + 14px + env(safe-area-inset-bottom, 0px));
   width: 100%;
   max-width: 100%;
   height: var(--mixer-height);
-  min-height: 240px;
-  max-height: calc(100dvh - var(--bottom-dock-height, 40px) - env(safe-area-inset-bottom, 0px));
+  min-height: 24px;
+  max-height: calc(
+    100dvh - var(--bottom-dock-height, 40px) - 14px - env(safe-area-inset-bottom, 0px)
+  );
   padding: 0;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   gap: 0;
-  background: var(--panel-dark);
-  border-top: 1px solid var(--line);
+  background: var(--panel-dark, #44444b);
+  border-top: 0 solid var(--line);
   box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.55);
   overflow: hidden;
   z-index: 40;
+  will-change: height;
 }
 
 .app-shell.is-hidden,
-.app-shell[hidden] {
+.app-shell[hidden],
+.app-shell.mixer-hidden {
   display: none !important;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
 }
 
-.app-shell.is-resizing {
-  transition: none;
+.app-shell.is-resizing,
+.app-shell.is-resizing *,
+.app-shell.is-resizing *::before,
+.app-shell.is-resizing *::after {
+  transition: none !important;
 }
 
-/* Handle tarik untuk meninggikan / memendekkan mixer */
+/* Garis putih 1: paling atas mixer */
 .mixer-resize-handle {
-  position: sticky;
+  position: relative;
   top: 0;
   z-index: 25;
-  height: 22px;
-  min-height: 22px;
+  height: 18px;
+  min-height: 18px;
   width: 100%;
-  background: var(--panel-mid);
-  border-bottom: 1px solid var(--line);
+  background: transparent;
+  border: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 8px;
+  padding: 0;
   cursor: ns-resize;
   touch-action: none;
   user-select: none;
@@ -105,25 +118,12 @@ body {
 }
 
 .mixer-resize-grip {
-  width: 38px;
+  width: 44px;
   height: 4px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.45);
-}
-
-.mixer-resize-btn {
-  border: 1px solid var(--line);
-  background: var(--panel-dark);
-  color: var(--text);
-  border-radius: 3px;
-  padding: 1px 6px;
-  font: 700 8px var(--mono);
-  cursor: pointer;
-}
-
-.mixer-resize-btn:hover {
-  border-color: var(--lime);
-  color: var(--lime);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 
 /* ========================================================================== */
@@ -735,6 +735,7 @@ h1 span {
 /* ========================================================================== */
 .card-insert,
 .card-sends {
+  position: relative;
   background: #34373e;
   border: none;
   border-top: 1px solid var(--strip-divider);
@@ -743,7 +744,9 @@ h1 span {
   padding: 4px 4px;
   display: flex;
   flex-direction: column;
-  flex-shrink: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .card-insert {
@@ -767,7 +770,9 @@ h1 span {
 }
 
 .card-bottom {
-  background: transparent;
+  position: relative;
+  z-index: 2;
+  background: var(--panel-dark, #44444b);
   border: none;
   border-top: 1px solid var(--strip-divider);
   border-radius: 0;
@@ -1448,7 +1453,7 @@ h1 span {
   align-items: stretch;
   gap: 6px;
   flex: 1 1 auto;
-  min-height: 110px;
+  min-height: 24px;
   max-height: none;
   height: auto;
   padding: 6px 6px;
@@ -1671,7 +1676,6 @@ h1 span {
   height: 0;
   overflow: hidden;
   background: transparent;
-  transition: height 0.085s linear;
 }
 
 .meter-fill::before {
@@ -2174,8 +2178,8 @@ dialog .dialog-note {
   font-weight: 600;
 }
 
-.app-shell #mixerConsoleView,
-.app-shell .channel-grid {
+.app-shell:not(.is-resizing) #mixerConsoleView,
+.app-shell:not(.is-resizing) .channel-grid {
   transition: transform 0.22s ease;
   transform: translateY(0);
 }
