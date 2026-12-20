@@ -1,8 +1,10 @@
 (() => {
   'use strict';
 
+  const GRIP_VISIBLE_HEIGHT = 14;
+
   function getAppShell() {
-    return document.querySelector('.app-shell');
+    return document.querySelector('.app-shell') || document.getElementById('mixerAppShell');
   }
 
   function getShortcutPanel() {
@@ -11,6 +13,19 @@
 
   function getPadPanel() {
     return document.getElementById('padDetailPanel');
+  }
+
+  function getBottomDock() {
+    return document.getElementById('channelBottomDock') || document.querySelector('.channel-bottom-dock');
+  }
+
+  function isMixerHidden(appShell) {
+    if (!appShell) return false;
+    return (
+      appShell.classList.contains('mixer-hidden') ||
+      appShell.classList.contains('is-hidden') ||
+      appShell.hasAttribute('hidden')
+    );
   }
 
   function syncMixerVisibilityToNative(visible) {
@@ -30,13 +45,16 @@
     appShell.classList.toggle('is-hidden', !show);
     if (show) {
       appShell.removeAttribute('hidden');
+      const currentHeight = appShell.getBoundingClientRect().height;
+      if (currentHeight <= 60) {
+        document.documentElement.style.removeProperty('--mixer-height');
+      }
     }
 
-    const kontrolBtn = document.querySelector('[data-dock-tab="kontrol"]');
-    if (kontrolBtn) {
-      kontrolBtn.classList.toggle('active', show);
-      kontrolBtn.setAttribute('aria-pressed', String(show));
-    }
+    document.querySelectorAll('[data-dock-tab="kontrol"]').forEach((btn) => {
+      btn.classList.toggle('active', show);
+      btn.setAttribute('aria-pressed', String(show));
+    });
 
     syncMixerVisibilityToNative(show);
   }
@@ -58,86 +76,235 @@
     padPanel.style.display = 'none';
   }
 
-  function bindHideShortcutToggle() {
-    const toggleBtn = document.getElementById('dockHideToggleBtn');
+  function getClosedTranslateY(panel) {
+    const h = panel ? panel.getBoundingClientRect().height : 0;
+    return Math.max(0, h - GRIP_VISIBLE_HEIGHT);
+  }
+
+  function setShortcutPanelOpen(isOpen) {
     const panel = getShortcutPanel();
-    const labelEl = document.getElementById('dockHideLabel');
-    const iconEl = document.getElementById('dockHideIcon');
+    if (!panel) return;
 
-    if (!toggleBtn || !panel) return;
-    if (toggleBtn.dataset.hideBound === '1') return;
-    toggleBtn.dataset.hideBound = '1';
+    const open = Boolean(isOpen);
+    if (open) {
+      closePadPanelIfOpen();
+    }
 
-    const setPanelOpen = (isOpen) => {
-      const open = Boolean(isOpen);
-      if (open) {
-        closePadPanelIfOpen();
-      }
+    panel.removeAttribute('hidden');
+    panel.classList.remove('is-dragging');
+    panel.classList.toggle('is-open', open);
+    panel.setAttribute('aria-hidden', String(!open));
+    panel.style.display = 'flex';
+    panel.style.transform = '';
+  }
 
-      panel.hidden = !open;
-      panel.setAttribute('aria-hidden', String(!open));
-      panel.style.display = open ? 'block' : 'none';
+  function bindHideShortcutToggle() {
+    const panel = getShortcutPanel();
+    if (!panel) return;
 
-      toggleBtn.setAttribute('aria-expanded', String(open));
-      toggleBtn.classList.toggle('active', open);
+    const grip = document.getElementById('hideSheetGrip');
+    if (grip && grip.dataset.gripBound !== '1') {
+      grip.dataset.gripBound = '1';
 
-      if (labelEl) labelEl.textContent = open ? 'Hide' : 'Show';
-      if (iconEl) iconEl.textContent = open ? '▼' : '▲';
+      let startY = 0;
+      let startTranslate = 0;
+      let currentTranslate = 0;
+      let dragging = false;
+      let moved = false;
+      let rafId = 0;
+      let pendingTranslate = null;
+
+      const flushTransform = () => {
+        rafId = 0;
+        if (pendingTranslate !== null) {
+          panel.style.transform = `translate3d(0, ${Math.round(pendingTranslate)}px, 0)`;
+        }
+      };
+
+      const onPointerDown = (e) => {
+        e.preventDefault();
+        startY = e.clientY;
+        const maxClosed = getClosedTranslateY(panel);
+        const isOpen = panel.classList.contains('is-open');
+        startTranslate = isOpen ? 0 : maxClosed;
+        currentTranslate = startTranslate;
+        dragging = true;
+        moved = false;
+        panel.classList.add('is-dragging');
+
+        if (grip.setPointerCapture) {
+          try { grip.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      };
+
+      const onPointerMove = (e) => {
+        if (!dragging) return;
+        const dy = e.clientY - startY;
+        if (Math.abs(dy) > 5) moved = true;
+
+        const maxClosed = getClosedTranslateY(panel);
+        currentTranslate = Math.min(maxClosed, Math.max(0, startTranslate + dy));
+        pendingTranslate = currentTranslate;
+
+        if (!rafId) {
+          rafId = requestAnimationFrame(flushTransform);
+        }
+      };
+
+      const onPointerUp = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        pendingTranslate = null;
+        panel.classList.remove('is-dragging');
+
+        if (grip.releasePointerCapture) {
+          try { grip.releasePointerCapture(e.pointerId); } catch (_) {}
+        }
+
+        const wasOpen = panel.classList.contains('is-open');
+        if (!moved) {
+          setShortcutPanelOpen(!wasOpen);
+          return;
+        }
+
+        const maxClosed = getClosedTranslateY(panel);
+        const shouldOpen = currentTranslate < maxClosed * 0.5;
+        setShortcutPanelOpen(shouldOpen);
+      };
+
+      grip.addEventListener('pointerdown', onPointerDown);
+      grip.addEventListener('pointermove', onPointerMove);
+      grip.addEventListener('pointerup', onPointerUp);
+      grip.addEventListener('pointercancel', onPointerUp);
+    }
+
+    setShortcutPanelOpen(panel.classList.contains('is-open'));
+  }
+
+  function bindMixerHeightGrip() {
+    const grip = document.getElementById('mixerHeightGrip');
+    const appShell = getAppShell();
+    if (!grip || !appShell || grip.dataset.mixerGripBound === '1') return;
+    grip.dataset.mixerGripBound = '1';
+
+    let startY = 0;
+    let startHeight = 0;
+    let lastHeight = 0;
+    let dragging = false;
+    let rafId = 0;
+    let pendingHeight = null;
+
+    const getMaxHeight = () => {
+      const dock = getBottomDock();
+      const dockH = dock ? dock.getBoundingClientRect().height : 40;
+      return Math.max(260, window.innerHeight - dockH - 14);
     };
 
-    setPanelOpen(!panel.hasAttribute('hidden'));
+    const flushHeight = () => {
+      rafId = 0;
+      if (pendingHeight !== null) {
+        document.documentElement.style.setProperty('--mixer-height', `${Math.round(pendingHeight)}px`);
+      }
+    };
 
-    toggleBtn.addEventListener('click', (e) => {
+    grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      e.stopPropagation();
-      setPanelOpen(panel.hidden);
+      startY = e.clientY;
+      startHeight = appShell.getBoundingClientRect().height;
+      lastHeight = startHeight;
+      dragging = true;
+      appShell.classList.add('is-resizing');
+      if (grip.setPointerCapture) {
+        try { grip.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+
+    grip.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const deltaY = e.clientY - startY;
+      const nextH = Math.min(getMaxHeight(), Math.max(24, startHeight - deltaY));
+      lastHeight = nextH;
+      pendingHeight = nextH;
+
+      if (!rafId) {
+        rafId = requestAnimationFrame(flushHeight);
+      }
+    });
+
+    const stopDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      pendingHeight = null;
+      appShell.classList.remove('is-resizing');
+      if (e && grip.releasePointerCapture) {
+        try { grip.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+
+      if (lastHeight <= 60) {
+        setMixerVisible(false);
+      } else {
+        document.documentElement.style.setProperty('--mixer-height', `${Math.round(lastHeight)}px`);
+        setMixerVisible(true);
+      }
+    };
+
+    grip.addEventListener('pointerup', stopDrag);
+    grip.addEventListener('pointercancel', stopDrag);
+  }
+
+  function setActiveDockTab(activeBtn) {
+    const dock = getBottomDock();
+    if (!dock) return;
+    const allTabs = Array.from(dock.querySelectorAll('.dock-tab-btn'));
+    allTabs.forEach((b) => {
+      if (b.getAttribute('data-dock-tab') !== 'kontrol') {
+        b.classList.toggle('active', b === activeBtn);
+      }
     });
   }
 
-  function bindControlToggle() {
-    const dock = document.getElementById('channelBottomDock');
+  function bindBottomDockTabs() {
+    const dock = getBottomDock();
     if (!dock) return;
-
-    const controlBtn = dock.querySelector('[data-dock-tab="kontrol"]');
-    if (!controlBtn || controlBtn.dataset.controlBound === '1') return;
-    controlBtn.dataset.controlBound = '1';
 
     const appShell = getAppShell();
-    const initiallyHidden = appShell
-      ? (appShell.classList.contains('mixer-hidden')
-          || appShell.classList.contains('is-hidden')
-          || appShell.hasAttribute('hidden'))
-      : false;
-    controlBtn.classList.toggle('active', !initiallyHidden);
-    controlBtn.setAttribute('aria-pressed', String(!initiallyHidden));
+    const initiallyVisible = appShell ? !isMixerHidden(appShell) : true;
 
-    controlBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      const shell = getAppShell();
-      if (!shell) return;
-
-      const isCurrentlyHidden = shell.classList.contains('mixer-hidden')
-        || shell.classList.contains('is-hidden')
-        || shell.hasAttribute('hidden');
-      setMixerVisible(isCurrentlyHidden);
-    });
-  }
-
-  function bindDockScrollTabs() {
-    const dock = document.getElementById('channelBottomDock');
-    if (!dock) return;
-
-    const buttons = Array.from(dock.querySelectorAll('.dock-tab-btn[data-scroll-target]'));
+    const buttons = Array.from(dock.querySelectorAll('.dock-tab-btn'));
     buttons.forEach((btn) => {
-      if (btn.dataset.scrollBound === '1') return;
-      btn.dataset.scrollBound = '1';
+      const tabName = btn.getAttribute('data-dock-tab');
 
-      btn.addEventListener('click', () => {
-        const targetSel = btn.getAttribute('data-scroll-target');
-        if (!targetSel) return;
+      if (tabName === 'kontrol') {
+        btn.classList.toggle('active', initiallyVisible);
+        btn.setAttribute('aria-pressed', String(initiallyVisible));
+      }
+
+      if (btn.dataset.dockTabBound === '1') return;
+      btn.dataset.dockTabBound = '1';
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
 
         ensureBrowserChannelVisible();
 
+        if (tabName === 'kontrol') {
+          const shell = getAppShell();
+          if (!shell) return;
+          const nextVisible = isMixerHidden(shell);
+          setMixerVisible(nextVisible);
+          return;
+        }
+
+        const targetSel = btn.getAttribute('data-scroll-target');
         if (targetSel === '#openSettingsButton') {
           const settingsBtn = document.getElementById('openSettingsButton');
           const settingsDialog = document.getElementById('settingsDialog');
@@ -146,28 +313,22 @@
           } else if (settingsDialog && typeof settingsDialog.showModal === 'function') {
             settingsDialog.showModal();
           }
+          setActiveDockTab(btn);
           return;
         }
 
-        // Pastikan mixer terlihat saat menggulir ke channel/target tertentu
         setMixerVisible(true);
+        setActiveDockTab(btn);
 
-        const targetEl = document.querySelector(targetSel);
-        if (targetEl) {
-          targetEl.scrollIntoView({
-            behavior: 'smooth',
-            block: 'nearest',
-            inline: 'center'
-          });
-        }
-
-        buttons.forEach((b) => {
-          if (b.getAttribute('data-dock-tab') !== 'kontrol') {
-            b.classList.remove('active');
+        if (targetSel) {
+          const targetEl = document.querySelector(targetSel);
+          if (targetEl) {
+            targetEl.scrollIntoView({
+              behavior: 'smooth',
+              block: 'nearest',
+              inline: 'center'
+            });
           }
-        });
-        if (btn.getAttribute('data-dock-tab') !== 'kontrol') {
-          btn.classList.add('active');
         }
       });
     });
@@ -176,8 +337,8 @@
   function initLabelsDock() {
     ensureBrowserChannelVisible();
     bindHideShortcutToggle();
-    bindControlToggle();
-    bindDockScrollTabs();
+    bindMixerHeightGrip();
+    bindBottomDockTabs();
   }
 
   if (document.readyState === 'loading') {
