@@ -91,6 +91,7 @@ public class MainActivity extends BridgeActivity {
     private boolean isDesktopMode = false;
     private boolean pcmBridgeActive = false;
     private boolean directUsbEnabled = true;
+    private boolean mixerVisibleInWeb = true;
 
     private float currentBrowserVolume = 1.0f;
     private float defaultSplitWeight = DEFAULT_BROWSER_WEIGHT;
@@ -100,6 +101,7 @@ public class MainActivity extends BridgeActivity {
     private PermissionRequest pendingWebPermissionRequest;
 
     private float lastSplitRawY = 0f;
+    private float lastAppliedWeight = -1f;
     private long lastDividerTapTime = 0L;
 
     private AudioManager audioManager;
@@ -212,6 +214,7 @@ public class MainActivity extends BridgeActivity {
             setupSplitDivider();
 
             overlayRoot.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 try {
                     WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
                     if (capWebView != null) {
@@ -227,6 +230,15 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception e) {
             Log.e(TAG, "Gagal inisialisasi MainActivity", e);
         }
+    }
+
+    private void runOnUiThreadSafe(Runnable action) {
+        if (action == null || isFinishing() || isDestroyed()) return;
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) {
+                action.run();
+            }
+        });
     }
 
     private void cleanupOldCachedAudio() {
@@ -273,7 +285,7 @@ public class MainActivity extends BridgeActivity {
                 "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
                 "</body></html>";
 
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 if (browserWebView != null) {
                     browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
                 }
@@ -840,7 +852,7 @@ public class MainActivity extends BridgeActivity {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 if (request == null) return;
-                runOnUiThread(() -> {
+                runOnUiThreadSafe(() -> {
                     String[] requested = request.getResources();
                     boolean needsAudio = false;
                     if (requested != null) {
@@ -885,6 +897,11 @@ public class MainActivity extends BridgeActivity {
 
         float clamped = Math.max(0.15f, Math.min(1.0f, targetBrowserWeight));
         currentBrowserWeight = clamped;
+
+        if (lastAppliedWeight >= 0f && Math.abs(lastAppliedWeight - clamped) < 0.002f) {
+            return;
+        }
+        lastAppliedWeight = clamped;
 
         if (browserPanel.getLayoutParams() instanceof LinearLayout.LayoutParams) {
             LinearLayout.LayoutParams bParams = (LinearLayout.LayoutParams) browserPanel.getLayoutParams();
@@ -947,6 +964,7 @@ public class MainActivity extends BridgeActivity {
         if (browserPanel == null || mainWebViewContainer == null) return;
         if (visible) {
             browserPanel.setVisibility(View.VISIBLE);
+            lastAppliedWeight = -1f;
             applySplitWeights(isExpanded ? 1.0f : currentBrowserWeight);
             applyVolumeToWebMedia(currentBrowserVolume);
         } else {
@@ -980,6 +998,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void evalMixerJs(String script) {
+        if (isFinishing() || isDestroyed()) return;
         WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
         if (mixerWebView == null) return;
         mixerWebView.evaluateJavascript(script, null);
@@ -1157,14 +1176,19 @@ public class MainActivity extends BridgeActivity {
 
     private final class MixerBridge {
         @JavascriptInterface
+        public void setMixerVisible(boolean visible) {
+            runOnUiThreadSafe(() -> mixerVisibleInWeb = visible);
+        }
+
+        @JavascriptInterface
         public void requestMicPermission() {
-            runOnUiThread(MainActivity.this::ensureRecordAudioPermission);
+            runOnUiThreadSafe(MainActivity.this::ensureRecordAudioPermission);
         }
 
         @JavascriptInterface
         public void reportMediaEvent(String type) {
             final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z]", "");
-            runOnUiThread(() -> evalMixerJs(
+            runOnUiThreadSafe(() -> evalMixerJs(
                 "var n=document.getElementById('youtubeNote');" +
                 "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
             ));
@@ -1177,7 +1201,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void resetUsbPermissionCycle() {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 if (!lastDetectedUsbKey.isEmpty()) {
                     clearUsbDeviceCanceled(lastDetectedUsbKey);
                 }
@@ -1187,7 +1211,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setDirectUsbEnabled(boolean enabled) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 boolean prev = directUsbEnabled;
                 directUsbEnabled = enabled;
                 if (prev && !enabled && !lastDetectedUsbKey.isEmpty()) {
@@ -1201,7 +1225,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setAudioBufferConfig(String bufferSize, float transferMs, int queueCount, String bufferMode, String cpuPriority) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 try {
                     JSONObject cfg = new JSONObject();
                     cfg.put("bufferSize", bufferSize != null ? bufferSize : "auto");
@@ -1218,7 +1242,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setAudioOutputPath(String outputPath) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 String safePath = (outputPath != null && !outputPath.isEmpty()) ? outputPath : "media";
                 evalMixerJs("if(typeof window.onNativeOutputPathChanged==='function'){window.onNativeOutputPathChanged('" + safePath + "');}");
             });
@@ -1226,7 +1250,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void openBrowser(String url) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 setBrowserPanelVisible(true);
                 if (url != null && !url.isEmpty()) {
                     navigateUrl(url);
@@ -1236,12 +1260,12 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void closeBrowser() {
-            runOnUiThread(() -> setBrowserPanelVisible(false));
+            runOnUiThreadSafe(() -> setBrowserPanelVisible(false));
         }
 
         @JavascriptInterface
         public void setBrowserFullscreen(boolean fullscreen) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 setBrowserPanelVisible(true);
                 isExpanded = fullscreen;
                 applySplitWeights(fullscreen ? 1.0f : defaultSplitWeight);
@@ -1250,7 +1274,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setSplitWeight(float weight) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 defaultSplitWeight = Math.max(0.20f, Math.min(1.0f, weight));
                 isExpanded = defaultSplitWeight >= 0.99f;
                 applySplitWeights(defaultSplitWeight);
@@ -1259,7 +1283,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void setHomeUrl(String url) {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 preferredHomeUrl = (url != null && !url.isEmpty()) ? url : "home";
             });
         }
@@ -1267,7 +1291,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setBrowserVolume(float volume) {
             final float safeVolume = Math.max(0f, Math.min(1f, volume));
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 currentBrowserVolume = safeVolume;
                 applyVolumeToWebMedia(safeVolume);
             });
@@ -1275,7 +1299,7 @@ public class MainActivity extends BridgeActivity {
 
         @JavascriptInterface
         public void notifyBrowserMediaStopped() {
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 pcmBridgeActive = false;
                 applyVolumeToWebMedia(currentBrowserVolume);
                 evalMixerJs("if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}");
@@ -1285,7 +1309,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void forwardBrowserPcm(String base64Audio, int sampleRate, int channels) {
             if (base64Audio == null || base64Audio.isEmpty()) return;
-            runOnUiThread(() -> {
+            runOnUiThreadSafe(() -> {
                 if (!pcmBridgeActive) {
                     pcmBridgeActive = true;
                     applyVolumeToWebMedia(currentBrowserVolume);
