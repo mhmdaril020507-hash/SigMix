@@ -372,6 +372,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        // Pertahankan aliran audio browser tetap hidup saat berpindah/keluar sementara dari Activity
+        if (browserWebView != null) {
+            browserWebView.resumeTimers();
+            browserWebView.evaluateJavascript(
+                "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
+                null
+            );
+        }
+        evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
     }
 
     private SharedPreferences getNativePrefs() {
@@ -940,16 +949,21 @@ public class MainActivity extends BridgeActivity {
             if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.VISIBLE);
             applySplitWeights(currentBrowserWeight);
             applyVolumeToWebMedia(currentBrowserVolume);
+            if (browserWebView != null) {
+                browserWebView.resumeTimers();
+                injectBrowserAudioHook(browserWebView);
+            }
         } else {
             browserPanel.setVisibility(View.GONE);
             if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.GONE);
+            // Biarkan media browser tetap berputar dan mengalirkan audio ke mixer saat panel disembunyikan
             if (browserWebView != null) {
+                browserWebView.resumeTimers();
                 browserWebView.evaluateJavascript(
-                    "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
+                    "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
                     null
                 );
             }
-            resetBrowserAudioBridge();
 
             if (mainWebViewContainer.getLayoutParams() instanceof LinearLayout.LayoutParams) {
                 LinearLayout.LayoutParams mParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
@@ -1156,7 +1170,17 @@ public class MainActivity extends BridgeActivity {
     private final class MixerBridge {
         @JavascriptInterface
         public void setMixerVisible(boolean visible) {
-            runOnUiThreadSafe(() -> mixerVisibleInWeb = visible);
+            runOnUiThreadSafe(() -> {
+                mixerVisibleInWeb = visible;
+                if (mainWebViewContainer != null) {
+                    mainWebViewContainer.setVisibility(visible ? View.VISIBLE : View.GONE);
+                }
+                if (!visible && browserPanel != null && browserPanel.getVisibility() == View.VISIBLE) {
+                    applySplitWeights(0.80f);
+                } else if (visible && browserPanel != null && browserPanel.getVisibility() == View.VISIBLE) {
+                    applySplitWeights(isExpanded ? 0.72f : currentBrowserWeight);
+                }
+            });
         }
 
         @JavascriptInterface
