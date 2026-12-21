@@ -2122,8 +2122,12 @@
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
+      const busGain = browserLevelFromChannel3(channelLevel);
       if (typeof window.setBrowserSourceLevel === 'function') {
-        window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
+        window.setBrowserSourceLevel(busGain);
+      } else if (browserInputGain && context && context.state !== 'closed') {
+        browserInputGain.gain.cancelScheduledValues(context.currentTime);
+        browserInputGain.gain.setTargetAtTime(busGain, context.currentTime, 0.004);
       }
 
       const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
@@ -4286,6 +4290,8 @@
 
   window.__sigitalllPadCore = {
     getContext: () => context,
+    getBrowserInputGain: () => browserInputGain,
+    startAudio,
     channels,
     applyLevel,
     setFader,
@@ -4298,4 +4304,158 @@
     getAudioDiagnostics,
     notifyAndroidSplitBrowserState
   };
+
+  (() => {
+    function initBrowserFaderDirect() {
+      const ch3Slider = document.getElementById('faderCh3');
+      const ch3Strip = document.querySelector('.channel-strip[data-channel="3"]');
+      const ch3Cap = ch3Strip ? ch3Strip.querySelector('.fader-cap') : null;
+      const ch3Control = ch3Strip ? ch3Strip.querySelector('.fader-control') : null;
+      const ch3Db = document.getElementById('faderDb3');
+      const dialogSlider = document.getElementById('audioBrowserVolumeSlider');
+      const dialogReadout = document.getElementById('audioBrowserVolumeReadout');
+
+      if (!ch3Slider) return;
+
+      const formatDb = val => {
+        const n = Number(val);
+        if (n <= 0) return '-∞ dB';
+        if (n <= 78) {
+          const curved = (n / 78) ** 0.72;
+          return `${(-36 + curved * 36).toFixed(1)} dB`;
+        }
+        return `+${(((n - 78) / 22) * 6).toFixed(1)} dB`;
+      };
+
+      const syncCh3VisualAndAudio = (rawVal, fromDialog = false) => {
+        const min = Number(ch3Slider.min ?? 0);
+        const max = Number(ch3Slider.max ?? 100);
+        const step = Number(ch3Slider.step ?? 0.5);
+        const clamped = Math.min(max, Math.max(min, Number(rawVal) || 0));
+        const stepped = step > 0 ? Math.round(clamped / step) * step : clamped;
+        const val = Math.min(max, Math.max(min, Number(stepped.toFixed(2))));
+
+        ch3Slider.value = String(val);
+
+        const ratio = (val - min) / (max - min || 1);
+        const pct = ratio * 100;
+
+        if (ch3Control) {
+          ch3Control.style.setProperty('--fader', String(pct));
+        }
+        if (ch3Cap && ch3Control) {
+          const trackH = ch3Control.clientHeight || 160;
+          const capH = ch3Cap.offsetHeight || 36;
+          const travel = Math.max(0, trackH - capH);
+          ch3Cap.style.top = `${(1 - ratio) * travel}px`;
+          ch3Cap.style.bottom = 'auto';
+        }
+
+        const dbText = formatDb(val);
+        if (ch3Db) {
+          ch3Db.textContent = dbText;
+        }
+        if (dialogReadout) {
+          dialogReadout.textContent = `Browser ${dbText}`;
+        }
+        if (!fromDialog && dialogSlider && Number(dialogSlider.value) !== val) {
+          dialogSlider.value = String(val);
+        }
+
+        const core = window.__sigitalllPadCore;
+        if (core) {
+          const ctx = core.getContext?.();
+          if ((!ctx || ctx.state === 'suspended') && typeof core.startAudio === 'function') {
+            core.startAudio().catch(() => {});
+          }
+          if (typeof core.applyLevel === 'function') {
+            core.applyLevel(3, val);
+          }
+        }
+      };
+
+      syncCh3VisualAndAudio(ch3Slider.value);
+
+      if (ch3Slider.dataset.ch3DirectBound !== '1') {
+        ch3Slider.dataset.ch3DirectBound = '1';
+        ch3Slider.addEventListener(
+          'input',
+          e => {
+            e.stopPropagation();
+            syncCh3VisualAndAudio(ch3Slider.value);
+          },
+          true
+        );
+
+        ch3Slider.addEventListener(
+          'change',
+          e => {
+            e.stopPropagation();
+            syncCh3VisualAndAudio(ch3Slider.value);
+          },
+          true
+        );
+      }
+
+      if (ch3Cap && ch3Control && ch3Cap.dataset.ch3DirectBound !== '1') {
+        ch3Cap.dataset.ch3DirectBound = '1';
+        ch3Cap.addEventListener(
+          'pointerdown',
+          e => {
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+              ch3Cap.setPointerCapture(e.pointerId);
+            } catch (_) {}
+
+            const min = Number(ch3Slider.min ?? 0);
+            const max = Number(ch3Slider.max ?? 100);
+            const span = max - min || 100;
+            let lastY = e.clientY;
+            let current = Number(ch3Slider.value) || 0;
+
+            const onMove = ev => {
+              const trackH = ch3Control.clientHeight || 160;
+              const capH = ch3Cap.offsetHeight || 36;
+              const travel = Math.max(1, trackH - capH);
+              const dy = lastY - ev.clientY;
+              lastY = ev.clientY;
+              current = Math.min(max, Math.max(min, current + (dy / travel) * span));
+              syncCh3VisualAndAudio(current);
+            };
+
+            const onUp = ev => {
+              try {
+                if (ch3Cap.hasPointerCapture(ev.pointerId)) {
+                  ch3Cap.releasePointerCapture(ev.pointerId);
+                }
+              } catch (_) {}
+              ch3Cap.removeEventListener('pointermove', onMove);
+              ch3Cap.removeEventListener('pointerup', onUp);
+              ch3Cap.removeEventListener('pointercancel', onUp);
+            };
+
+            ch3Cap.addEventListener('pointermove', onMove);
+            ch3Cap.addEventListener('pointerup', onUp);
+            ch3Cap.addEventListener('pointercancel', onUp);
+          },
+          true
+        );
+      }
+
+      if (dialogSlider && dialogSlider.dataset.ch3DialogBound !== '1') {
+        dialogSlider.dataset.ch3DialogBound = '1';
+        dialogSlider.addEventListener('input', () => {
+          syncCh3VisualAndAudio(dialogSlider.value, true);
+        });
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initBrowserFaderDirect);
+    } else {
+      initBrowserFaderDirect();
+    }
+    window.addEventListener('load', initBrowserFaderDirect);
+  })();
 })();
