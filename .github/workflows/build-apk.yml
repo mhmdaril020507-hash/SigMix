@@ -49,7 +49,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <androidx.coordinatorlayout.widget.CoordinatorLayout
               xmlns:android="http://schemas.android.com/apk/res/android"
-              xmlns:app="http://schemas.android.com/apk/res-auto"
+              xmlns:app="http://schemas.android.com/apk/res/auto"
               xmlns:tools="http://schemas.android.com/tools"
               android:id="@+id/mainRoot"
               android:layout_width="match_parent"
@@ -536,6 +536,7 @@ jobs:
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -713,6 +714,13 @@ jobs:
 
                       browserWebView.setWebViewClient(new WebViewClient() {
                           @Override
+                          public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                              if (request == null || request.getUrl() == null) return false;
+                              String scheme = request.getUrl().getScheme();
+                              return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+                          }
+
+                          @Override
                           public void onPageFinished(WebView view, String url) {
                               if (browserUrlInput != null && url != null && !browserUrlInput.hasFocus()) {
                                   browserUrlInput.setText(url);
@@ -775,10 +783,9 @@ jobs:
                           desktopMode = !desktopMode;
                           if (browserWebView != null) {
                               WebSettings ws = browserWebView.getSettings();
-                              String baseUa = ws.getUserAgentString();
                               String mobileUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
                               String pcUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-                              ws.setUserAgentString(desktopMode ? pcUa : (baseUa != null ? mobileUa : mobileUa));
+                              ws.setUserAgentString(desktopMode ? pcUa : mobileUa);
                               ws.setUseWideViewPort(true);
                               browserWebView.reload();
                           }
@@ -837,7 +844,10 @@ jobs:
                                       browserVolumeLabel.setText(String.format(Locale.US, "%.1f dB", db));
                                   }
                               }
-                              evalMixerJs("if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + vol + ");}");
+                              evalMixerJs(
+                                  "if(typeof window.syncChannel3FromBrowserVolume==='function'){window.syncChannel3FromBrowserVolume(" + vol + ");}" +
+                                  "else if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + vol + ");}"
+                              );
                           }
 
                           @Override
@@ -912,11 +922,15 @@ jobs:
 
               private void runOnUiThreadSafe(Runnable action) {
                   if (action == null || isFinishing() || isDestroyed()) return;
-                  runOnUiThread(() -> {
-                      if (!isFinishing() && !isDestroyed()) {
-                          action.run();
-                      }
-                  });
+                  if (Looper.myLooper() == Looper.getMainLooper()) {
+                      action.run();
+                  } else {
+                      runOnUiThread(() -> {
+                          if (!isFinishing() && !isDestroyed()) {
+                              action.run();
+                          }
+                      });
+                  }
               }
 
               @Override
@@ -1161,10 +1175,13 @@ jobs:
               }
 
               private void evalMixerJs(String script) {
-                  if (isFinishing() || isDestroyed()) return;
-                  WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
-                  if (mixerWebView == null) return;
-                  mixerWebView.evaluateJavascript(script, null);
+                  if (isFinishing() || isDestroyed() || script == null) return;
+                  runOnUiThreadSafe(() -> {
+                      WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
+                      if (mixerWebView != null) {
+                          mixerWebView.evaluateJavascript(script, null);
+                      }
+                  });
               }
 
               private final class MixerBridge {
@@ -1211,11 +1228,11 @@ jobs:
 
                   @JavascriptInterface
                   public void reportMediaEvent(String type) {
-                      final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z]", "");
-                      runOnUiThreadSafe(() -> evalMixerJs(
+                      final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z0-9 _:-]", "");
+                      evalMixerJs(
                           "var n=document.getElementById('youtubeNote');" +
-                          "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
-                      ));
+                          "if(n){n.textContent='EVT: '+" + JSONObject.quote(safe) + "+' '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
+                      );
                   }
 
                   @JavascriptInterface
@@ -1249,27 +1266,23 @@ jobs:
 
                   @JavascriptInterface
                   public void setAudioBufferConfig(String bufferSize, float transferMs, int queueCount, String bufferMode, String cpuPriority) {
-                      runOnUiThreadSafe(() -> {
-                          try {
-                              JSONObject cfg = new JSONObject();
-                              cfg.put("bufferSize", bufferSize != null ? bufferSize : "auto");
-                              cfg.put("transferMs", transferMs);
-                              cfg.put("queueCount", queueCount);
-                              cfg.put("bufferMode", bufferMode != null ? bufferMode : "fast");
-                              cfg.put("cpuPriority", cpuPriority != null ? cpuPriority : "max");
-                              evalMixerJs("if(typeof window.onNativeAudioBufferConfig==='function'){window.onNativeAudioBufferConfig(" + cfg.toString() + ");}");
-                          } catch (Exception e) {
-                              Log.e(TAG, "Gagal kirim konfigurasi buffer", e);
-                          }
-                      });
+                      try {
+                          JSONObject cfg = new JSONObject();
+                          cfg.put("bufferSize", bufferSize != null ? bufferSize : "auto");
+                          cfg.put("transferMs", transferMs);
+                          cfg.put("queueCount", queueCount);
+                          cfg.put("bufferMode", bufferMode != null ? bufferMode : "fast");
+                          cfg.put("cpuPriority", cpuPriority != null ? cpuPriority : "max");
+                          evalMixerJs("if(typeof window.onNativeAudioBufferConfig==='function'){window.onNativeAudioBufferConfig(" + cfg.toString() + ");}");
+                      } catch (Exception e) {
+                          Log.e(TAG, "Gagal kirim konfigurasi buffer", e);
+                      }
                   }
 
                   @JavascriptInterface
                   public void setAudioOutputPath(String outputPath) {
-                      runOnUiThreadSafe(() -> {
-                          String safePath = (outputPath != null && !outputPath.isEmpty()) ? outputPath : "media";
-                          evalMixerJs("if(typeof window.onNativeOutputPathChanged==='function'){window.onNativeOutputPathChanged('" + safePath + "');}");
-                      });
+                      String safePath = (outputPath != null && !outputPath.trim().isEmpty()) ? outputPath.trim() : "media";
+                      evalMixerJs("if(typeof window.onNativeOutputPathChanged==='function'){window.onNativeOutputPathChanged(" + JSONObject.quote(safePath) + ");}");
                   }
 
                   @JavascriptInterface
@@ -1283,27 +1296,28 @@ jobs:
                               }
                           }
                           evalMixerJs(
-                              "if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
+                              "if(typeof window.syncChannel3FromBrowserVolume==='function'){window.syncChannel3FromBrowserVolume(" + safeVolume + ");}" +
+                              "else if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
                           );
                       });
                   }
 
                   @JavascriptInterface
                   public void notifyBrowserMediaStopped() {
-                      runOnUiThreadSafe(() -> evalMixerJs(
+                      evalMixerJs(
                           "if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}"
-                      ));
+                      );
                   }
 
                   @JavascriptInterface
                   public void forwardBrowserPcm(String base64Audio, int sampleRate, int channels) {
                       if (base64Audio == null || base64Audio.isEmpty()) return;
-                      runOnUiThreadSafe(() -> {
-                          String safeData = JSONObject.quote(base64Audio);
-                          evalMixerJs(
-                              "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" + safeData + ", " + sampleRate + ", " + channels + "); }"
-                          );
-                      });
+                      final int safeRate = (sampleRate >= 8000 && sampleRate <= 192000) ? sampleRate : 48000;
+                      final int safeChannels = (channels == 1) ? 1 : 2;
+                      evalMixerJs(
+                          "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" +
+                          JSONObject.quote(base64Audio) + ", " + safeRate + ", " + safeChannels + "); }"
+                      );
                   }
               }
 
@@ -1311,18 +1325,30 @@ jobs:
               public void onDestroy() {
                   mainHandler.removeCallbacksAndMessages(null);
                   pendingWebPermissionRequest = null;
+
                   if (browserWebView != null) {
+                      ViewGroup parent = (ViewGroup) browserWebView.getParent();
+                      if (parent != null) {
+                          parent.removeView(browserWebView);
+                      }
+                      browserWebView.stopLoading();
+                      browserWebView.setWebViewClient(null);
+                      browserWebView.setWebChromeClient(null);
                       browserWebView.destroy();
                       browserWebView = null;
                   }
+
                   if (audioManager != null) {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && audioDeviceCallback != null) {
                           audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
+                          audioDeviceCallback = null;
                       }
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
                           audioManager.abandonAudioFocusRequest(audioFocusRequest);
+                          audioFocusRequest = null;
                       }
                   }
+
                   super.onDestroy();
               }
           }
