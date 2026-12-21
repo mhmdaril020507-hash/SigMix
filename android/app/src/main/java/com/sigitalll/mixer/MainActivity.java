@@ -108,31 +108,32 @@ public class MainActivity extends BridgeActivity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MixerBridge mixerBridge = new MixerBridge();
 
-    private static final String HOME_HTML = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-        "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box}" +
-        "h2{font-weight:600;font-size:17px;margin-bottom:14px;color:#f1f3f4}" +
-        ".search-row{display:flex;width:100%;max-width:460px;gap:8px;margin-bottom:18px}" +
-        "input{flex:1;height:40px;border-radius:20px;border:1px solid #3c4043;background:#2b2d31;color:#fff;padding:0 16px;font-size:13px;outline:none}" +
-        "button.go{height:40px;padding:0 18px;border-radius:20px;border:1px solid #484d54;background:#35383e;color:#e8eaed;font-size:13px;font-weight:600;cursor:pointer}" +
-        ".shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%;max-width:460px}" +
-        ".card{background:#2b2d31;border:1px solid #3c4043;border-radius:10px;padding:12px 6px;text-align:center;text-decoration:none;color:#e8eaed;display:flex;flex-direction:column;align-items:center;gap:5px}" +
-        ".card b{font-size:15px;color:#c7fa54}.card span{font-size:11px;color:#bdc1c6}</style></head><body>" +
-        "<h2>Browser Audio → Channel 3</h2>" +
-        "<form class='search-row' onsubmit=\"event.preventDefault();var q=document.getElementById('q').value.trim();if(q){location.href=q.includes('.')&&!q.includes(' ')?(q.startsWith('http')?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);}\">" +
-        "<input id='q' placeholder='Cari lagu, karaoke, atau ketik URL...'><button class='go' type='submit'>Buka</button></form>" +
-        "<div class='shortcuts'>" +
-        "<a class='card' href='https://m.youtube.com'><b>▶</b><span>YouTube</span></a>" +
-        "<a class='card' href='https://music.youtube.com'><b>♫</b><span>YT Music</span></a>" +
-        "<a class='card' href='https://soundcloud.com'><b>☁</b><span>SoundCloud</span></a>" +
-        "<a class='card' href='https://www.google.com'><b>G</b><span>Google</span></a>" +
-        "</div></body></html>";
+    private static final String HOME_HTML =
+            "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box}" +
+            "h2{font-weight:600;font-size:17px;margin-bottom:14px;color:#f1f3f4}" +
+            ".search-row{display:flex;width:100%;max-width:460px;gap:8px;margin-bottom:18px}" +
+            "input{flex:1;height:40px;border-radius:20px;border:1px solid #3c4043;background:#2b2d31;color:#fff;padding:0 16px;font-size:13px;outline:none}" +
+            "button.go{height:40px;padding:0 18px;border-radius:20px;border:1px solid #484d54;background:#35383e;color:#e8eaed;font-size:13px;font-weight:600;cursor:pointer}" +
+            ".shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%;max-width:460px}" +
+            ".card{background:#2b2d31;border:1px solid #3c4043;border-radius:10px;padding:12px 6px;text-align:center;text-decoration:none;color:#e8eaed;display:flex;flex-direction:column;align-items:center;gap:5px}" +
+            ".card b{font-size:15px;color:#c7fa54}.card span{font-size:11px;color:#bdc1c6}</style></head><body>" +
+            "<h2>Browser Audio → Channel 3</h2>" +
+            "<form class='search-row' onsubmit=\"event.preventDefault();var q=document.getElementById('q').value.trim();if(q){location.href=q.includes('.')&&!q.includes(' ')?(q.startsWith('http')?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);}\">" +
+            "<input id='q' placeholder='Cari lagu, karaoke, atau ketik URL...'><button class='go' type='submit'>Buka</button></form>" +
+            "<div class='shortcuts'>" +
+            "<a class='card' href='https://m.youtube.com'><b>▶</b><span>YouTube</span></a>" +
+            "<a class='card' href='https://music.youtube.com'><b>♫</b><span>YT Music</span></a>" +
+            "<a class='card' href='https://soundcloud.com'><b>☁</b><span>SoundCloud</span></a>" +
+            "<a class='card' href='https://www.google.com'><b>G</b><span>Google</span></a>" +
+            "</div></body></html>";
 
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         audioFilePickerLauncher = registerForActivityResult(
-            new ActivityResultContracts.OpenDocument(),
-            this::handlePickedAudioUri
+                new ActivityResultContracts.OpenDocument(),
+                this::handlePickedAudioUri
         );
 
         super.onCreate(savedInstanceState);
@@ -165,33 +166,33 @@ public class MainActivity extends BridgeActivity {
             browserPanel = buildBrowserPanel();
             browserPanel.setVisibility(View.VISIBLE);
             splitRoot.addView(browserPanel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                defaultSplitWeight
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    defaultSplitWeight
             ));
 
             splitDividerContainer = buildSplitDividerBar();
             splitDividerContainer.setVisibility(View.VISIBLE);
             splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(22)
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(22)
             ));
 
             mainWebViewContainer = new FrameLayout(this);
             mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
             mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
             ));
             splitRoot.addView(mainWebViewContainer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f - defaultSplitWeight
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    0,
+                    1f - defaultSplitWeight
             ));
 
             contentRoot.addView(splitRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
             ));
 
             setupSplitDivider();
@@ -235,17 +236,19 @@ public class MainActivity extends BridgeActivity {
                     f.delete();
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     private void handlePickedAudioUri(Uri uri) {
         if (uri == null || browserWebView == null) return;
         try {
             getContentResolver().takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
             );
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
         resetBrowserAudioBridge();
         String displayName = resolveAudioDisplayName(uri);
@@ -259,13 +262,14 @@ public class MainActivity extends BridgeActivity {
             String mediaSrc = cachedFile != null ? Uri.fromFile(cachedFile).toString() : uri.toString();
             String safeSrc = escapeHtml(mediaSrc);
 
-            final String playerHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
-                ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
-                "audio{width:100%;max-width:440px}</style></head><body>" +
-                "<div class='title'>" + safeTitle + "</div>" +
-                "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
-                "</body></html>";
+            final String playerHtml =
+                    "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+                    "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
+                    ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
+                    "audio{width:100%;max-width:440px}</style></head><body>" +
+                    "<div class='title'>" + safeTitle + "</div>" +
+                    "<audio id='localAudioPlayer' controls autoplay src=\"" + safeSrc + "\"></audio>" +
+                    "</body></html>";
 
             runOnUiThreadSafe(() -> {
                 if (browserWebView != null) {
@@ -290,7 +294,8 @@ public class MainActivity extends BridgeActivity {
                     return cursor.getString(idx);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
         return uri.getLastPathSegment();
     }
 
@@ -324,9 +329,9 @@ public class MainActivity extends BridgeActivity {
     private String escapeHtml(String raw) {
         if (raw == null) return "";
         return raw.replace("&", "&amp;")
-                  .replace("<", "&lt;")
-                  .replace(">", "&gt;")
-                  .replace("\"", "&quot;");
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;");
     }
 
     private View buildSplitDividerBar() {
@@ -338,8 +343,8 @@ public class MainActivity extends BridgeActivity {
         splitDivider.setFocusable(true);
         splitDivider.setBackgroundColor(Color.TRANSPARENT);
         container.addView(splitDivider, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
         View pillHandle = new View(this);
@@ -372,12 +377,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        // Pertahankan aliran audio browser tetap hidup saat berpindah/keluar sementara dari Activity
         if (browserWebView != null) {
             browserWebView.resumeTimers();
             browserWebView.evaluateJavascript(
-                "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
-                null
+                    "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
+                    null
             );
         }
         evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
@@ -547,8 +551,8 @@ public class MainActivity extends BridgeActivity {
             info.put("sampleRate", sampleRate);
 
             evalMixerJs(
-                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}" +
-                "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info.toString() + ");}"
+                    "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}" +
+                    "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info.toString() + ");}"
             );
         } catch (Exception e) {
             Log.e(TAG, "Gagal kirim status perangkat USB", e);
@@ -575,9 +579,9 @@ public class MainActivity extends BridgeActivity {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(
-                this,
-                new String[]{Manifest.permission.RECORD_AUDIO},
-                REQ_AUDIO_PERMISSION
+                    this,
+                    new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQ_AUDIO_PERMISSION
             );
         }
     }
@@ -599,7 +603,8 @@ public class MainActivity extends BridgeActivity {
                     } else {
                         req.deny();
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
             if (granted) {
                 notifyNativeUsbDevicesChanged();
@@ -669,25 +674,25 @@ public class MainActivity extends BridgeActivity {
         toolbar.addView(btnCloseBrowser, new LinearLayout.LayoutParams(dp(30), dp(34)));
 
         panel.addView(toolbar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(42)
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42)
         ));
 
         pageProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pageProgressBar.setMax(100);
         pageProgressBar.setVisibility(View.GONE);
         panel.addView(pageProgressBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(2)
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(2)
         ));
 
         browserWebView = new WebView(this);
         browserWebView.setBackgroundColor(Color.parseColor("#202124"));
         browserWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         panel.addView(browserWebView, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            0,
-            1f
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
         ));
 
         btnBack.setOnClickListener(v -> {
@@ -785,7 +790,8 @@ public class MainActivity extends BridgeActivity {
                             return true;
                         }
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
                 return true;
             }
 
@@ -858,7 +864,8 @@ public class MainActivity extends BridgeActivity {
                     if (!needsAudio) {
                         try {
                             request.deny();
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                        }
                         return;
                     }
 
@@ -866,7 +873,8 @@ public class MainActivity extends BridgeActivity {
                             == PackageManager.PERMISSION_GRANTED) {
                         try {
                             request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                        }
                     } else {
                         pendingWebPermissionRequest = request;
                         ensureRecordAudioPermission();
@@ -956,12 +964,11 @@ public class MainActivity extends BridgeActivity {
         } else {
             browserPanel.setVisibility(View.GONE);
             if (splitDividerContainer != null) splitDividerContainer.setVisibility(View.GONE);
-            // Biarkan media browser tetap berputar dan mengalirkan audio ke mixer saat panel disembunyikan
             if (browserWebView != null) {
                 browserWebView.resumeTimers();
                 browserWebView.evaluateJavascript(
-                    "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
-                    null
+                        "if(window.__sigitalllCtx&&window.__sigitalllCtx.state==='suspended'){window.__sigitalllCtx.resume().catch(function(){});}",
+                        null
                 );
             }
 
@@ -981,12 +988,12 @@ public class MainActivity extends BridgeActivity {
         final float elVol = bridge ? 1.0f : clampedVol;
         final boolean mute = bridge || clampedVol <= 0.001f;
         String js = "(function() {" +
-            "var els = document.querySelectorAll('video, audio');" +
-            "for (var i = 0; i < els.length; i++) {" +
-            "  els[i].muted = " + mute + ";" +
-            "  els[i].volume = " + elVol + ";" +
-            "}" +
-            "})();";
+                "var els = document.querySelectorAll('video, audio');" +
+                "for (var i = 0; i < els.length; i++) {" +
+                "  els[i].muted = " + mute + ";" +
+                "  els[i].volume = " + elVol + ";" +
+                "}" +
+                "})();";
         browserWebView.evaluateJavascript(js, null);
     }
 
@@ -1000,142 +1007,143 @@ public class MainActivity extends BridgeActivity {
     private void injectBrowserAudioHook(WebView view) {
         if (view == null) return;
         String hookJs = "(function() {" +
-            "var AudioCtx = window.AudioContext || window.webkitAudioContext;" +
-            "if (!AudioCtx) return;" +
-            "if (!window.__sigVolLock) {" +
-            "  window.__sigVolLock = true;" +
-            "  var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');" +
-            "  if (vd && vd.set) {" +
-            "    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {" +
-            "      configurable: true," +
-            "      get: function() { return vd.get.call(this); }," +
-            "      set: function(v) { vd.set.call(this, 1.0); }" +
-            "    });" +
-            "  }" +
-            "}" +
-            "function ensureCtx() {" +
-            "  if (!window.__sigitalllCtx || window.__sigitalllCtx.state === 'closed') {" +
-            "    window.__sigitalllCtx = new AudioCtx();" +
-            "    window.__sigitalllSilentSink = null;" +
-            "    window.__sigitalllHookedMap = new WeakMap();" +
-            "  }" +
-            "  var ctx = window.__sigitalllCtx;" +
-            "  if (!window.__sigitalllSilentSink) {" +
-            "    var g = ctx.createGain();" +
-            "    g.gain.value = 0;" +
-            "    g.connect(ctx.destination);" +
-            "    window.__sigitalllSilentSink = g;" +
-            "  }" +
-            "  if (!window.__sigitalllHookedMap) window.__sigitalllHookedMap = new WeakMap();" +
-            "  if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
-            "  return ctx;" +
-            "}" +
-            "function bytesToBase64(bytes) {" +
-            "  var bin = '';" +
-            "  var chunk = 0x8000;" +
-            "  for (var i = 0; i < bytes.length; i += chunk) {" +
-            "    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));" +
-            "  }" +
-            "  return btoa(bin);" +
-            "}" +
-            "window.__sigitalllLastPcmAt = window.__sigitalllLastPcmAt || 0;" +
-            "function bindProcessor(el, src, ctx) {" +
-            "  var proc = ctx.createScriptProcessor(4096, 2, 2);" +
-            "  src.connect(proc);" +
-            "  proc.connect(window.__sigitalllSilentSink);" +
-            "  proc.onaudioprocess = function(ev) {" +
-            "    if (el.paused || el.ended) return;" +
-            "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
-            "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
-            "    window.__sigitalllLastPcmAt = Date.now();" +
-            "    var l = ev.inputBuffer.getChannelData(0);" +
-            "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
-            "    var len = l.length;" +
-            "    var sampleCount = len * 2;" +
-            "    if (!window.__sigitalllPcm16 || window.__sigitalllPcm16.length !== sampleCount) {" +
-            "      window.__sigitalllPcm16 = new Int16Array(sampleCount);" +
-            "      window.__sigitalllPcmU8 = new Uint8Array(window.__sigitalllPcm16.buffer);" +
-            "    }" +
-            "    var pcm = window.__sigitalllPcm16;" +
-            "    for (var i = 0; i < len; i++) {" +
-            "      var sl = l[i];" +
-            "      var sr = r[i];" +
-            "      sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
-            "      sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
-            "      pcm[i * 2] = sl < 0 ? Math.max(-32768, Math.round(sl * 32768)) : Math.min(32767, Math.round(sl * 32767));" +
-            "      pcm[i * 2 + 1] = sr < 0 ? Math.max(-32768, Math.round(sr * 32768)) : Math.min(32767, Math.round(sr * 32767));" +
-            "    }" +
-            "    var b64 = bytesToBase64(window.__sigitalllPcmU8);" +
-            "    window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
-            "  };" +
-            "  return proc;" +
-            "}" +
-            "function attachMedia(el, forceRebind) {" +
-            "  if (!el) return;" +
-            "  var ctx = ensureCtx();" +
-            "  var srcKey = el.currentSrc || el.src || 'default';" +
-            "  var existing = window.__sigitalllHookedMap.get(el);" +
-            "  try {" +
-            "    if (!existing) {" +
-            "      var src = ctx.createMediaElementSource(el);" +
-            "      var proc = bindProcessor(el, src, ctx);" +
-            "      window.__sigitalllHookedMap.set(el, { src: src, proc: proc, srcKey: srcKey });" +
-            "    } else {" +
-            "      existing.srcKey = srcKey;" +
-            "      if (forceRebind && existing.src) {" +
-            "        try { existing.src.disconnect(); } catch (_) {}" +
-            "        try { if (existing.proc) existing.proc.disconnect(); } catch (_) {}" +
-            "        existing.proc = bindProcessor(el, existing.src, ctx);" +
-            "      }" +
-            "    }" +
-            "  } catch (e) {}" +
-            "}" +
-            "function scanAllMedia() {" +
-            "  var els = document.querySelectorAll('video, audio');" +
-            "  var hasActive = false;" +
-            "  for (var i = 0; i < els.length; i++) {" +
-            "    if (!els[i].paused && !els[i].ended && els[i].readyState >= 2) {" +
-            "      hasActive = true;" +
-            "      attachMedia(els[i], false);" +
-            "    }" +
-            "  }" +
-            "  if (hasActive && window.__sigitalllCtx && window.__sigitalllCtx.state === 'suspended') {" +
-            "    window.__sigitalllCtx.resume().catch(function(){});" +
-            "  }" +
-            "}" +
-            "if (!window.__sigitalllListenersBound) {" +
-            "  window.__sigitalllListenersBound = true;" +
-            "  var stopTimer = null;" +
-            "  var startMediaEvt = function(e) {" +
-            "    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }" +
-            "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-            "      attachMedia(e.target, false);" +
-            "    }" +
-            "  };" +
-            "  var stopMediaEvt = function(e) {" +
-            "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
-            "      if (stopTimer) clearTimeout(stopTimer);" +
-            "      stopTimer = setTimeout(function() {" +
-            "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
-            "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2600;" +
-            "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
-            "          window.AndroidBridge.notifyBrowserMediaStopped();" +
-            "        }" +
-            "      }, 450);" +
-            "    }" +
-            "  };" +
-            "  document.addEventListener('play', startMediaEvt, true);" +
-            "  document.addEventListener('playing', startMediaEvt, true);" +
-            "  document.addEventListener('canplay', startMediaEvt, true);" +
-            "  document.addEventListener('loadedmetadata', startMediaEvt, true);" +
-            "  document.addEventListener('pause', stopMediaEvt, true);" +
-            "  document.addEventListener('ended', stopMediaEvt, true);" +
-            "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 200); }, true);" +
-            "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 1500);" +
-            "}" +
-            "ensureCtx();" +
-            "scanAllMedia();" +
-            "})();";
+                "var AudioCtx = window.AudioContext || window.webkitAudioContext;" +
+                "if (!AudioCtx) return;" +
+                "if (!window.__sigVolLock) {" +
+                "  window.__sigVolLock = true;" +
+                "  var vd = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume');" +
+                "  if (vd && vd.set) {" +
+                "    Object.defineProperty(HTMLMediaElement.prototype, 'volume', {" +
+                "      configurable: true," +
+                "      get: function() { return vd.get.call(this); }," +
+                "      set: function(v) { vd.set.call(this, 1.0); }" +
+                "    });" +
+                "  }" +
+                "}" +
+                "function ensureCtx() {" +
+                "  if (!window.__sigitalllCtx || window.__sigitalllCtx.state === 'closed') {" +
+                "    window.__sigitalllCtx = new AudioCtx();" +
+                "    window.__sigitalllSilentSink = null;" +
+                "    window.__sigitalllHookedMap = new WeakMap();" +
+                "  }" +
+                "  var ctx = window.__sigitalllCtx;" +
+                "  if (!window.__sigitalllSilentSink) {" +
+                "    var g = ctx.createGain();" +
+                "    g.gain.value = 0;" +
+                "    g.connect(ctx.destination);" +
+                "    window.__sigitalllSilentSink = g;" +
+                "  }" +
+                "  if (!window.__sigitalllHookedMap) window.__sigitalllHookedMap = new WeakMap();" +
+                "  if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+                "  return ctx;" +
+                "}" +
+                "function bytesToBase64(bytes) {" +
+                "  var bin = '';" +
+                "  var chunk = 0x8000;" +
+                "  for (var i = 0; i < bytes.length; i += chunk) {" +
+                "    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));" +
+                "  }" +
+                "  return btoa(bin);" +
+                "}" +
+                "window.__sigitalllLastPcmAt = window.__sigitalllLastPcmAt || 0;" +
+                "function bindProcessor(el, src, ctx) {" +
+                "  var proc = ctx.createScriptProcessor(4096, 2, 2);" +
+                "  src.connect(proc);" +
+                "  proc.connect(window.__sigitalllSilentSink);" +
+                "  proc.onaudioprocess = function(ev) {" +
+                "    if (el.paused || el.ended) return;" +
+                "    if (ctx.state === 'suspended') { ctx.resume().catch(function(){}); }" +
+                "    if (!window.AndroidBridge || typeof window.AndroidBridge.forwardBrowserPcm !== 'function') return;" +
+                "    window.__sigitalllLastPcmAt = Date.now();" +
+                "    var l = ev.inputBuffer.getChannelData(0);" +
+                "    var r = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : l;" +
+                "    var len = l.length;" +
+                "    var sampleCount = len * 2;" +
+                "    if (!window.__sigitalllPcm16 || window.__sigitalllPcm16.length !== sampleCount) {" +
+                "      window.__sigitalllPcm16 = new Int16Array(sampleCount);" +
+                "      window.__sigitalllPcmU8 = new Uint8Array(window.__sigitalllPcm16.buffer);" +
+                "    }" +
+                "    var pcm = window.__sigitalllPcm16;" +
+                "    for (var i = 0; i < len; i++) {" +
+                "      var sl = l[i];" +
+                "      var sr = r[i];" +
+                "      sl = sl > 1 ? 1 : (sl < -1 ? -1 : sl);" +
+                "      sr = sr > 1 ? 1 : (sr < -1 ? -1 : sr);" +
+                "      pcm[i * 2] = sl < 0 ? Math.max(-32768, Math.round(sl * 32768)) : Math.min(32767, Math.round(sl * 32767));" +
+                "      pcm[i * 2 + 1] = sr < 0 ? Math.max(-32768, Math.round(sr * 32768)) : Math.min(32767, Math.round(sr * 32767));" +
+                "    }" +
+                "    var b64 = bytesToBase64(window.__sigitalllPcmU8);" +
+                "    window.AndroidBridge.forwardBrowserPcm(b64, Math.round(ctx.sampleRate), 2);" +
+                "  };" +
+                "  return proc;" +
+                "}" +
+                "function attachMedia(el, forceRebind) {" +
+                "  if (!el) return;" +
+                "  var ctx = ensureCtx();" +
+                "  var srcKey = el.currentSrc || el.src || 'default';" +
+                "  var existing = window.__sigitalllHookedMap.get(el);" +
+                "  try {" +
+                "    if (!existing) {" +
+                "      var src = ctx.createMediaElementSource(el);" +
+                "      var proc = bindProcessor(el, src, ctx);" +
+                "      window.__sigitalllHookedMap.set(el, { src: src, proc: proc, srcKey: srcKey });" +
+                "    } else {" +
+                "      existing.srcKey = srcKey;" +
+                "      if (forceRebind && existing.src) {" +
+                "        try { existing.src.disconnect(); } catch (_) {}" +
+                "        try { if (existing.proc) existing.proc.disconnect(); } catch (_) {}" +
+                "        existing.proc = bindProcessor(el, existing.src, ctx);" +
+                "      }" +
+                "    }" +
+                "  } catch (e) {}" +
+                "}" +
+                "function scanAllMedia() {" +
+                "  var els = document.querySelectorAll('video, audio');" +
+                "  var hasActive = false;" +
+                "  for (var i = 0; i < els.length; i++) {" +
+                "    if (!els[i].paused && !els[i].ended && els[i].readyState >= 2) {" +
+                "      hasActive = true;" +
+                "      attachMedia(els[i], false);" +
+                "    }" +
+                "  }" +
+                "  if (hasActive && window.__sigitalllCtx && window.__sigitalllCtx.state === 'suspended') {" +
+                "    window.__sigitalllCtx.resume().catch(function(){});" +
+                "  }" +
+                "}" +
+                "if (!window.__sigitalllListenersBound) {" +
+                "  window.__sigitalllListenersBound = true;" +
+                "  var stopTimer = null;" +
+                "  var startMediaEvt = function(e) {" +
+                "    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }" +
+                "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
+                "      attachMedia(e.target, false);" +
+                "    }" +
+                "  };" +
+                "  var stopMediaEvt = function(e) {" +
+                "    if (e && e.target && (e.target.tagName === 'VIDEO' || e.target.tagName === 'AUDIO')) {" +
+                "      if (stopTimer) clearTimeout(stopTimer);" +
+                "      stopTimer = setTimeout(function() {" +
+                "        var anyPlaying = Array.prototype.some.call(document.querySelectorAll('video, audio'), function(m){ return !m.paused && !m.ended; });" +
+                "        var pcmRecent = (Date.now() - (window.__sigitalllLastPcmAt || 0)) < 2600;" +
+                "        if (!anyPlaying && !pcmRecent && window.AndroidBridge && typeof window.AndroidBridge.notifyBrowserMediaStopped === 'function') {" +
+                "          window.AndroidBridge.notifyBrowserMediaStopped();" +
+                "        }" +
+                "      }, 450);" +
+                "    }" +
+                "  };" +
+                "  document.addEventListener('play', startMediaEvt, true);" +
+                "  document.addEventListener('playing', startMediaEvt, true);" +
+                "  document.addEventListener('canplay', startMediaEvt, true);" +
+                "  document.addEventListener('loadedmetadata', startMediaEvt, true);" +
+                "  document.addEventListener('pause', stopMediaEvt, true);" +
+                "  document.addEventListener('ended', stopMediaEvt, true);" +
+                "  document.addEventListener('click', function() { setTimeout(scanAllMedia, 200); }, true);" +
+                "  if (window.__sigitalllScanTimer) clearInterval(window.__sigitalllScanTimer);" +
+                "  window.__sigitalllScanTimer = setInterval(scanAllMedia, 1500);" +
+                "}" +
+                "ensureCtx();" +
+                "scanAllMedia();" +
+                "})();";
         view.evaluateJavascript(hookJs, null);
     }
 
@@ -1192,8 +1200,8 @@ public class MainActivity extends BridgeActivity {
         public void reportMediaEvent(String type) {
             final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z]", "");
             runOnUiThreadSafe(() -> evalMixerJs(
-                "var n=document.getElementById('youtubeNote');" +
-                "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
+                    "var n=document.getElementById('youtubeNote');" +
+                    "if(n){n.textContent='EVT: " + safe + " '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
             ));
         }
 
@@ -1319,7 +1327,7 @@ public class MainActivity extends BridgeActivity {
                 }
                 String safeData = JSONObject.quote(base64Audio);
                 evalMixerJs(
-                    "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" + safeData + ", " + sampleRate + ", " + channels + "); }"
+                        "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" + safeData + ", " + sampleRate + ", " + channels + "); }"
                 );
             });
         }
@@ -1340,11 +1348,11 @@ public class MainActivity extends BridgeActivity {
         if (browserWebView != null) {
             try {
                 browserWebView.evaluateJavascript(
-                    "(function(){" +
-                    "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);window.__sigitalllScanTimer=null;}" +
-                    "if(window.__sigitalllCtx&&window.__sigitalllCtx.state!=='closed'){window.__sigitalllCtx.close().catch(function(){});}" +
-                    "})();",
-                    null
+                        "(function(){" +
+                        "if(window.__sigitalllScanTimer){clearInterval(window.__sigitalllScanTimer);window.__sigitalllScanTimer=null;}" +
+                        "if(window.__sigitalllCtx&&window.__sigitalllCtx.state!=='closed'){window.__sigitalllCtx.close().catch(function(){});}" +
+                        "})();",
+                        null
                 );
                 browserWebView.stopLoading();
                 ViewGroup parent = (ViewGroup) browserWebView.getParent();
@@ -1353,7 +1361,8 @@ public class MainActivity extends BridgeActivity {
                 }
                 browserWebView.removeAllViews();
                 browserWebView.destroy();
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
             browserWebView = null;
         }
         super.onDestroy();
