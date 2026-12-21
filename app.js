@@ -142,6 +142,49 @@
   const gateScratchBuffer = new Float32Array(256);
 
   // --------------------------------------------------
+  // HELPER BRIDGE SPLIT BROWSER ANDROID (MAINACTIVITY)
+  // --------------------------------------------------
+
+  function getAndroidBridge() {
+    return window.AndroidBridge || null;
+  }
+
+  function callAndroidBridge(methodNames, ...args) {
+    const bridge = getAndroidBridge();
+    if (!bridge) return false;
+
+    const names = Array.isArray(methodNames) ? methodNames : [methodNames];
+    for (const name of names) {
+      if (typeof bridge[name] === 'function') {
+        try {
+          bridge[name](...args);
+          return true;
+        } catch (_) {}
+      }
+    }
+    return false;
+  }
+
+  function notifyAndroidMixerVisibility(isVisible) {
+    callAndroidBridge(
+      ['setMixerVisible', 'onMixerVisibilityChanged', 'setMixerDrawerVisible'],
+      Boolean(isVisible)
+    );
+  }
+
+  function notifyAndroidSplitBrowserState(active, url = '') {
+    if (active) {
+      if (url) {
+        callAndroidBridge(['openBrowser', 'openSplitBrowser', 'setSplitBrowserUrl'], url);
+      } else {
+        callAndroidBridge(['showSplitBrowser', 'openSplitBrowser', 'openBrowser']);
+      }
+    } else {
+      callAndroidBridge(['closeSplitBrowser', 'hideSplitBrowser']);
+    }
+  }
+
+  // --------------------------------------------------
   // RUTE INPUT TERPISAH PER CHANNEL (CH 1 & CH 2)
   // --------------------------------------------------
 
@@ -1174,7 +1217,7 @@
   }
 
   // --------------------------------------------------
-  // TOGGLE HIDE / SHOW HALAMAN MIXER + BROWSER FULLSCREEN + SHORTCUT PANEL
+  // TOGGLE HIDE / SHOW MIXER + SINKRON SPLIT BROWSER ANDROID
   // --------------------------------------------------
 
   let mixerPageHidden = false;
@@ -1248,17 +1291,6 @@
     updateKeyResetLabel();
   }
 
-  function setBrowserFullscreen(fullscreen) {
-    const browserView = $('#browserView');
-    const mixerDrawer = $('#mixerDrawer');
-    if (browserView) {
-      browserView.classList.toggle('is-fullscreen', Boolean(fullscreen));
-    }
-    if (mixerDrawer) {
-      mixerDrawer.classList.toggle('is-hidden', Boolean(fullscreen));
-    }
-  }
-
   function setMixerHiddenState(hidden) {
     mixerPageHidden = Boolean(hidden);
 
@@ -1276,8 +1308,6 @@
       panel.hidden = !mixerPageHidden;
     }
 
-    setBrowserFullscreen(mixerPageHidden);
-
     if (hideBtn) {
       hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
     }
@@ -1290,9 +1320,7 @@
       hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
     }
 
-    try {
-      window.AndroidBridge?.setMixerVisible?.(!mixerPageHidden);
-    } catch (_) {}
+    notifyAndroidMixerVisibility(!mixerPageHidden);
 
     if (mixerPageHidden) {
       syncShortcutPanelState();
@@ -2065,7 +2093,7 @@
   }
 
   // --------------------------------------------------
-  // CHANNEL FADER & BROWSER VOLUME SYNC
+  // CHANNEL 3 FADER <-> SPLIT BROWSER ANDROID VOLUME SYNC
   // --------------------------------------------------
 
   function browserLevelFromChannel3(channelLevel) {
@@ -2079,34 +2107,16 @@
     return Math.round(Math.min(100, v * 100));
   }
 
-  function syncBrowserVolumeWidget(channelLevel) {
-    const clamped = Math.max(0, Math.min(100, Math.round(Number(channelLevel) || 0)));
-    const range = $('#browserVolumeRange');
-    if (range && Number(range.value) !== clamped) {
-      range.value = String(clamped);
-    }
-    const label = $('#browserAudioLabel');
-    if (label) {
-      label.textContent = `Browser ${dbFor(clamped)} dB`;
-    }
-  }
-
   function pushChannel3ToBrowser(channelLevel) {
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
-      syncBrowserVolumeWidget(channelLevel);
-
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
       }
 
       const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
-      if (window.AndroidBridge && typeof window.AndroidBridge.setBrowserVolume === 'function') {
-        try {
-          window.AndroidBridge.setBrowserVolume(norm01);
-        } catch (_) {}
-      }
+      callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], norm01);
     } finally {
       isSyncingCh3Browser = false;
     }
@@ -2142,9 +2152,7 @@
       if (fader) {
         fader.value = String(nextLevel);
       }
-      syncBrowserVolumeWidget(nextLevel);
       window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
-
       applyLevel(3, nextLevel);
     } finally {
       isSyncingCh3Browser = false;
@@ -2202,11 +2210,7 @@
   async function connectMic(number) {
     if (!micChannelIds.includes(number)) return;
 
-    if (window.AndroidBridge && typeof window.AndroidBridge.requestMicPermission === 'function') {
-      try {
-        window.AndroidBridge.requestMicPermission();
-      } catch (_) {}
-    }
+    callAndroidBridge('requestMicPermission');
 
     if (!context) {
       await startAudio();
@@ -2347,7 +2351,7 @@
   }
 
   // --------------------------------------------------
-  // BROWSER SOURCE LEVEL, NAVIGATION & PCM RECEIVER (KHUSUS CHANNEL 3)
+  // SPLIT BROWSER ANDROID SOURCE LEVEL & PCM RECEIVER (CHANNEL 3)
   // --------------------------------------------------
 
   window.setBrowserSourceLevel = function (value01) {
@@ -2364,77 +2368,6 @@
       );
     }
   };
-
-  function navigateBrowserUrl(rawInput) {
-    const input = $('#browserUrlInput');
-    const home = $('#browserHome');
-    const frame = $('#browserFrame');
-    if (!frame) return;
-
-    const raw = String(rawInput ?? input?.value ?? '').trim();
-    if (!raw) return;
-
-    const url = /^https?:\/\//i.test(raw)
-      ? raw
-      : raw.includes('.')
-        ? `https://${raw}`
-        : `https://www.google.com/search?q=${encodeURIComponent(raw)}`;
-
-    if (input && input.value !== url) {
-      input.value = url;
-    }
-    if (home) home.hidden = true;
-    frame.hidden = false;
-    frame.src = url;
-  }
-
-  function initBrowserPanelControls() {
-    const goBtn = $('#browserGoBtn');
-    if (goBtn && goBtn.dataset.browserBound !== '1') {
-      goBtn.dataset.browserBound = '1';
-      goBtn.addEventListener('click', () => {
-        navigateBrowserUrl();
-      });
-    }
-
-    const urlInput = $('#browserUrlInput');
-    if (urlInput && urlInput.dataset.browserBound !== '1') {
-      urlInput.dataset.browserBound = '1';
-      urlInput.addEventListener('keydown', e => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          navigateBrowserUrl();
-        }
-      });
-    }
-
-    $$('#browserHome [data-url]').forEach(btn => {
-      if (btn.dataset.browserBound === '1') return;
-      btn.dataset.browserBound = '1';
-      btn.addEventListener('click', () => {
-        navigateBrowserUrl(btn.getAttribute('data-url'));
-      });
-    });
-
-    const volRange = $('#browserVolumeRange');
-    if (volRange && volRange.dataset.browserBound !== '1') {
-      volRange.dataset.browserBound = '1';
-      volRange.addEventListener('input', e => {
-        const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-        const vol01 = pct / 100;
-        syncBrowserVolumeWidget(pct);
-        if (typeof window.syncChannel3FromBrowserVolume === 'function') {
-          window.syncChannel3FromBrowserVolume(vol01);
-        } else if (typeof window.setBrowserSourceLevel === 'function') {
-          window.setBrowserSourceLevel(browserLevelFromChannel3(pct));
-        }
-      });
-    }
-
-    const ch3Fader = $('.channel-fader[data-channel="3"]');
-    const initialCh3Level = Number(ch3Fader?.value ?? defaults[3]?.level ?? 78);
-    syncBrowserVolumeWidget(initialCh3Level);
-  }
 
   function decodeBase64Int16(base64Str) {
     const binary = atob(base64Str);
@@ -2550,12 +2483,6 @@
         stopBrowserSourceItem(oldest);
       }
 
-      const note = $('#youtubeNote');
-      if (note && note.textContent !== 'Audio browser aktif di Channel 3') {
-        note.textContent = 'Audio browser aktif di Channel 3';
-        note.style.color = '#c7fa54';
-      }
-
       const targetRate = context.sampleRate;
       const rawChannels = [];
       let sharedOutFrames = null;
@@ -2636,23 +2563,21 @@
     browserPcmNextTime = 0;
     browserPcmActive = false;
     lastBrowserPcmPushAt = 0;
-
-    const note = $('#youtubeNote');
-    if (note) {
-      note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
-      note.style.color = '';
-    }
-
     return true;
   };
 
   window.softStopBrowserPcm = function () {
-    const note = $('#youtubeNote');
-    if (note) {
-      note.textContent = 'Putar video di browser untuk masuk ke Channel 3.';
-      note.style.color = '';
-    }
     return true;
+  };
+
+  window.onNativeSplitBrowserChanged = function (stateInfo) {
+    if (!stateInfo) return;
+    if (typeof stateInfo.volume === 'number' && typeof window.syncChannel3FromBrowserVolume === 'function') {
+      window.syncChannel3FromBrowserVolume(stateInfo.volume);
+    }
+    if (stateInfo.isOpen === false) {
+      window.softStopBrowserPcm();
+    }
   };
 
   // --------------------------------------------------
@@ -3308,7 +3233,7 @@
       jitterPreset: browserPcmJitterTarget
     });
 
-    if (window.AndroidBridge) {
+    if (getAndroidBridge()) {
       const payload = JSON.stringify({
         directUsb: usbState.directUsb,
         deviceId: usbState.preferredDeviceId || usbState.deviceId || '',
@@ -3319,15 +3244,7 @@
         sampleRate: targetRate
       });
 
-      if (typeof window.AndroidBridge.applyAudioSettings === 'function') {
-        try {
-          window.AndroidBridge.applyAudioSettings(payload);
-        } catch (_) {}
-      } else if (typeof window.AndroidBridge.setAudioConfig === 'function') {
-        try {
-          window.AndroidBridge.setAudioConfig(payload);
-        } catch (_) {}
-      }
+      callAndroidBridge(['applyAudioSettings', 'setAudioConfig'], payload);
     }
   }
 
@@ -3928,7 +3845,6 @@
   initInputTargetSelects();
   initBottomDockAndLabels();
   initBottomHideToggle();
-  initBrowserPanelControls();
 
   $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
     if (input.dataset.panBound === '1') return;
@@ -4131,15 +4047,12 @@
       await startAudio();
     }
 
-    const frame = $('#browserFrame');
-    if (frame && !frame.src) {
-      navigateBrowserUrl('https://m.youtube.com');
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.openBrowser === 'function') {
-      window.AndroidBridge.openBrowser('https://m.youtube.com');
-    } else {
-      $('#browserUrlInput')?.focus();
+    const opened = callAndroidBridge(
+      ['openBrowser', 'openSplitBrowser', 'showSplitBrowser'],
+      'https://m.youtube.com'
+    );
+    if (!opened) {
+      notify('Split browser Android tidak tersedia di konteks ini.');
     }
   });
 
@@ -4318,7 +4231,7 @@
       dropouts: usbState.dropouts || 0,
       latencyMs: totalLatMs,
       engineAppMs: Number(baseLatMs) > 0 ? `${baseLatMs} ms` : `${((burstFrames / sampleRate) * 1000).toFixed(2)} ms`,
-      mmapStatus: window.AndroidBridge ? 'bridge' : 'no / no',
+      mmapStatus: getAndroidBridge() ? 'bridge' : 'no / no',
       loadSummary: `Mic 1 ${chLevelPct(1)}% / Mic 2 ${chLevelPct(2)}% / Browser ${chLevelPct(3)}% / Player ${chLevelPct(4)}% / Master ${chLevelPct(5)}%`,
       usbStatus: usbState.connected
         ? `Terhubung (${usbState.label}) · dropouts ${usbState.dropouts || 0}`
@@ -4338,6 +4251,7 @@
     channelRoutes,
     applyAudioSettings,
     applyAudioModesFromController,
-    getAudioDiagnostics
+    getAudioDiagnostics,
+    notifyAndroidSplitBrowserState
   };
 })();
