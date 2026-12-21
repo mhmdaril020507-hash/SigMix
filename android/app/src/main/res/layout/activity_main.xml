@@ -17,7 +17,6 @@
         android:orientation="vertical"
         android:background="#0d0f12">
 
-        <!-- Progress bar pemuatan browser / WebView -->
         <ProgressBar
             android:id="@+id/pageProgressBar"
             style="?android:attr/progressBarStyleHorizontal"
@@ -29,7 +28,7 @@
             android:progressBackgroundTint="#262b33"
             android:visibility="gone" />
 
-        <!-- Panel browser di bagian atas (otomatis memenuhi ruang saat mixer disembunyikan) -->
+        <!-- Panel browser di bagian atas -->
         <LinearLayout
             android:id="@+id/browserSplitContainer"
             android:layout_width="match_parent"
@@ -39,7 +38,6 @@
             android:background="#181c22"
             android:visibility="visible">
 
-            <!-- Toolbar navigasi browser -->
             <LinearLayout
                 android:id="@+id/browserToolbar"
                 android:layout_width="match_parent"
@@ -58,7 +56,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Beranda browser"
                     android:src="@android:drawable/ic_menu_compass"
-                    app:tint="#c7fa54" />
+                    android:tint="#c7fa54" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserBack"
@@ -68,7 +66,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Kembali ke halaman sebelumnya"
                     android:src="@android:drawable/ic_media_previous"
-                    app:tint="#e6edf3" />
+                    android:tint="#e6edf3" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserReload"
@@ -78,7 +76,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Muat ulang halaman"
                     android:src="@android:drawable/ic_popup_sync"
-                    app:tint="#e6edf3" />
+                    android:tint="#e6edf3" />
 
                 <EditText
                     android:id="@+id/browserUrlInput"
@@ -132,10 +130,9 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Tutup panel browser"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
-                    app:tint="#ff9b9b" />
+                    android:tint="#ff9b9b" />
             </LinearLayout>
 
-            <!-- WebView konten browser -->
             <WebView
                 android:id="@+id/browserWebView"
                 android:layout_width="match_parent"
@@ -144,7 +141,6 @@
                 android:background="#0d0f12"
                 android:overScrollMode="never" />
 
-            <!-- Kontrol volume Channel 3 -->
             <LinearLayout
                 android:id="@+id/browserVolumeRow"
                 android:layout_width="match_parent"
@@ -185,7 +181,6 @@
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Pemisah horizontal dengan pil putih untuk drag & double-tap -->
             <FrameLayout
                 android:id="@+id/splitDividerContainer"
                 android:layout_width="match_parent"
@@ -213,14 +208,13 @@
             </FrameLayout>
         </LinearLayout>
 
-        <!-- WebView antarmuka mixer digital di bagian bawah -->
-        <WebView
-            android:id="@+id/mixerWebView"
+        <!-- Kontainer mixer di bagian bawah -->
+        <FrameLayout
+            android:id="@+id/mixerSlotContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="0.52"
-            android:background="#0d0f12"
-            android:overScrollMode="never" />
+            android:background="#0d0f12" />
 
         <!-- Bar status paling bawah -->
         <LinearLayout
@@ -242,7 +236,7 @@
                 android:layout_height="8dp"
                 android:importantForAccessibility="no"
                 android:background="@drawable/bg_white_split_bar"
-                app:backgroundTint="#c7fa54" />
+                android:backgroundTint="#c7fa54" />
 
             <TextView
                 android:id="@+id/nativeAudioStatusText"
