@@ -120,6 +120,8 @@
 
   const state = loadConfig();
   let runtimeJitterBoostSec = 0;
+  let isCalibrating = false;
+  let isTestingLatency = false;
 
   function computeEffectiveJitterSec() {
     const modeMultiplier =
@@ -141,8 +143,11 @@
   }
 
   function syncModesToCore() {
-    if (window.__sigitalllPadCore && typeof window.__sigitalllPadCore.applyAudioModesFromController === 'function') {
-      window.__sigitalllPadCore.applyAudioModesFromController();
+    const core = window.__sigitalllPadCore;
+    if (core && typeof core.applyAudioModesFromController === 'function') {
+      try {
+        core.applyAudioModesFromController();
+      } catch (_) {}
     }
   }
 
@@ -150,7 +155,9 @@
     const effectiveSec = computeEffectiveJitterSec();
 
     if (typeof window.setBrowserJitterPreset === 'function') {
-      window.setBrowserJitterPreset(effectiveSec);
+      try {
+        window.setBrowserJitterPreset(effectiveSec);
+      } catch (_) {}
     }
 
     if (window.AndroidBridge && typeof window.AndroidBridge.setAudioOutputPath === 'function') {
@@ -325,35 +332,45 @@
     el.style.color = isError ? '#ff6b6b' : '';
   }
 
+  async function ensureAudioContextReady() {
+    const core = window.__sigitalllPadCore;
+    let ctx = core?.getContext?.();
+
+    if (!ctx || ctx.state === 'closed') {
+      const startBtn = $('#audioStart');
+      if (startBtn) {
+        startBtn.click();
+        for (let i = 0; i < 10; i++) {
+          await new Promise(r => setTimeout(r, 50));
+          ctx = window.__sigitalllPadCore?.getContext?.();
+          if (ctx && ctx.state !== 'closed') break;
+        }
+      }
+    }
+
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
   async function startAutoCalibration(durationMs = 2500) {
+    if (isCalibrating) return;
+    isCalibrating = true;
+
     const btn = findCalibrationStartButton();
     if (btn) btn.disabled = true;
 
-    setCalibrationStatus('Mengukur stabilitas aliran audio & noise lantai…');
+    setCalibrationStatus('Mengukur stabilitas aliran audio & noise lantai…', false);
 
     try {
       const core = window.__sigitalllPadCore;
-      let ctx = core?.getContext?.();
-
-      if (!ctx || ctx.state === 'closed') {
-        const startBtn = $('#audioStart');
-        if (startBtn) {
-          startBtn.click();
-          for (let i = 0; i < 10; i++) {
-            await new Promise(r => setTimeout(r, 50));
-            ctx = window.__sigitalllPadCore?.getContext?.();
-            if (ctx && ctx.state !== 'closed') break;
-          }
-        }
-      }
+      const ctx = await ensureAudioContextReady();
 
       if (!ctx) {
         setCalibrationStatus('Audio engine belum aktif.', true);
         return;
-      }
-
-      if (ctx.state === 'suspended') {
-        await ctx.resume().catch(() => {});
       }
 
       const ch1 = core?.channels?.get?.(1) || core?.channels?.get?.(2);
@@ -381,7 +398,7 @@
 
           const elapsed = now - t0;
           const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
-          setCalibrationStatus(`Kalibrasi berjalan (${pct}%)…`);
+          setCalibrationStatus(`Kalibrasi berjalan (${pct}%)…`, false);
 
           if (elapsed < durationMs) {
             requestAnimationFrame(step);
@@ -403,12 +420,14 @@
       });
 
       setCalibrationStatus(
-        `Selesai · RMS: ${avgRms.toFixed(4)} · Jitter: ${(computeEffectiveJitterSec() * 1000).toFixed(1)} ms`
+        `Selesai · RMS: ${avgRms.toFixed(4)} · Jitter: ${(computeEffectiveJitterSec() * 1000).toFixed(1)} ms`,
+        false
       );
     } catch (err) {
       console.error(err);
       setCalibrationStatus('Kalibrasi gagal.', true);
     } finally {
+      isCalibrating = false;
       if (btn) btn.disabled = false;
     }
   }
@@ -421,34 +440,20 @@
   }
 
   async function runRoundTripLatencyTest() {
+    if (isTestingLatency) return;
+    isTestingLatency = true;
+
     const btn = $('#runLatencyTestButton');
     if (btn) btn.disabled = true;
 
-    setLatencyTestStatus('Menyiapkan audio engine & mengirim 4 pulsa tick…');
+    setLatencyTestStatus('Menyiapkan audio engine & mengirim 4 pulsa tick…', false);
 
     try {
-      const core = window.__sigitalllPadCore;
-      let ctx = core?.getContext?.();
-
-      if (!ctx || ctx.state === 'closed') {
-        const startBtn = $('#audioStart');
-        if (startBtn) {
-          startBtn.click();
-          for (let i = 0; i < 10; i++) {
-            await new Promise(r => setTimeout(r, 50));
-            ctx = window.__sigitalllPadCore?.getContext?.();
-            if (ctx && ctx.state !== 'closed') break;
-          }
-        }
-      }
+      const ctx = await ensureAudioContextReady();
 
       if (!ctx) {
         setLatencyTestStatus('Audio engine belum aktif.', true);
         return;
-      }
-
-      if (ctx.state === 'suspended') {
-        await ctx.resume().catch(() => {});
       }
 
       const outputTarget = ctx.destination;
@@ -499,12 +504,14 @@
       }
 
       setLatencyTestStatus(
-        `Selesai · Round-trip: ${roundTripMs} ms (base ${baseLatMs.toFixed(1)} ms · jitter CH3 ${jitterMs.toFixed(1)} ms)`
+        `Selesai · Round-trip: ${roundTripMs} ms (base ${baseLatMs.toFixed(1)} ms · jitter CH3 ${jitterMs.toFixed(1)} ms)`,
+        false
       );
     } catch (err) {
       console.error('Latency test error:', err);
       setLatencyTestStatus('Uji latency gagal dijalankan.', true);
     } finally {
+      isTestingLatency = false;
       if (btn) btn.disabled = false;
     }
   }
@@ -714,9 +721,12 @@
       runtimeJitterBoostSec = Math.min(0.4, Number((runtimeJitterBoostSec + increment).toFixed(3)));
       const nextEffective = computeEffectiveJitterSec();
       if (typeof window.setBrowserJitterPreset === 'function') {
-        window.setBrowserJitterPreset(nextEffective);
+        try {
+          window.setBrowserJitterPreset(nextEffective);
+        } catch (_) {}
       }
       updateDialogReadouts(nextEffective);
+      syncModesToCore();
       return nextEffective;
     },
     resetToDefaults() {
@@ -732,6 +742,7 @@
     syncControlsFromState();
     bindSegmentedControls();
     applyToMixerEngine(false);
+    syncModesToCore();
   }
 
   if (document.readyState === 'loading') {
