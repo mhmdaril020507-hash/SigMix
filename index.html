@@ -19,42 +19,6 @@
 </head>
 
 <body>
-  <div id="appWorkspace" class="app-workspace">
-    <section id="browserView" class="browser-view is-fullscreen" aria-label="Browser">
-      <div class="browser-topbar">
-        <input id="browserUrlInput" type="search" placeholder="Cari atau ketik alamat" aria-label="Cari atau ketik alamat" autocomplete="off">
-        <button type="button" id="browserGoBtn">Cari</button>
-      </div>
-
-      <div class="browser-home" id="browserHome">
-        <div class="quick-links-grid">
-          <button type="button" data-url="https://m.youtube.com">YouTube</button>
-          <button type="button" data-url="https://www.google.com/search?igu=1">Google</button>
-          <button type="button" data-url="https://id.m.wikipedia.org">Wikipedia</button>
-          <button type="button" data-url="https://music.youtube.com">YT Music</button>
-          <button type="button" data-url="https://soundcloud.com">SoundCloud</button>
-          <button type="button" data-url="https://music.apple.com">Apple Music</button>
-          <button type="button" data-url="https://www.joox.com">JOOX</button>
-          <button type="button" data-url="https://www.tiktok.com">TikTok</button>
-        </div>
-        <p class="browser-note">
-          Perhatikan: Mute atau pause audio di YT Music atau browser web jika ingin mendengar suara dari aplikasi lain.
-        </p>
-      </div>
-
-      <iframe id="browserFrame" class="browser-frame" title="In-App Browser" allow="autoplay; encrypted-media; clipboard-write" hidden></iframe>
-
-      <div class="browser-bottombar">
-        <span id="browserAudioLabel">Browser -12.0 dB</span>
-        <input id="browserVolumeRange" type="range" min="0" max="100" value="75" aria-label="Volume Browser">
-      </div>
-    </section>
-
-    <section id="mixerDrawer" class="mixer-drawer is-hidden" aria-label="Mixer" aria-hidden="true">
-      <!-- Pindahkan .channel-grid ke sini -->
-    </section>
-  </div>
-
   <!-- ====================================================================== -->
   <!-- SHELL MIXER UTAMA                                                      -->
   <!-- ====================================================================== -->
@@ -361,7 +325,7 @@
         <div class="channel-bottom-label">Guest</div>
       </article>
 
-      <!-- CHANNEL 3: BROWSER / STREAM -->
+      <!-- CHANNEL 3: SPLIT BROWSER ANDROID / STREAM -->
       <article class="channel-strip media-strip" data-channel="3">
         <div class="card-title-only">
           <div class="channel-title-card">Browser</div>
@@ -1024,7 +988,7 @@
       <ol>
         <li data-i18n="helpStep1">Mixer aktif otomatis saat aplikasi dibuka.</li>
         <li data-i18n="helpStep2">Hubungkan microphone di Channel 1 &amp; 2. Efek vokal tersedia pada knob tiap channel.</li>
-        <li data-i18n="helpStep3">Buka menu Browser di atas lalu putar video agar masuk ke Channel 3.</li>
+        <li data-i18n="helpStep3">Putar audio/video di split browser Android agar masuk ke Channel 3.</li>
         <li data-i18n="helpStep4">Channel 4: pilih file audio lokal untuk diputar lewat mixer.</li>
         <li data-i18n="helpStep5">Channel Pad dan Aux 1–4 mengatur level soundboard serta routing atau monitoring channel.</li>
       </ol>
@@ -1036,13 +1000,13 @@
   <dialog id="settingsDialog" class="settings-dialog">
     <form method="dialog" class="settings-card">
       <div class="settings-header">
-        <h2 data-i18n="settingsTitle">Pengaturan Mixer &amp; Browser</h2>
+        <h2 data-i18n="settingsTitle">Pengaturan Mixer &amp; Split Browser</h2>
         <button type="button" id="closeSettingsButton" class="icon-btn" aria-label="Tutup pengaturan">✕</button>
       </div>
 
       <div class="settings-body">
         <section class="settings-section">
-          <h3 data-i18n="secAudioBrowser">Audio &amp; Browser (Channel 3)</h3>
+          <h3 data-i18n="secAudioBrowser">Audio &amp; Split Browser (Channel 3)</h3>
 
           <label class="settings-row">
             <span data-i18n="langLabel">Bahasa / Language</span>
@@ -1062,7 +1026,7 @@
           </label>
 
           <label class="settings-row">
-            <span data-i18n="gainLabel">Gain Bawaan Browser</span>
+            <span data-i18n="gainLabel">Gain Split Browser (Channel 3)</span>
             <select id="setBrowserGain">
               <option value="1.0">1.0x (0.0 dB)</option>
               <option value="1.5">1.5x (+3.5 dB)</option>
@@ -1074,28 +1038,6 @@
           <label class="settings-row">
             <span data-i18n="autoResumeLabel">Auto-Resume Audio saat Kembali</span>
             <input type="checkbox" id="setAutoResume">
-          </label>
-        </section>
-
-        <section class="settings-section">
-          <h3 data-i18n="secSplitDisplay">Split Screen &amp; Tampilan</h3>
-
-          <label class="settings-row">
-            <span data-i18n="splitLabel">Tinggi Bawaan Panel Browser</span>
-            <select id="setSplitWeight">
-              <option value="0.35" data-i18n="splitSmall">Kecil (35%)</option>
-              <option value="0.48" data-i18n="splitMedium">Sedang (48%)</option>
-              <option value="0.62" data-i18n="splitLarge">Besar (62%)</option>
-            </select>
-          </label>
-
-          <label class="settings-row">
-            <span data-i18n="homeUrlLabel">URL Beranda (Tombol ⌂)</span>
-            <select id="setHomeUrl">
-              <option value="home" data-i18n="homeShortcut">Halaman Pintasan Bawaan</option>
-              <option value="https://m.youtube.com" data-i18n="homeYoutube">YouTube Mobile (m.youtube.com)</option>
-              <option value="https://www.google.com/search?igu=1" data-i18n="homeGoogle">Google</option>
-            </select>
           </label>
         </section>
 
@@ -1383,7 +1325,7 @@
             </div>
             <div class="settings-row">
               <span>Hook browser</span>
-              <span id="audioHookBrowserVal">PCM bus → Channel 3</span>
+              <span id="audioHookBrowserVal">Split Android PCM → Channel 3</span>
             </div>
           </div>
 
