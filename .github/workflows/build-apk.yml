@@ -16,6 +16,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: 'npm'
 
       - name: Setup Java JDK 21
         uses: actions/setup-java@v4
@@ -25,7 +26,7 @@ jobs:
 
       - name: Install Dependencies & Build Web Assets
         run: |
-          npm install --legacy-peer-deps
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
           npm run build
           rm -rf android
           npx cap add android
@@ -718,41 +719,6 @@ jobs:
                           String safePath = (outputPath != null && !outputPath.isEmpty()) ? outputPath : "media";
                           evalMixerJs("if(typeof window.onNativeOutputPathChanged==='function'){window.onNativeOutputPathChanged('" + safePath + "');}");
                       });
-                  }
-
-                  @JavascriptInterface
-                  public void openBrowser(String url) {
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeOpenBrowser==='function'){window.onNativeOpenBrowser(" + JSONObject.quote(url != null ? url : "") + ");}"
-                      ));
-                  }
-
-                  @JavascriptInterface
-                  public void closeBrowser() {
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeCloseBrowser==='function'){window.onNativeCloseBrowser();}"
-                      ));
-                  }
-
-                  @JavascriptInterface
-                  public void setBrowserFullscreen(boolean fullscreen) {
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeBrowserFullscreen==='function'){window.onNativeBrowserFullscreen(" + fullscreen + ");}"
-                      ));
-                  }
-
-                  @JavascriptInterface
-                  public void setSplitWeight(float weight) {
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeSplitWeight==='function'){window.onNativeSplitWeight(" + weight + ");}"
-                      ));
-                  }
-
-                  @JavascriptInterface
-                  public void setHomeUrl(String url) {
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeHomeUrl==='function'){window.onNativeHomeUrl(" + JSONObject.quote(url != null ? url : "home") + ");}"
-                      ));
                   }
 
                   @JavascriptInterface
