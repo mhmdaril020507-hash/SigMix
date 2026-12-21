@@ -72,12 +72,18 @@
         ...parsed,
         transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
         queueCount: clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32),
-        cpuPriority: typeof parsed.cpuPriority === 'string' ? parsed.cpuPriority : DEFAULT_CONFIG.cpuPriority,
+        cpuPriority:
+          typeof parsed.cpuPriority === 'string' && parsed.cpuPriority.trim()
+            ? parsed.cpuPriority.trim()
+            : DEFAULT_CONFIG.cpuPriority,
         bufferMode: VALID_BUFFER_MODES.includes(parsed.bufferMode)
           ? parsed.bufferMode
           : DEFAULT_CONFIG.bufferMode,
         micQueue: normalizeMicQueue(parsed.micQueue),
-        outputPath: typeof parsed.outputPath === 'string' ? parsed.outputPath : DEFAULT_CONFIG.outputPath,
+        outputPath:
+          typeof parsed.outputPath === 'string' && parsed.outputPath.trim()
+            ? parsed.outputPath.trim()
+            : DEFAULT_CONFIG.outputPath,
         minJitterSec: minJitter,
         maxJitterSec: maxJitter,
         baseJitterSec: clampNumber(
@@ -150,7 +156,9 @@
     const effectiveSec = computeEffectiveJitterSec();
 
     if (typeof window.setBrowserJitterPreset === 'function') {
-      window.setBrowserJitterPreset(effectiveSec);
+      try {
+        window.setBrowserJitterPreset(effectiveSec);
+      } catch (_) {}
     }
 
     if (window.AndroidBridge && typeof window.AndroidBridge.setAudioOutputPath === 'function') {
@@ -180,7 +188,7 @@
     saveConfig(state);
 
     if (triggerRouteRefresh && typeof window.refreshAudioOutputRoute === 'function') {
-      window.refreshAudioOutputRoute().catch(() => {});
+      Promise.resolve(window.refreshAudioOutputRoute()).catch(() => {});
     }
   }
 
@@ -326,9 +334,13 @@
           } catch (_) {}
         }
         if (typeof window.refreshAudioOutputRoute === 'function') {
-          window.refreshAudioOutputRoute().catch(() => {});
+          Promise.resolve(window.refreshAudioOutputRoute()).catch(() => {});
         }
-      } else if (keepBrowserAlive && window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+      } else if (
+        keepBrowserAlive &&
+        window.AndroidBridge &&
+        typeof window.AndroidBridge.keepBrowserMediaAlive === 'function'
+      ) {
         try {
           window.AndroidBridge.keepBrowserMediaAlive(true);
         } catch (_) {}
@@ -390,7 +402,9 @@
       runtimeJitterBoostSec = Math.min(0.4, Number((runtimeJitterBoostSec + increment).toFixed(3)));
       const nextEffective = computeEffectiveJitterSec();
       if (typeof window.setBrowserJitterPreset === 'function') {
-        window.setBrowserJitterPreset(nextEffective);
+        try {
+          window.setBrowserJitterPreset(nextEffective);
+        } catch (_) {}
       }
       updateDialogReadouts(nextEffective);
       return nextEffective;
