@@ -5,21 +5,25 @@
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
   const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
+  const CONFIG_VERSION = 2;
   const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
   const VALID_BUFFER_MODES = ['stable', 'balanced', 'fast', 'fastest'];
   const MIXER_HIDDEN_CLASS = 'mixer-hidden';
+  const MAX_RUNTIME_BOOST_SEC = 0.4;
+  const UNDERRUN_STEP_SEC = 0.06;
 
   const DEFAULT_CONFIG = {
+    version: CONFIG_VERSION,
     transferMs: 1,
     queueCount: 3,
     cpuPriority: 'max',
-    bufferMode: 'balanced',
+    bufferMode: 'stable',
     micQueue: 'auto',
     growAfterDropout: true,
     outputPath: 'media',
     baseJitterSec: 0.25,
     maxJitterSec: 0.85,
-    minJitterSec: 0.04
+    minJitterSec: 0.1
   };
 
   function clampNumber(val, fallback, min = -Infinity, max = Infinity) {
@@ -43,7 +47,7 @@
       '1': 1,
       '2': 2,
       '4': 4,
-      'auto': 1
+      auto: 1
     };
     return map[normalized] ?? 1;
   }
@@ -52,14 +56,23 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return { ...DEFAULT_CONFIG };
-      const parsed = JSON.parse(raw);
 
-      const minJitter = clampNumber(
-        parsed.minJitterSec,
-        DEFAULT_CONFIG.minJitterSec,
-        0.01,
-        0.5
-      );
+      let parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_CONFIG };
+
+      // Konfigurasi lama (sebelum versi 2) bisa menyimpan jitter yang terlalu kecil
+      // sehingga audio browser putus-putus. Nilai jitter & mode buffer dipulihkan.
+      if (Number(parsed.version) !== CONFIG_VERSION) {
+        parsed = {
+          ...parsed,
+          baseJitterSec: DEFAULT_CONFIG.baseJitterSec,
+          minJitterSec: DEFAULT_CONFIG.minJitterSec,
+          maxJitterSec: DEFAULT_CONFIG.maxJitterSec,
+          bufferMode: DEFAULT_CONFIG.bufferMode
+        };
+      }
+
+      const minJitter = clampNumber(parsed.minJitterSec, DEFAULT_CONFIG.minJitterSec, 0.01, 0.5);
       const maxJitter = clampNumber(
         parsed.maxJitterSec,
         DEFAULT_CONFIG.maxJitterSec,
@@ -70,6 +83,7 @@
       return {
         ...DEFAULT_CONFIG,
         ...parsed,
+        version: CONFIG_VERSION,
         transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
         queueCount: Math.round(clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32)),
         cpuPriority:
@@ -112,6 +126,24 @@
   let runtimeJitterBoostSec = 0;
   let mixerVisible = true;
   let keepBrowserAlive = false;
+  let underrunCount = 0;
+  let lastUnderrunAt = 0;
+
+  // Statistik aliran PCM dari panel browser menuju Channel 3
+  const pcm = {
+    total: 0,
+    ok: 0,
+    fail: 0,
+    consecutiveFail: 0,
+    lastOkAt: 0,
+    lastRecoverAt: 0,
+    rate: 0,
+    channels: 0
+  };
+
+  // --------------------------------------------------
+  // JITTER BUFFER
+  // --------------------------------------------------
 
   function computeEffectiveJitterSec() {
     const modeMultiplier =
@@ -132,34 +164,105 @@
     return Math.max(state.minJitterSec, Math.min(state.maxJitterSec, Number(target.toFixed(3))));
   }
 
-  function syncNativeMixerVisibility(visible) {
-    mixerVisible = Boolean(visible);
-    const shell = $('.app-shell') || document.body;
-    if (shell) {
-      shell.classList.toggle(MIXER_HIDDEN_CLASS, !mixerVisible);
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
+  function pushJitterToEngine(sec) {
+    if (typeof window.setBrowserJitterPreset === 'function') {
       try {
-        window.AndroidBridge.setMixerVisible(mixerVisible);
-      } catch (_) {}
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
-      try {
-        window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive || !mixerVisible);
+        window.setBrowserJitterPreset(sec);
       } catch (_) {}
     }
   }
 
+  // --------------------------------------------------
+  // STATUS HOOK BROWSER → CHANNEL 3
+  // --------------------------------------------------
+
+  function hasNativeBridge() {
+    return Boolean(
+      window.AndroidBridge && typeof window.AndroidBridge.openBrowser === 'function'
+    );
+  }
+
+  function renderBrowserHookStatus(effectiveSec = computeEffectiveJitterSec()) {
+    const el = $('#audioHookBrowserVal');
+    if (!el) return;
+
+    const bufferMs = Math.round(effectiveSec * 1000);
+    const age = pcm.lastOkAt ? Date.now() - pcm.lastOkAt : Infinity;
+
+    let text;
+    if (age < 2000) {
+      text = `PCM aktif → Channel 3 · ${bufferMs} ms · ${state.bufferMode} · underrun ${underrunCount}`;
+    } else if (pcm.consecutiveFail > 0) {
+      text = 'PCM masuk, tetapi engine mixer belum berjalan. Ketuk layar sekali.';
+    } else if (!hasNativeBridge()) {
+      text = 'Hook browser hanya tersedia di aplikasi Android';
+    } else {
+      text = `Menunggu audio browser · putar video di panel atas (${bufferMs} ms)`;
+    }
+    el.textContent = text;
+  }
+
+  // --------------------------------------------------
+  // MONITOR ALIRAN PCM (membungkus pushBrowserPcm milik app.js)
+  // --------------------------------------------------
+
+  function recoverMixerAudio() {
+    if (typeof window.resumeAudioEngine === 'function') {
+      try {
+        window.resumeAudioEngine();
+      } catch (_) {}
+    }
+    if (typeof window.refreshAudioOutputRoute === 'function') {
+      Promise.resolve(window.refreshAudioOutputRoute()).catch(() => {});
+    }
+  }
+
+  function installPcmMonitor() {
+    const original = window.pushBrowserPcm;
+    if (typeof original !== 'function') return false;
+    if (original.__sigMonitored) return true;
+
+    const wrapped = async function (...args) {
+      let ok = false;
+      try {
+        ok = Boolean(await original.apply(this, args));
+      } catch (_) {
+        ok = false;
+      }
+
+      const now = Date.now();
+      pcm.total += 1;
+      pcm.rate = Number(args[1]) || pcm.rate;
+      pcm.channels = Number(args[2]) || pcm.channels;
+
+      if (ok) {
+        pcm.ok += 1;
+        pcm.consecutiveFail = 0;
+        pcm.lastOkAt = now;
+      } else {
+        pcm.fail += 1;
+        pcm.consecutiveFail += 1;
+        if (pcm.consecutiveFail >= 3 && now - pcm.lastRecoverAt > 2000) {
+          pcm.lastRecoverAt = now;
+          recoverMixerAudio();
+        }
+      }
+      return ok;
+    };
+
+    wrapped.__sigMonitored = true;
+    window.pushBrowserPcm = wrapped;
+    return true;
+  }
+
+  // --------------------------------------------------
+  // KIRIM KONFIGURASI KE MIXER & ANDROID
+  // --------------------------------------------------
+
   function applyToMixerEngine(triggerRouteRefresh = false) {
     const effectiveSec = computeEffectiveJitterSec();
 
-    if (typeof window.setBrowserJitterPreset === 'function') {
-      try {
-        window.setBrowserJitterPreset(effectiveSec);
-      } catch (_) {}
-    }
+    pushJitterToEngine(effectiveSec);
 
     if (window.AndroidBridge && typeof window.AndroidBridge.setAudioOutputPath === 'function') {
       try {
@@ -209,15 +312,12 @@
       cpuDesc.textContent = `Mode ${state.cpuPriority} aktif · Sinkron dengan buffer browser ${bufferMs} ms`;
     }
 
-    const hookBrowserEl = $('#audioHookBrowserVal');
-    if (hookBrowserEl) {
-      hookBrowserEl.textContent = `Split Android PCM → Channel 3 (${bufferMs} ms · ${state.bufferMode})`;
-    }
-
     const routeEl = $('#audioRouteReadout');
     if (routeEl) {
       routeEl.textContent = `${state.outputPath}, ${state.bufferMode}`;
     }
+
+    renderBrowserHookStatus(effectiveSec);
   }
 
   function syncControlsFromState() {
@@ -308,10 +408,12 @@
       if (!state.growAfterDropout) {
         runtimeJitterBoostSec = 0;
       }
+      syncControlsFromState();
       applyToMixerEngine(false);
     });
 
     $('.top-tab[data-tab="audio"]')?.addEventListener('click', () => {
+      installPcmMonitor();
       syncControlsFromState();
       applyToMixerEngine(false);
     });
@@ -321,18 +423,47 @@
     });
   }
 
+  // --------------------------------------------------
+  // VISIBILITAS MIXER (selaras dengan tombol Hide/Show di app.js)
+  // --------------------------------------------------
+
+  function syncNativeMixerVisibility(visible) {
+    const wantVisible = Boolean(visible);
+    const shell = $('.app-shell');
+    const isHidden = shell ? shell.classList.contains(MIXER_HIDDEN_CLASS) : false;
+
+    // Memakai tombol dock yang sama dengan app.js supaya panel pintasan
+    // dan ikon Hide/Show ikut sinkron.
+    if (shell && isHidden === wantVisible) {
+      const toggle = $('#dockHideToggleBtn');
+      if (toggle) {
+        toggle.click();
+      } else {
+        shell.classList.toggle(MIXER_HIDDEN_CLASS, !wantVisible);
+      }
+    }
+
+    mixerVisible = wantVisible;
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
+      try {
+        window.AndroidBridge.setMixerVisible(mixerVisible);
+      } catch (_) {}
+    }
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+      try {
+        window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive || !mixerVisible);
+      } catch (_) {}
+    }
+  }
+
   function bindLifecycleAudioGuard() {
+    // Resume audio saat aplikasi kembali sudah ditangani app.js
+    // (visibilitychange + pointerdown). Di sini hanya menjaga media browser.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        if (typeof window.resumeAudioEngine === 'function') {
-          try {
-            window.resumeAudioEngine();
-          } catch (_) {}
-        }
-        if (typeof window.refreshAudioOutputRoute === 'function') {
-          Promise.resolve(window.refreshAudioOutputRoute()).catch(() => {});
-        }
-      } else if (
+      if (document.visibilityState === 'visible') return;
+      if (
         keepBrowserAlive &&
         window.AndroidBridge &&
         typeof window.AndroidBridge.keepBrowserMediaAlive === 'function'
@@ -344,6 +475,10 @@
     });
   }
 
+  // --------------------------------------------------
+  // API PUBLIK
+  // --------------------------------------------------
+
   window.BrowserAudioController = {
     getConfig() {
       return {
@@ -354,12 +489,28 @@
         keepBrowserAlive
       };
     },
+
+    getStatus() {
+      return {
+        pcmActive: pcm.lastOkAt > 0 && Date.now() - pcm.lastOkAt < 2000,
+        pcmChunks: pcm.ok,
+        pcmFailed: pcm.fail,
+        sampleRate: pcm.rate,
+        channels: pcm.channels,
+        underruns: underrunCount,
+        effectiveJitterSec: computeEffectiveJitterSec(),
+        runtimeBoostSec: runtimeJitterBoostSec
+      };
+    },
+
     getEffectiveJitterSec() {
       return computeEffectiveJitterSec();
     },
+
     getMicQueueMultiplier() {
       return getMicQueueMultiplier(state.micQueue);
     },
+
     setKeepBrowserAlive(enabled) {
       keepBrowserAlive = Boolean(enabled);
       if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
@@ -369,10 +520,24 @@
       }
       return keepBrowserAlive;
     },
+
     setMixerVisible(visible) {
       syncNativeMixerVisibility(visible);
       return mixerVisible;
     },
+
+    // Dipanggil dari settings.js saat preset jitter diganti,
+    // agar hanya ada satu pemilik nilai jitter.
+    setBaseJitter(sec) {
+      const v = Number(sec);
+      if (!Number.isFinite(v) || v <= 0) return computeEffectiveJitterSec();
+      state.baseJitterSec = clampNumber(v, DEFAULT_CONFIG.baseJitterSec, state.minJitterSec, state.maxJitterSec);
+      runtimeJitterBoostSec = 0;
+      syncControlsFromState();
+      applyToMixerEngine(false);
+      return computeEffectiveJitterSec();
+    },
+
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
       if (typeof nextCfg.bufferMode === 'string' && VALID_BUFFER_MODES.includes(nextCfg.bufferMode)) {
@@ -393,31 +558,70 @@
       applyToMixerEngine(false);
       return this.getConfig();
     },
+
+    // Dipanggil app.js (pushBrowserPcm) saat buffer PCM kosong padahal stream masih berjalan.
     onStreamUnderrun() {
-      const increment = state.growAfterDropout ? 0.06 : 0.015;
-      runtimeJitterBoostSec = Math.min(0.4, Number((runtimeJitterBoostSec + increment).toFixed(3)));
-      const nextEffective = computeEffectiveJitterSec();
-      if (typeof window.setBrowserJitterPreset === 'function') {
-        try {
-          window.setBrowserJitterPreset(nextEffective);
-        } catch (_) {}
+      underrunCount += 1;
+      lastUnderrunAt = Date.now();
+
+      if (state.growAfterDropout) {
+        runtimeJitterBoostSec = Math.min(
+          MAX_RUNTIME_BOOST_SEC,
+          Number((runtimeJitterBoostSec + UNDERRUN_STEP_SEC).toFixed(3))
+        );
       }
+
+      const nextEffective = computeEffectiveJitterSec();
+      pushJitterToEngine(nextEffective);
       updateDialogReadouts(nextEffective);
       return nextEffective;
     },
+
     resetToDefaults() {
       Object.assign(state, DEFAULT_CONFIG);
       runtimeJitterBoostSec = 0;
+      underrunCount = 0;
       syncControlsFromState();
       applyToMixerEngine(true);
     }
   };
 
+  // --------------------------------------------------
+  // INISIALISASI
+  // --------------------------------------------------
+
   function init() {
+    installPcmMonitor();
     syncControlsFromState();
     bindSegmentedControls();
     bindLifecycleAudioGuard();
     applyToMixerEngine(false);
+
+    // Jembatan Android bisa terpasang beberapa saat setelah halaman dimuat.
+    window.addEventListener('load', () => {
+      installPcmMonitor();
+      applyToMixerEngine(false);
+    }, { once: true });
+    setTimeout(() => {
+      installPcmMonitor();
+      applyToMixerEngine(false);
+    }, 1500);
+
+    // Jitter turun perlahan kalau sudah stabil selama 30 detik.
+    setInterval(() => {
+      if (runtimeJitterBoostSec <= 0) return;
+      if (Date.now() - lastUnderrunAt < 30000) return;
+      runtimeJitterBoostSec = Math.max(0, Number((runtimeJitterBoostSec - 0.02).toFixed(3)));
+      const next = computeEffectiveJitterSec();
+      pushJitterToEngine(next);
+      updateDialogReadouts(next);
+    }, 10000);
+
+    // Status hook di dialog Audio diperbarui saat dialog terbuka.
+    setInterval(() => {
+      const dlg = $('#audioDialog');
+      if (dlg && dlg.open) renderBrowserHookStatus();
+    }, 700);
   }
 
   if (document.readyState === 'loading') {
