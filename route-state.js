@@ -275,6 +275,7 @@
     }
 
     if (mixerPageHidden) {
+      closeBottomLabelEditor();
       setShortcutPanelOpen(false);
       setPadPanelOpen(false);
     }
@@ -889,11 +890,14 @@
         btn.classList.toggle('active', key === activeDockKey);
       }
     });
+    channelRoutes[1] = '1';
+    channelRoutes[2] = '1';
+    activeInputRoute = '1';
     setMixerHiddenState(false);
     setShortcutPanelOpen(false);
     setPadPanelOpen(false);
     shortcutKeyOffset = 0;
-    setInputRoute('1', true);
+    syncRouteSelectsUI();
     syncShortcutPanelState();
     ensureDockPermanent();
   }
