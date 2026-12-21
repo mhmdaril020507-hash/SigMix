@@ -129,6 +129,8 @@ public class MainActivity extends BridgeActivity {
             bSettings.setLoadWithOverviewMode(true);
             bSettings.setUseWideViewPort(true);
             browserWebView.addJavascriptInterface(browserCaptureBridge, "BrowserCaptureBridge");
+
+            // Ditambahkan: WebChromeClient juga dipasang pada browserWebView
             browserWebView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
@@ -136,6 +138,7 @@ public class MainActivity extends BridgeActivity {
                     runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
                 }
             });
+
             browserWebView.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -262,6 +265,7 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    // Diubah: helper ensureCtx() dipakai saat attachMedia dan saat event 'play'
     private void injectMediaHook(WebView targetView) {
         if (targetView == null) return;
         String js = "(function(){" +
@@ -308,7 +312,9 @@ public class MainActivity extends BridgeActivity {
                     "el.addEventListener('play',()=>ensureCtx());" +
                     "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                     "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
-                "}catch(e){}" +
+                "}catch(err){" +
+                    "console.warn('attachMedia gagal:',err);" +
+                "}" +
             "}" +
             "document.querySelectorAll('audio,video').forEach(attachMedia);" +
             "new MutationObserver((muts)=>{" +
