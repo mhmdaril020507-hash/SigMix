@@ -2822,6 +2822,7 @@
     } catch (_) {}
   }
 
+  // Ganti bagian scheduleDecodedPcm & pushBrowserPcm dengan versi yang lebih ketat pada sinkronisasi waktu
   function scheduleDecodedPcm(int16Samples, rate, chCount) {
     if (!context || context.state !== 'running' || !browserInputGain) {
       return false;
@@ -2845,13 +2846,14 @@
       return true;
     });
 
-    if (browserPcmNextTime > now + 1.5) {
+    // Jika antrean terlalu jauh ke depan (> 0.6 detik), pangkas agar tidak makin telat
+    if (browserPcmNextTime > now + 0.6) {
       browserPcmSources.forEach(stopBrowserSourceItem);
       browserPcmSources = [];
-      browserPcmNextTime = now + browserPcmJitterTarget;
+      browserPcmNextTime = now + Math.min(0.12, browserPcmJitterTarget);
     }
 
-    while (browserPcmSources.length > 40) {
+    while (browserPcmSources.length > 24) {
       const oldest = browserPcmSources.shift();
       stopBrowserSourceItem(oldest);
     }
@@ -2885,13 +2887,13 @@
     let scheduledStart;
     if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
       const streamWasFlowing =
-        browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.6;
+        browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.45;
       if (streamWasFlowing) {
         usbState.dropouts += 1;
         window.BrowserAudioController.onStreamUnderrun();
       }
 
-      scheduledStart = now + browserPcmJitterTarget;
+      scheduledStart = now + Math.min(0.15, browserPcmJitterTarget);
     } else {
       scheduledStart = browserPcmNextTime;
     }
@@ -2918,6 +2920,7 @@
 
     return true;
   }
+
 
   window.pushBrowserPcm = function (
     pcmData,
