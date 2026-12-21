@@ -347,10 +347,11 @@
     }
 
     applyDockContentVisibility(btn, index);
+    const btnTitle = btn.textContent.trim() || key;
     notify(
       nextHidden
-        ? `Halaman bar "${btn.textContent.trim()}" disembunyikan (2x klik untuk menampilkan).`
-        : `Halaman bar "${btn.textContent.trim()}" ditampilkan.`
+        ? `Halaman bar "${btnTitle}" disembunyikan (2x klik untuk menampilkan).`
+        : `Halaman bar "${btnTitle}" ditampilkan.`
     );
   }
 
@@ -649,6 +650,8 @@
 
         clearTimeout(clickTimer);
         clickTimer = setTimeout(() => {
+          clickTimer = null;
+
           if (btn.id === 'dockHideToggleBtn' || tabKey === 'hide-toggle') {
             const panel = $('#quickShortcutPanel');
             const nextOpen = panel ? panel.hidden : true;
@@ -658,7 +661,7 @@
           }
 
           if (tabKey === 'kontrol') {
-            setMixerHiddenState(mixerPageHidden ? false : true);
+            setMixerHiddenState(!mixerPageHidden);
             return;
           }
 
@@ -688,13 +691,14 @@
           if (selector) {
             $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
           }
-        }, 160);
+        }, 120);
       });
 
       btn.addEventListener('dblclick', e => {
         e.preventDefault();
         e.stopPropagation();
         clearTimeout(clickTimer);
+        clickTimer = null;
         setActiveDockBar(btn, dockButtons, idx);
         toggleDockBarContent(btn, idx);
       });
