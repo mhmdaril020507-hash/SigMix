@@ -16,7 +16,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          
 
       - name: Setup Java JDK 21
         uses: actions/setup-java@v4
@@ -31,9 +30,290 @@ jobs:
           rm -rf android
           npx cap add android
 
-      - name: Setup Services & MainActivity
+      - name: Setup Services, Layout & MainActivity
         run: |
           mkdir -p android/app/src/main/java/com/sigitalll/mixer
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/drawable
+
+          cat << 'EOF' > android/app/src/main/res/drawable/bg_white_split_bar.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android"
+              android:shape="rectangle">
+              <solid android:color="#e6edf3" />
+              <corners android:radius="99dp" />
+          </shape>
+          EOF
+
+          cat << 'EOF' > android/app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <androidx.coordinatorlayout.widget.CoordinatorLayout
+              xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              xmlns:tools="http://schemas.android.com/tools"
+              android:id="@+id/mainRoot"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#0d0f12"
+              android:fitsSystemWindows="true"
+              tools:context=".MainActivity">
+
+              <LinearLayout
+                  android:id="@+id/mainContainer"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:orientation="vertical"
+                  android:background="#0d0f12">
+
+                  <ProgressBar
+                      android:id="@+id/pageProgressBar"
+                      style="?android:attr/progressBarStyleHorizontal"
+                      android:layout_width="match_parent"
+                      android:layout_height="3dp"
+                      android:max="100"
+                      android:progress="0"
+                      android:progressTint="#c7fa54"
+                      android:progressBackgroundTint="#262b33"
+                      android:visibility="gone" />
+
+                  <!-- Panel browser di bagian atas -->
+                  <LinearLayout
+                      android:id="@+id/browserSplitContainer"
+                      android:layout_width="match_parent"
+                      android:layout_height="0dp"
+                      android:layout_weight="0.48"
+                      android:orientation="vertical"
+                      android:background="#181c22"
+                      android:visibility="visible">
+
+                      <LinearLayout
+                          android:id="@+id/browserToolbar"
+                          android:layout_width="match_parent"
+                          android:layout_height="44dp"
+                          android:orientation="horizontal"
+                          android:gravity="center_vertical"
+                          android:paddingStart="6dp"
+                          android:paddingEnd="6dp"
+                          android:background="#1f242c">
+
+                          <ImageButton
+                              android:id="@+id/btnBrowserHome"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:padding="6dp"
+                              android:background="?android:attr/selectableItemBackgroundBorderless"
+                              android:contentDescription="Beranda browser"
+                              android:src="@android:drawable/ic_menu_compass"
+                              app:tint="#c7fa54" />
+
+                          <ImageButton
+                              android:id="@+id/btnBrowserBack"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:padding="6dp"
+                              android:background="?android:attr/selectableItemBackgroundBorderless"
+                              android:contentDescription="Kembali ke halaman sebelumnya"
+                              android:src="@android:drawable/ic_media_previous"
+                              app:tint="#e6edf3" />
+
+                          <ImageButton
+                              android:id="@+id/btnBrowserReload"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:padding="6dp"
+                              android:background="?android:attr/selectableItemBackgroundBorderless"
+                              android:contentDescription="Muat ulang halaman"
+                              android:src="@android:drawable/ic_popup_sync"
+                              app:tint="#e6edf3" />
+
+                          <EditText
+                              android:id="@+id/browserUrlInput"
+                              android:layout_width="0dp"
+                              android:layout_height="34dp"
+                              android:layout_weight="1"
+                              android:layout_marginStart="6dp"
+                              android:layout_marginEnd="6dp"
+                              android:paddingStart="10dp"
+                              android:paddingEnd="10dp"
+                              android:background="#14171c"
+                              android:hint="Cari atau ketik URL..."
+                              android:textColor="#f3f5f7"
+                              android:textColorHint="#7e8794"
+                              android:textSize="12sp"
+                              android:fontFamily="monospace"
+                              android:singleLine="true"
+                              android:imeOptions="actionGo"
+                              android:inputType="textUri"
+                              android:autofillHints="none" />
+
+                          <Button
+                              android:id="@+id/btnDesktopMode"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:background="@android:color/transparent"
+                              android:minWidth="0dp"
+                              android:minHeight="0dp"
+                              android:padding="4dp"
+                              android:text="PC"
+                              android:textColor="#9aa0a6"
+                              android:textSize="10sp" />
+
+                          <Button
+                              android:id="@+id/btnToggleSize"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:background="@android:color/transparent"
+                              android:minWidth="0dp"
+                              android:minHeight="0dp"
+                              android:padding="4dp"
+                              android:text="⇅"
+                              android:textColor="#c7fa54"
+                              android:textSize="14sp" />
+
+                          <ImageButton
+                              android:id="@+id/btnBrowserClose"
+                              android:layout_width="36dp"
+                              android:layout_height="36dp"
+                              android:padding="6dp"
+                              android:background="?android:attr/selectableItemBackgroundBorderless"
+                              android:contentDescription="Tutup panel browser"
+                              android:src="@android:drawable/ic_menu_close_clear_cancel"
+                              app:tint="#ff9b9b" />
+                      </LinearLayout>
+
+                      <WebView
+                          android:id="@+id/browserWebView"
+                          android:layout_width="match_parent"
+                          android:layout_height="0dp"
+                          android:layout_weight="1"
+                          android:background="#0d0f12"
+                          android:overScrollMode="never" />
+
+                      <LinearLayout
+                          android:id="@+id/browserVolumeRow"
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:orientation="horizontal"
+                          android:gravity="center_vertical"
+                          android:paddingStart="10dp"
+                          android:paddingEnd="10dp"
+                          android:paddingTop="4dp"
+                          android:paddingBottom="4dp"
+                          android:background="#181b20">
+
+                          <TextView
+                              android:id="@+id/browserVolumeIcon"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginEnd="8dp"
+                              android:text="♪ CH 3"
+                              android:textColor="#c7fa54"
+                              android:textSize="11sp" />
+
+                          <SeekBar
+                              android:id="@+id/browserVolumeBar"
+                              android:layout_width="0dp"
+                              android:layout_height="wrap_content"
+                              android:layout_weight="1"
+                              android:max="100"
+                              android:progress="100" />
+
+                          <TextView
+                              android:id="@+id/browserVolumeLabel"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginStart="8dp"
+                              android:fontFamily="monospace"
+                              android:text="0.0 dB"
+                              android:textColor="#d0d7de"
+                              android:textSize="11sp" />
+                      </LinearLayout>
+
+                      <FrameLayout
+                          android:id="@+id/splitDividerContainer"
+                          android:layout_width="match_parent"
+                          android:layout_height="22dp"
+                          android:background="#181c22">
+
+                          <View
+                              android:id="@+id/splitDivider"
+                              android:layout_width="match_parent"
+                              android:layout_height="match_parent"
+                              android:clickable="true"
+                              android:focusable="true"
+                              android:contentDescription="Geser batas tinggi panel browser"
+                              android:background="@android:color/transparent" />
+
+                          <View
+                              android:id="@+id/splitPillHandle"
+                              android:layout_width="96dp"
+                              android:layout_height="4dp"
+                              android:layout_gravity="center"
+                              android:clickable="false"
+                              android:focusable="false"
+                              android:importantForAccessibility="no"
+                              android:background="@drawable/bg_white_split_bar" />
+                      </FrameLayout>
+                  </LinearLayout>
+
+                  <!-- Kontainer mixer di bagian bawah -->
+                  <FrameLayout
+                      android:id="@+id/mixerSlotContainer"
+                      android:layout_width="match_parent"
+                      android:layout_height="0dp"
+                      android:layout_weight="0.52"
+                      android:background="#0d0f12" />
+
+                  <!-- Bar status paling bawah -->
+                  <LinearLayout
+                      android:id="@+id/bottomStatusBar"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:minHeight="28dp"
+                      android:orientation="horizontal"
+                      android:gravity="center_vertical"
+                      android:paddingStart="12dp"
+                      android:paddingEnd="12dp"
+                      android:paddingTop="4dp"
+                      android:paddingBottom="4dp"
+                      android:background="#1a1d22">
+
+                      <View
+                          android:id="@+id/nativeAudioDot"
+                          android:layout_width="8dp"
+                          android:layout_height="8dp"
+                          android:importantForAccessibility="no"
+                          android:background="@drawable/bg_white_split_bar"
+                          app:backgroundTint="#c7fa54" />
+
+                      <TextView
+                          android:id="@+id/nativeAudioStatusText"
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="1"
+                          android:layout_marginStart="8dp"
+                          android:layout_marginEnd="8dp"
+                          android:ellipsize="end"
+                          android:maxLines="1"
+                          android:fontFamily="monospace"
+                          android:text="MIXER SIAP · 48 kHz"
+                          android:textColor="#aeb8c4"
+                          android:textSize="10sp" />
+
+                      <TextView
+                          android:id="@+id/nativeLatencyText"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:fontFamily="monospace"
+                          android:text="LATENCY: -- ms"
+                          android:textColor="#5bd6cf"
+                          android:textSize="10sp" />
+                  </LinearLayout>
+
+              </LinearLayout>
+
+          </androidx.coordinatorlayout.widget.CoordinatorLayout>
+          EOF
 
           cat << 'EOF' > android/app/src/main/java/com/sigitalll/mixer/MediaCaptureService.java
           package com.sigitalll.mixer;
@@ -248,14 +528,25 @@ jobs:
           import android.os.Handler;
           import android.os.Looper;
           import android.util.Log;
+          import android.view.MotionEvent;
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
+          import android.view.inputmethod.EditorInfo;
           import android.webkit.JavascriptInterface;
           import android.webkit.PermissionRequest;
           import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import android.widget.Button;
+          import android.widget.EditText;
           import android.widget.FrameLayout;
+          import android.widget.ImageButton;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.SeekBar;
+          import android.widget.TextView;
 
           import androidx.activity.OnBackPressedCallback;
           import androidx.annotation.NonNull;
@@ -266,6 +557,7 @@ jobs:
 
           import org.json.JSONObject;
 
+          import java.net.URLEncoder;
           import java.util.HashSet;
           import java.util.Locale;
           import java.util.Set;
@@ -275,13 +567,26 @@ jobs:
               private static final String TAG = "MixerAudio";
               private static final String PREFS_NAME = "sigitalll_native_prefs";
               private static final String KEY_CANCELED_USB = "canceled_usb_devices";
+              private static final String DEFAULT_HOME_URL = "https://m.youtube.com";
               private static final int REQ_AUDIO_PERMISSION = 1001;
 
-              private FrameLayout mainWebViewContainer;
+              private FrameLayout mixerSlotContainer;
+              private LinearLayout browserSplitContainer;
+              private WebView browserWebView;
+              private ProgressBar pageProgressBar;
+              private EditText browserUrlInput;
+              private Button btnDesktopMode;
+              private Button btnToggleSize;
+              private SeekBar browserVolumeBar;
+              private TextView browserVolumeLabel;
+              private View splitDivider;
 
               private boolean directUsbEnabled = true;
               private boolean mixerVisibleInWeb = true;
+              private boolean browserVisible = true;
+              private boolean desktopMode = false;
               private boolean keepBrowserMediaAlive = false;
+              private float browserWeight = 0.48f;
 
               private String lastDetectedUsbKey = "";
               private PermissionRequest pendingWebPermissionRequest;
@@ -292,7 +597,7 @@ jobs:
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private final MixerBridge mixerBridge = new MixerBridge();
 
-              @SuppressLint("SetJavaScriptEnabled")
+              @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
@@ -315,35 +620,37 @@ jobs:
                       }
 
                       View originalCapRoot = contentRoot.getChildAt(0);
-                      ViewGroup.LayoutParams existingParams = originalCapRoot.getLayoutParams();
                       contentRoot.removeView(originalCapRoot);
 
-                      FrameLayout rootContainer = new FrameLayout(this);
-                      rootContainer.setBackgroundColor(Color.parseColor("#0d0f12"));
+                      setContentView(R.layout.activity_main);
 
-                      mainWebViewContainer = new FrameLayout(this);
-                      mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
-                      mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.MATCH_PARENT
-                      ));
-                      rootContainer.addView(mainWebViewContainer, new FrameLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.MATCH_PARENT
-                      ));
+                      mixerSlotContainer = findViewById(R.id.mixerSlotContainer);
+                      browserSplitContainer = findViewById(R.id.browserSplitContainer);
+                      browserWebView = findViewById(R.id.browserWebView);
+                      pageProgressBar = findViewById(R.id.pageProgressBar);
+                      browserUrlInput = findViewById(R.id.browserUrlInput);
+                      btnDesktopMode = findViewById(R.id.btnDesktopMode);
+                      btnToggleSize = findViewById(R.id.btnToggleSize);
+                      browserVolumeBar = findViewById(R.id.browserVolumeBar);
+                      browserVolumeLabel = findViewById(R.id.browserVolumeLabel);
+                      splitDivider = findViewById(R.id.splitDivider);
 
-                      if (existingParams != null) {
-                          contentRoot.addView(rootContainer, existingParams);
-                      } else {
-                          contentRoot.addView(rootContainer, new FrameLayout.LayoutParams(
+                      if (mixerSlotContainer != null) {
+                          mixerSlotContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
                               ViewGroup.LayoutParams.MATCH_PARENT,
                               ViewGroup.LayoutParams.MATCH_PARENT
                           ));
                       }
 
-                      rootContainer.post(() -> {
+                      setupBrowserViews();
+                      applySplitWeights();
+
+                      mixerSlotContainer.post(() -> {
                           if (isFinishing() || isDestroyed()) return;
                           try {
+                              if (browserWebView != null && browserWebView.getUrl() == null) {
+                                  browserWebView.loadUrl(DEFAULT_HOME_URL);
+                              }
                               WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
                               if (capWebView != null) {
                                   capWebView.setBackgroundColor(Color.TRANSPARENT);
@@ -394,6 +701,215 @@ jobs:
                   }
               }
 
+              @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
+              private void setupBrowserViews() {
+                  if (browserWebView != null) {
+                      WebSettings ws = browserWebView.getSettings();
+                      ws.setJavaScriptEnabled(true);
+                      ws.setDomStorageEnabled(true);
+                      ws.setMediaPlaybackRequiresUserGesture(false);
+                      ws.setLoadWithOverviewMode(true);
+                      ws.setUseWideViewPort(true);
+
+                      browserWebView.setWebViewClient(new WebViewClient() {
+                          @Override
+                          public void onPageFinished(WebView view, String url) {
+                              if (browserUrlInput != null && url != null && !browserUrlInput.hasFocus()) {
+                                  browserUrlInput.setText(url);
+                              }
+                          }
+                      });
+
+                      browserWebView.setWebChromeClient(new WebChromeClient() {
+                          @Override
+                          public void onProgressChanged(WebView view, int newProgress) {
+                              if (pageProgressBar == null) return;
+                              if (newProgress < 100) {
+                                  pageProgressBar.setVisibility(View.VISIBLE);
+                                  pageProgressBar.setProgress(newProgress);
+                              } else {
+                                  pageProgressBar.setProgress(100);
+                                  pageProgressBar.setVisibility(View.GONE);
+                              }
+                          }
+                      });
+                  }
+
+                  ImageButton btnHome = findViewById(R.id.btnBrowserHome);
+                  ImageButton btnBack = findViewById(R.id.btnBrowserBack);
+                  ImageButton btnReload = findViewById(R.id.btnBrowserReload);
+                  ImageButton btnClose = findViewById(R.id.btnBrowserClose);
+
+                  if (btnHome != null) {
+                      btnHome.setOnClickListener(v -> {
+                          if (browserWebView != null) browserWebView.loadUrl(DEFAULT_HOME_URL);
+                      });
+                  }
+
+                  if (btnBack != null) {
+                      btnBack.setOnClickListener(v -> {
+                          if (browserWebView != null && browserWebView.canGoBack()) {
+                              browserWebView.goBack();
+                          }
+                      });
+                  }
+
+                  if (btnReload != null) {
+                      btnReload.setOnClickListener(v -> {
+                          if (browserWebView != null) browserWebView.reload();
+                      });
+                  }
+
+                  if (browserUrlInput != null) {
+                      browserUrlInput.setOnEditorActionListener((v, actionId, event) -> {
+                          if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
+                              navigateFromInput(browserUrlInput.getText().toString());
+                              return true;
+                          }
+                          return false;
+                      });
+                  }
+
+                  if (btnDesktopMode != null) {
+                      btnDesktopMode.setOnClickListener(v -> {
+                          desktopMode = !desktopMode;
+                          if (browserWebView != null) {
+                              WebSettings ws = browserWebView.getSettings();
+                              String baseUa = ws.getUserAgentString();
+                              String mobileUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
+                              String pcUa = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+                              ws.setUserAgentString(desktopMode ? pcUa : (baseUa != null ? mobileUa : mobileUa));
+                              ws.setUseWideViewPort(true);
+                              browserWebView.reload();
+                          }
+                          btnDesktopMode.setTextColor(desktopMode ? Color.parseColor("#c7fa54") : Color.parseColor("#9aa0a6"));
+                      });
+                  }
+
+                  if (btnToggleSize != null) {
+                      btnToggleSize.setOnClickListener(v -> {
+                          browserWeight = browserWeight < 0.65f ? 0.75f : 0.48f;
+                          applySplitWeights();
+                      });
+                  }
+
+                  if (btnClose != null) {
+                      btnClose.setOnClickListener(v -> {
+                          browserVisible = false;
+                          mixerVisibleInWeb = true;
+                          applySplitWeights();
+                      });
+                  }
+
+                  if (splitDivider != null) {
+                      splitDivider.setOnTouchListener(new View.OnTouchListener() {
+                          private float lastY = 0f;
+                          @Override
+                          public boolean onTouch(View v, MotionEvent event) {
+                              View parent = findViewById(R.id.mainContainer);
+                              if (parent == null || parent.getHeight() <= 0) return false;
+                              if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                                  lastY = event.getRawY();
+                                  return true;
+                              } else if (event.getAction() == MotionEvent.ACTION_MOVE) {
+                                  float dy = event.getRawY() - lastY;
+                                  lastY = event.getRawY();
+                                  float deltaWeight = dy / (float) parent.getHeight();
+                                  browserWeight = Math.max(0.22f, Math.min(0.85f, browserWeight + deltaWeight));
+                                  applySplitWeights();
+                                  return true;
+                              }
+                              return false;
+                          }
+                      });
+                  }
+
+                  if (browserVolumeBar != null) {
+                      browserVolumeBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                          @Override
+                          public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                              float vol = Math.max(0f, Math.min(1f, progress / 100f));
+                              if (browserVolumeLabel != null) {
+                                  if (vol <= 0.0001f) {
+                                      browserVolumeLabel.setText("-∞ dB");
+                                  } else {
+                                      double db = 20.0 * Math.log10(vol);
+                                      browserVolumeLabel.setText(String.format(Locale.US, "%.1f dB", db));
+                                  }
+                              }
+                              evalMixerJs("if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + vol + ");}");
+                          }
+
+                          @Override
+                          public void onStartTrackingTouch(SeekBar seekBar) {}
+
+                          @Override
+                          public void onStopTrackingTouch(SeekBar seekBar) {}
+                      });
+                  }
+              }
+
+              private void navigateFromInput(String raw) {
+                  if (browserWebView == null || raw == null) return;
+                  String trimmed = raw.trim();
+                  if (trimmed.isEmpty()) return;
+                  String target;
+                  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                      target = trimmed;
+                  } else if (trimmed.contains(".") && !trimmed.contains(" ")) {
+                      target = "https://" + trimmed;
+                  } else {
+                      try {
+                          target = "https://www.google.com/search?q=" + URLEncoder.encode(trimmed, "UTF-8");
+                      } catch (Exception e) {
+                          target = DEFAULT_HOME_URL;
+                      }
+                  }
+                  browserWebView.loadUrl(target);
+              }
+
+              private void applySplitWeights() {
+                  if (browserSplitContainer == null || mixerSlotContainer == null) return;
+
+                  browserSplitContainer.setVisibility(browserVisible ? View.VISIBLE : View.GONE);
+
+                  if (!browserVisible) {
+                      mixerSlotContainer.setVisibility(View.VISIBLE);
+                      LinearLayout.LayoutParams mParams = (LinearLayout.LayoutParams) mixerSlotContainer.getLayoutParams();
+                      if (mParams != null) {
+                          mParams.height = 0;
+                          mParams.weight = 1f;
+                          mixerSlotContainer.setLayoutParams(mParams);
+                      }
+                      return;
+                  }
+
+                  if (!mixerVisibleInWeb) {
+                      mixerSlotContainer.setVisibility(View.GONE);
+                      LinearLayout.LayoutParams bParams = (LinearLayout.LayoutParams) browserSplitContainer.getLayoutParams();
+                      if (bParams != null) {
+                          bParams.height = 0;
+                          bParams.weight = 1f;
+                          browserSplitContainer.setLayoutParams(bParams);
+                      }
+                      return;
+                  }
+
+                  mixerSlotContainer.setVisibility(View.VISIBLE);
+                  LinearLayout.LayoutParams bParams = (LinearLayout.LayoutParams) browserSplitContainer.getLayoutParams();
+                  LinearLayout.LayoutParams mParams = (LinearLayout.LayoutParams) mixerSlotContainer.getLayoutParams();
+                  if (bParams != null) {
+                      bParams.height = 0;
+                      bParams.weight = browserWeight;
+                      browserSplitContainer.setLayoutParams(bParams);
+                  }
+                  if (mParams != null) {
+                      mParams.height = 0;
+                      mParams.weight = Math.max(0.15f, 1f - browserWeight);
+                      mixerSlotContainer.setLayoutParams(mParams);
+                  }
+              }
+
               private void runOnUiThreadSafe(Runnable action) {
                   if (action == null || isFinishing() || isDestroyed()) return;
                   runOnUiThread(() -> {
@@ -406,12 +922,17 @@ jobs:
               @Override
               public void onResume() {
                   super.onResume();
+                  if (browserWebView != null) browserWebView.onResume();
+                  applySplitWeights();
                   notifyNativeUsbDevicesChanged();
               }
 
               @Override
               public void onPause() {
                   super.onPause();
+                  if (browserWebView != null && !keepBrowserMediaAlive) {
+                      browserWebView.onPause();
+                  }
                   if (keepBrowserMediaAlive) {
                       evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
                   }
@@ -593,6 +1114,10 @@ jobs:
                   getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
                       @Override
                       public void handleOnBackPressed() {
+                          if (browserVisible && browserWebView != null && browserWebView.canGoBack()) {
+                              browserWebView.goBack();
+                              return;
+                          }
                           setEnabled(false);
                           finish();
                       }
@@ -645,7 +1170,33 @@ jobs:
               private final class MixerBridge {
                   @JavascriptInterface
                   public void setMixerVisible(boolean visible) {
-                      runOnUiThreadSafe(() -> mixerVisibleInWeb = visible);
+                      runOnUiThreadSafe(() -> {
+                          mixerVisibleInWeb = visible;
+                          if (visible) {
+                              browserVisible = true;
+                          }
+                          applySplitWeights();
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void openBrowser(String url) {
+                      runOnUiThreadSafe(() -> {
+                          browserVisible = true;
+                          applySplitWeights();
+                          if (browserWebView != null && url != null && !url.trim().isEmpty()) {
+                              navigateFromInput(url);
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void closeBrowser() {
+                      runOnUiThreadSafe(() -> {
+                          browserVisible = false;
+                          mixerVisibleInWeb = true;
+                          applySplitWeights();
+                      });
                   }
 
                   @JavascriptInterface
@@ -724,9 +1275,17 @@ jobs:
                   @JavascriptInterface
                   public void setBrowserVolume(float volume) {
                       final float safeVolume = Math.max(0f, Math.min(1f, volume));
-                      runOnUiThreadSafe(() -> evalMixerJs(
-                          "if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
-                      ));
+                      runOnUiThreadSafe(() -> {
+                          if (browserVolumeBar != null) {
+                              int targetProgress = Math.round(safeVolume * 100f);
+                              if (browserVolumeBar.getProgress() != targetProgress) {
+                                  browserVolumeBar.setProgress(targetProgress);
+                              }
+                          }
+                          evalMixerJs(
+                              "if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
+                          );
+                      });
                   }
 
                   @JavascriptInterface
@@ -752,6 +1311,10 @@ jobs:
               public void onDestroy() {
                   mainHandler.removeCallbacksAndMessages(null);
                   pendingWebPermissionRequest = null;
+                  if (browserWebView != null) {
+                      browserWebView.destroy();
+                      browserWebView = null;
+                  }
                   if (audioManager != null) {
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && audioDeviceCallback != null) {
                           audioManager.unregisterAudioDeviceCallback(audioDeviceCallback);
