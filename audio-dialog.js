@@ -126,6 +126,7 @@
   let runtimeJitterBoostSec = 0;
   let isCalibrating = false;
   let isTestingLatency = false;
+  let isSyncingBrowserVol = false;
 
   function computeEffectiveJitterSec() {
     const modeMultiplier =
@@ -276,16 +277,22 @@
   }
 
   function syncBrowserSliderFromCh3() {
-    const browserSlider = $('#audioBrowserVolumeSlider');
-    const browserDbReadout = $('#audioBrowserVolumeReadout');
-    const ch3Fader = $('#faderCh3');
-    if (!browserSlider) return;
+    if (isSyncingBrowserVol) return;
+    isSyncingBrowserVol = true;
+    try {
+      const browserSlider = $('#audioBrowserVolumeSlider');
+      const browserDbReadout = $('#audioBrowserVolumeReadout');
+      const ch3Fader = $('#faderCh3') || $('.channel-fader[data-channel="3"]');
+      if (!browserSlider) return;
 
-    if (ch3Fader) {
-      browserSlider.value = String(ch3Fader.value);
-    }
-    if (browserDbReadout) {
-      browserDbReadout.textContent = formatBrowserSliderDb(browserSlider.value);
+      if (ch3Fader && String(browserSlider.value) !== String(ch3Fader.value)) {
+        browserSlider.value = String(ch3Fader.value);
+      }
+      if (browserDbReadout) {
+        browserDbReadout.textContent = formatBrowserSliderDb(browserSlider.value);
+      }
+    } finally {
+      isSyncingBrowserVol = false;
     }
   }
 
@@ -350,13 +357,18 @@
     let ctx = core?.getContext?.();
 
     if (!ctx || ctx.state === 'closed') {
-      const startBtn = $('#audioStart');
-      if (startBtn) {
-        startBtn.click();
-        for (let i = 0; i < 10; i++) {
-          await new Promise(r => setTimeout(r, 50));
-          ctx = getPadOrCore()?.getContext?.();
-          if (ctx && ctx.state !== 'closed') break;
+      if (typeof core?.startAudio === 'function') {
+        await core.startAudio().catch(() => {});
+        ctx = core.getContext?.();
+      } else {
+        const startBtn = $('#audioStart');
+        if (startBtn) {
+          startBtn.click();
+          for (let i = 0; i < 10; i++) {
+            await new Promise(r => setTimeout(r, 50));
+            ctx = getPadOrCore()?.getContext?.();
+            if (ctx && ctx.state !== 'closed') break;
+          }
         }
       }
     }
@@ -625,23 +637,29 @@
 
     const browserSlider = $('#audioBrowserVolumeSlider');
     const browserDbReadout = $('#audioBrowserVolumeReadout');
-    const ch3Fader = $('#faderCh3');
-    const core = getPadOrCore();
+    const ch3Fader = $('#faderCh3') || $('.channel-fader[data-channel="3"]');
 
     if (browserSlider && browserSlider.dataset.ch3Bound !== '1') {
       browserSlider.dataset.ch3Bound = '1';
       syncBrowserSliderFromCh3();
 
       browserSlider.addEventListener('input', () => {
-        const val = Number(browserSlider.value);
-        if (browserDbReadout) {
-          browserDbReadout.textContent = formatBrowserSliderDb(val);
-        }
-        if (ch3Fader && Number(ch3Fader.value) !== val) {
-          ch3Fader.value = String(val);
-          ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
-        } else if (core?.applyLevel) {
-          core.applyLevel(3, val);
+        if (isSyncingBrowserVol) return;
+        isSyncingBrowserVol = true;
+        try {
+          const val = Number(browserSlider.value);
+          if (browserDbReadout) {
+            browserDbReadout.textContent = formatBrowserSliderDb(val);
+          }
+          const core = getPadOrCore();
+          if (ch3Fader && Number(ch3Fader.value) !== val) {
+            ch3Fader.value = String(val);
+            ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
+          } else if (core?.applyLevel) {
+            core.applyLevel(3, val);
+          }
+        } finally {
+          isSyncingBrowserVol = false;
         }
       });
     }
