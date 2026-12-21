@@ -20,48 +20,45 @@
 
 <body>
   <div id="appWorkspace" class="app-workspace">
-  <section id="browserView" class="browser-view is-fullscreen" aria-label="Browser">
-    <div class="browser-topbar">
-      <input id="browserUrlInput" type="search" placeholder="Cari atau ketik alamat" aria-label="Cari atau ketik alamat">
-      <button type="button" id="browserGoBtn">Cari</button>
-    </div>
-
-    <div class="browser-home" id="browserHome">
-      <div class="quick-links-grid">
-        <button type="button" data-url="https://m.youtube.com">YouTube</button>
-        <button type="button" data-url="https://www.google.com">Google</button>
-        <button type="button" data-url="https://id.m.wikipedia.org">Wikipedia</button>
-        <button type="button" data-url="https://music.youtube.com">YT Music</button>
-        <button type="button" data-url="https://soundcloud.com">SoundCloud</button>
-        <button type="button" data-url="https://music.apple.com">Apple Music</button>
-        <button type="button" data-url="https://www.joox.com">JOOX</button>
-        <button type="button" data-url="https://www.tiktok.com">TikTok</button>
+    <section id="browserView" class="browser-view is-fullscreen" aria-label="Browser">
+      <div class="browser-topbar">
+        <input id="browserUrlInput" type="search" placeholder="Cari atau ketik alamat" aria-label="Cari atau ketik alamat" autocomplete="off">
+        <button type="button" id="browserGoBtn">Cari</button>
       </div>
-      <p class="browser-note">
-        Perhatikan: Mute atau pause audio di YT Music atau browser web jika ingin mendengar suara dari aplikasi lain.
-      </p>
-    </div>
 
-    <iframe id="browserFrame" class="browser-frame" title="In-App Browser" hidden></iframe>
+      <div class="browser-home" id="browserHome">
+        <div class="quick-links-grid">
+          <button type="button" data-url="https://m.youtube.com">YouTube</button>
+          <button type="button" data-url="https://www.google.com/search?igu=1">Google</button>
+          <button type="button" data-url="https://id.m.wikipedia.org">Wikipedia</button>
+          <button type="button" data-url="https://music.youtube.com">YT Music</button>
+          <button type="button" data-url="https://soundcloud.com">SoundCloud</button>
+          <button type="button" data-url="https://music.apple.com">Apple Music</button>
+          <button type="button" data-url="https://www.joox.com">JOOX</button>
+          <button type="button" data-url="https://www.tiktok.com">TikTok</button>
+        </div>
+        <p class="browser-note">
+          Perhatikan: Mute atau pause audio di YT Music atau browser web jika ingin mendengar suara dari aplikasi lain.
+        </p>
+      </div>
 
-    <div class="browser-bottombar">
-      <span id="browserAudioLabel">Browser -12.0 dB</span>
-      <input id="browserVolumeRange" type="range" min="0" max="100" value="75" aria-label="Volume Browser">
-    </div>
-  </section>
+      <iframe id="browserFrame" class="browser-frame" title="In-App Browser" allow="autoplay; encrypted-media; clipboard-write" hidden></iframe>
 
-  <section id="mixerDrawer" class="mixer-drawer is-hidden" aria-label="Mixer">
-    <!-- Pindahkan .channel-grid ke sini -->
-  </section>
-</div>
+      <div class="browser-bottombar">
+        <span id="browserAudioLabel">Browser -12.0 dB</span>
+        <input id="browserVolumeRange" type="range" min="0" max="100" value="75" aria-label="Volume Browser">
+      </div>
+    </section>
+
+    <section id="mixerDrawer" class="mixer-drawer is-hidden" aria-label="Mixer" aria-hidden="true">
+      <!-- Pindahkan .channel-grid ke sini -->
+    </section>
+  </div>
 
   <!-- ====================================================================== -->
   <!-- SHELL MIXER UTAMA                                                      -->
   <!-- ====================================================================== -->
   <main class="app-shell" id="mixerAppShell">
-    <!-- GARIS PUTIH 1: MENINGGIKAN & MENURUNKAN MIXER -->
-  
-
     <!-- KOTAK DI PALING ATAS (BAR TAB) -->
     <nav class="top-tab-bar" aria-label="Tampilan Konsol">
       <button type="button" class="top-tab active" data-tab="scene">Scene</button>
@@ -72,7 +69,7 @@
       <button type="button" class="reset-button" id="resetButton"><span>↺</span> RESET MIX</button>
       <header class="topbar-right">
         <div class="engine-status">
-          <span class="status-light" id="engineLight"></span>
+          <span class="status-light" id="engineLight" aria-hidden="true"></span>
           <span id="engineStatus">ENGINE OFFLINE</span>
         </div>
         <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
@@ -786,9 +783,9 @@
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
             <div class="master-routing">
-              <span class="routing-icon">⌁</span>
+              <span class="routing-icon" aria-hidden="true">⌁</span>
               <span><b>MAIN MIX</b><small>Semua channel → Stereo out</small></span>
-              <span class="route-light"></span>
+              <span class="route-light" aria-hidden="true"></span>
             </div>
           </div>
         </section>
@@ -837,13 +834,13 @@
     <section class="echo-detail-panel" id="echoDetailPanel" aria-label="Pengaturan Detail Echo" aria-hidden="true">
       <header class="echo-panel-header">
         <div class="echo-title-group">
-          <span class="echo-led active" id="echoPowerLed"></span>
+          <span class="echo-led active" id="echoPowerLed" aria-hidden="true"></span>
           <h3 id="echoPanelTitle">FX 1 — STEREO DIGITAL ECHO</h3>
         </div>
         <div class="echo-header-actions">
           <button type="button" class="echo-pill-btn active" id="echoBypassBtn">ON</button>
           <button type="button" class="echo-pill-btn" id="echoPingPongBtn">PING-PONG</button>
-          <button type="button" class="echo-close-btn" id="echoCloseBtn">✕</button>
+          <button type="button" class="echo-close-btn" id="echoCloseBtn" aria-label="Tutup panel echo">✕</button>
         </div>
       </header>
 
@@ -921,16 +918,16 @@
     </section>
 
     <!-- PANEL DETAIL PAD / SOUNDBOARD -->
-    <section class="pad-detail-panel" id="padDetailPanel" aria-label="Soundboard Pad" aria-hidden="true">
+    <section class="pad-detail-panel" id="padDetailPanel" aria-label="Soundboard Pad" aria-hidden="true" hidden>
       <header class="pad-panel-header">
         <div class="pad-title-group">
-          <span class="pad-led active" id="padPowerLed"></span>
+          <span class="pad-led active" id="padPowerLed" aria-hidden="true"></span>
           <h3>CH 6 — SOUNDBOARD PAD</h3>
         </div>
         <div class="pad-header-actions">
           <button type="button" class="pad-util-btn" id="padEditModeBtn">EDIT / LOAD</button>
           <button type="button" class="pad-util-btn danger" id="padStopAllBtn">■ STOP ALL</button>
-          <button type="button" class="pad-close-btn" id="padCloseBtn">✕</button>
+          <button type="button" class="pad-close-btn" id="padCloseBtn" aria-label="Tutup panel pad">✕</button>
         </div>
       </header>
 
@@ -956,7 +953,7 @@
   <!-- ====================================================================== -->
   <!-- DI LUAR .app-shell: PANEL HIDE / SHORTCUT                              -->
   <!-- ====================================================================== -->
-  <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true">
+  <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true" hidden>
     <!-- GARIS PUTIH 2: BUKA / TUTUP & TARIK PANEL SHORTCUT -->
     <div class="hide-sheet-handle" id="hideSheetGrip" role="button" tabindex="0" aria-label="Tarik untuk buka atau tutup panel shortcut">
       <span class="mixer-resize-grip"></span>
@@ -1097,7 +1094,7 @@
             <select id="setHomeUrl">
               <option value="home" data-i18n="homeShortcut">Halaman Pintasan Bawaan</option>
               <option value="https://m.youtube.com" data-i18n="homeYoutube">YouTube Mobile (m.youtube.com)</option>
-              <option value="https://www.google.com" data-i18n="homeGoogle">Google</option>
+              <option value="https://www.google.com/search?igu=1" data-i18n="homeGoogle">Google</option>
             </select>
           </label>
         </section>
