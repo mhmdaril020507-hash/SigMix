@@ -4,28 +4,6 @@
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
-  // Hapus/sembunyikan elemen garis/handle pengatur tinggi mixer bila ada di DOM
-  function removeMixerHeightResizers() {
-    const selectors = [
-      '.mixer-height-handle',
-      '.mixer-resize-handle',
-      '.mixer-resizer',
-      '.mixer-split-bar',
-      '.mixer-divider-handle',
-      '[data-mixer-resize]',
-      '[data-resize-mixer]',
-      '#mixerResizeHandle',
-      '#mixerHeightResizer'
-    ];
-    selectors.forEach(sel => {
-      $$(sel).forEach(el => {
-        el.remove();
-      });
-    });
-  }
-
-  removeMixerHeightResizers();
-
   const toast = $('#toast');
   const channels = new Map();
   const activeChannelIds = [1, 2, 3, 4, 6, 11];
@@ -1196,7 +1174,7 @@
   }
 
   // --------------------------------------------------
-  // TOGGLE HIDE / SHOW HALAMAN MIXER + SHORTCUT PANEL
+  // TOGGLE HIDE / SHOW HALAMAN MIXER + BROWSER FULLSCREEN + SHORTCUT PANEL
   // --------------------------------------------------
 
   let mixerPageHidden = false;
@@ -1270,6 +1248,17 @@
     updateKeyResetLabel();
   }
 
+  function setBrowserFullscreen(fullscreen) {
+    const browserView = $('#browserView');
+    const mixerDrawer = $('#mixerDrawer');
+    if (browserView) {
+      browserView.classList.toggle('is-fullscreen', Boolean(fullscreen));
+    }
+    if (mixerDrawer) {
+      mixerDrawer.classList.toggle('is-hidden', Boolean(fullscreen));
+    }
+  }
+
   function setMixerHiddenState(hidden) {
     mixerPageHidden = Boolean(hidden);
 
@@ -1287,6 +1276,8 @@
       panel.hidden = !mixerPageHidden;
     }
 
+    setBrowserFullscreen(mixerPageHidden);
+
     if (hideBtn) {
       hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
     }
@@ -1298,6 +1289,10 @@
     if (hideLabel) {
       hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
     }
+
+    try {
+      window.AndroidBridge?.setMixerVisible?.(!mixerPageHidden);
+    } catch (_) {}
 
     if (mixerPageHidden) {
       syncShortcutPanelState();
@@ -2070,7 +2065,7 @@
   }
 
   // --------------------------------------------------
-  // CHANNEL FADER
+  // CHANNEL FADER & BROWSER VOLUME SYNC
   // --------------------------------------------------
 
   function browserLevelFromChannel3(channelLevel) {
@@ -2084,10 +2079,24 @@
     return Math.round(Math.min(100, v * 100));
   }
 
+  function syncBrowserVolumeWidget(channelLevel) {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(channelLevel) || 0)));
+    const range = $('#browserVolumeRange');
+    if (range && Number(range.value) !== clamped) {
+      range.value = String(clamped);
+    }
+    const label = $('#browserAudioLabel');
+    if (label) {
+      label.textContent = `Browser ${dbFor(clamped)} dB`;
+    }
+  }
+
   function pushChannel3ToBrowser(channelLevel) {
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
+      syncBrowserVolumeWidget(channelLevel);
+
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(browserLevelFromChannel3(channelLevel));
       }
@@ -2133,6 +2142,7 @@
       if (fader) {
         fader.value = String(nextLevel);
       }
+      syncBrowserVolumeWidget(nextLevel);
       window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
 
       applyLevel(3, nextLevel);
@@ -2337,7 +2347,7 @@
   }
 
   // --------------------------------------------------
-  // BROWSER SOURCE LEVEL & PCM RECEIVER (KHUSUS CHANNEL 3)
+  // BROWSER SOURCE LEVEL, NAVIGATION & PCM RECEIVER (KHUSUS CHANNEL 3)
   // --------------------------------------------------
 
   window.setBrowserSourceLevel = function (value01) {
@@ -2354,6 +2364,77 @@
       );
     }
   };
+
+  function navigateBrowserUrl(rawInput) {
+    const input = $('#browserUrlInput');
+    const home = $('#browserHome');
+    const frame = $('#browserFrame');
+    if (!frame) return;
+
+    const raw = String(rawInput ?? input?.value ?? '').trim();
+    if (!raw) return;
+
+    const url = /^https?:\/\//i.test(raw)
+      ? raw
+      : raw.includes('.')
+        ? `https://${raw}`
+        : `https://www.google.com/search?q=${encodeURIComponent(raw)}`;
+
+    if (input && input.value !== url) {
+      input.value = url;
+    }
+    if (home) home.hidden = true;
+    frame.hidden = false;
+    frame.src = url;
+  }
+
+  function initBrowserPanelControls() {
+    const goBtn = $('#browserGoBtn');
+    if (goBtn && goBtn.dataset.browserBound !== '1') {
+      goBtn.dataset.browserBound = '1';
+      goBtn.addEventListener('click', () => {
+        navigateBrowserUrl();
+      });
+    }
+
+    const urlInput = $('#browserUrlInput');
+    if (urlInput && urlInput.dataset.browserBound !== '1') {
+      urlInput.dataset.browserBound = '1';
+      urlInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          navigateBrowserUrl();
+        }
+      });
+    }
+
+    $$('#browserHome [data-url]').forEach(btn => {
+      if (btn.dataset.browserBound === '1') return;
+      btn.dataset.browserBound = '1';
+      btn.addEventListener('click', () => {
+        navigateBrowserUrl(btn.getAttribute('data-url'));
+      });
+    });
+
+    const volRange = $('#browserVolumeRange');
+    if (volRange && volRange.dataset.browserBound !== '1') {
+      volRange.dataset.browserBound = '1';
+      volRange.addEventListener('input', e => {
+        const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+        const vol01 = pct / 100;
+        syncBrowserVolumeWidget(pct);
+        if (typeof window.syncChannel3FromBrowserVolume === 'function') {
+          window.syncChannel3FromBrowserVolume(vol01);
+        } else if (typeof window.setBrowserSourceLevel === 'function') {
+          window.setBrowserSourceLevel(browserLevelFromChannel3(pct));
+        }
+      });
+    }
+
+    const ch3Fader = $('.channel-fader[data-channel="3"]');
+    const initialCh3Level = Number(ch3Fader?.value ?? defaults[3]?.level ?? 78);
+    syncBrowserVolumeWidget(initialCh3Level);
+  }
 
   function decodeBase64Int16(base64Str) {
     const binary = atob(base64Str);
@@ -3742,7 +3823,6 @@
   };
 
   function triggerAutoStartAudio() {
-    removeMixerHeightResizers();
     pushAudioSettingsToNativeAndController();
     applyAudioModesFromController();
     ch12Module.autoEnable(false).catch(() => {});
@@ -3848,6 +3928,7 @@
   initInputTargetSelects();
   initBottomDockAndLabels();
   initBottomHideToggle();
+  initBrowserPanelControls();
 
   $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
     if (input.dataset.panBound === '1') return;
@@ -4050,10 +4131,15 @@
       await startAudio();
     }
 
+    const frame = $('#browserFrame');
+    if (frame && !frame.src) {
+      navigateBrowserUrl('https://m.youtube.com');
+    }
+
     if (window.AndroidBridge && typeof window.AndroidBridge.openBrowser === 'function') {
       window.AndroidBridge.openBrowser('https://m.youtube.com');
     } else {
-      notify('Fitur In-App Browser tersedia pada aplikasi Android.');
+      $('#browserUrlInput')?.focus();
     }
   });
 
@@ -4168,7 +4254,6 @@
   window.addEventListener('pagehide', () => {
     clearTimeout(usbState.refreshTimer);
     closeBottomLabelEditor();
-    window.stopBrowserPcm();
     stopPadPlayback();
     disconnectUsbInterfaceGraph();
 
@@ -4184,10 +4269,6 @@
     if (playerUrl) {
       URL.revokeObjectURL(playerUrl);
       playerUrl = null;
-    }
-
-    if (context && context.state !== 'closed') {
-      context.close().catch(() => {});
     }
   });
 
