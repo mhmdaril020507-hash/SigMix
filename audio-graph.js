@@ -17,12 +17,25 @@
   function faderToGain(valuePct) {
     const pct = Math.max(0, Math.min(100, Number(valuePct) || 0));
     if (pct <= 0) return 0;
-    // Skala logaritmik halus dengan 78% mendekati 1.0 (0 dB)
+    // Skala eksponensial halus dengan 78% mendekati 1.0 (0 dB)
     return Math.pow(pct / 78, 1.7);
   }
 
+  function createSimpleImpulse(ctx, durationSec = 1.2, decay = 2.2) {
+    const rate = ctx.sampleRate || 48000;
+    const length = Math.max(1, Math.floor(rate * durationSec));
+    const buffer = ctx.createBuffer(2, length, rate);
+    for (let c = 0; c < 2; c++) {
+      const data = buffer.getChannelData(c);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+      }
+    }
+    return buffer;
+  }
+
   function ensureContext() {
-    if (audioCtx) return audioCtx;
+    if (audioCtx && audioCtx.state !== 'closed') return audioCtx;
 
     const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextCtor) return null;
@@ -33,7 +46,7 @@
     masterGain.gain.value = faderToGain(82);
     masterGain.connect(audioCtx.destination);
 
-    // Bus Sends sederhana (Echo & Reverb/Chorus) ke Master
+    // Bus Echo
     echoSendBus = audioCtx.createGain();
     echoSendBus.gain.value = 0.25;
     echoDelay = audioCtx.createDelay(2.0);
@@ -46,15 +59,40 @@
     echoFeedback.connect(echoDelay);
     echoDelay.connect(masterGain);
 
+    // Bus Reverb sederhana
     reverbSendBus = audioCtx.createGain();
     reverbSendBus.gain.value = 0.2;
-    reverbSendBus.connect(masterGain);
+    const reverbNode = audioCtx.createConvolver();
+    reverbNode.buffer = createSimpleImpulse(audioCtx);
+    reverbSendBus.connect(reverbNode);
+    reverbNode.connect(masterGain);
 
+    // Bus Chorus sederhana
     chorusSendBus = audioCtx.createGain();
     chorusSendBus.gain.value = 0.15;
-    chorusSendBus.connect(masterGain);
+    const chorusDelay = audioCtx.createDelay(0.1);
+    chorusDelay.delayTime.value = 0.022;
+    const chorusLfo = audioCtx.createOscillator();
+    const chorusDepth = audioCtx.createGain();
+    chorusLfo.frequency.value = 0.8;
+    chorusDepth.gain.value = 0.005;
+    chorusLfo.connect(chorusDepth);
+    chorusDepth.connect(chorusDelay.delayTime);
+    chorusLfo.start();
+    chorusSendBus.connect(chorusDelay);
+    chorusDelay.connect(masterGain);
 
     CHANNEL_IDS.forEach(id => {
+      const prev = channels.get(id);
+      const initialFader = prev ? prev.faderValue : (id === 5 ? 82 : 78);
+      const initialPan = prev ? prev.panValue : 0;
+      const initialMuted = prev ? prev.muted : false;
+      const initialSolo = prev ? prev.solo : false;
+      const initialDimmed = prev ? prev.dimmed : false;
+      const initialSends = prev
+        ? { ...prev.sends }
+        : { echo: 0, reverb: 0, chorus: 0 };
+
       const inputGain = audioCtx.createGain();
       const faderGain = audioCtx.createGain();
       const panner =
@@ -63,17 +101,17 @@
           : null;
 
       const echoGain = audioCtx.createGain();
-      echoGain.gain.value = 0;
+      echoGain.gain.value = initialSends.echo;
 
       const reverbGain = audioCtx.createGain();
-      reverbGain.gain.value = 0;
+      reverbGain.gain.value = initialSends.reverb;
 
       const chorusGain = audioCtx.createGain();
-      chorusGain.gain.value = 0;
+      chorusGain.gain.value = initialSends.chorus;
 
-      faderGain.gain.value = id === 5 ? faderToGain(82) : faderToGain(78);
-
+      faderGain.gain.value = faderToGain(initialFader);
       if (panner) {
+        panner.pan.value = Math.max(-1, Math.min(1, initialPan / 100));
         inputGain.connect(faderGain);
         faderGain.connect(panner);
         panner.connect(masterGain);
@@ -99,31 +137,35 @@
         echoGain,
         reverbGain,
         chorusGain,
-        faderValue: id === 5 ? 82 : 78,
-        muted: false,
-        solo: false,
-        dimmed: false
+        faderValue: initialFader,
+        panValue: initialPan,
+        muted: initialMuted,
+        solo: initialSolo,
+        dimmed: initialDimmed,
+        sends: initialSends
       });
     });
 
+    recalcSoloAndMute();
     return audioCtx;
   }
 
   function recalcSoloAndMute() {
-    if (!audioCtx) return;
+    if (!audioCtx || !masterGain) return;
     const anySolo = [...channels.values()].some(ch => ch.id !== 5 && ch.solo);
+    const now = audioCtx.currentTime;
 
     channels.forEach(ch => {
       if (ch.id === 5) {
         const baseMaster = ch.muted ? 0 : faderToGain(ch.faderValue);
         const dimFactor = ch.dimmed ? 0.25 : 1.0;
-        masterGain.gain.setTargetAtTime(baseMaster * dimFactor, audioCtx.currentTime, 0.015);
+        masterGain.gain.setTargetAtTime(baseMaster * dimFactor, now, 0.015);
         return;
       }
 
       const audibleBySolo = !anySolo || ch.solo;
       const targetGain = ch.muted || !audibleBySolo ? 0 : faderToGain(ch.faderValue);
-      ch.faderGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
+      ch.faderGain.gain.setTargetAtTime(targetGain, now, 0.015);
     });
   }
 
@@ -163,8 +205,17 @@
       if (!ctx || !ch) return null;
 
       if (!mediaEl.__sigitalllSourceNode) {
-        mediaEl.__sigitalllSourceNode = ctx.createMediaElementSource(mediaEl);
+        try {
+          mediaEl.__sigitalllSourceNode = ctx.createMediaElementSource(mediaEl);
+        } catch (_) {
+          return ch;
+        }
       }
+
+      try {
+        mediaEl.__sigitalllSourceNode.disconnect();
+      } catch (_) {}
+
       mediaEl.__sigitalllSourceNode.connect(ch.inputGain);
       return ch;
     },
@@ -181,14 +232,17 @@
     setChannelFader(channelId, valuePct) {
       const ch = channels.get(Number(channelId));
       if (!ch) return;
-      ch.faderValue = Number(valuePct) || 0;
+      ch.faderValue = Math.max(0, Math.min(100, Number(valuePct) || 0));
       recalcSoloAndMute();
     },
     setChannelPan(channelId, panVal) {
       const ch = channels.get(Number(channelId));
-      if (!ch || !ch.panner) return;
-      const clamped = Math.max(-1, Math.min(1, (Number(panVal) || 0) / 100));
-      ch.panner.pan.setTargetAtTime(clamped, audioCtx ? audioCtx.currentTime : 0, 0.015);
+      if (!ch) return;
+      const clamped = Math.max(-100, Math.min(100, Number(panVal) || 0));
+      ch.panValue = clamped;
+      if (ch.panner && audioCtx) {
+        ch.panner.pan.setTargetAtTime(clamped / 100, audioCtx.currentTime, 0.015);
+      }
     },
     setChannelToggle(channelId, toggleType, active) {
       const ch = channels.get(Number(channelId));
@@ -207,14 +261,17 @@
     },
     setChannelSend(channelId, fxName, pctValue) {
       const ch = channels.get(Number(channelId));
-      if (!ch || !audioCtx) return;
+      if (!ch) return;
       const amt = Math.max(0, Math.min(1, (Number(pctValue) || 0) / 100));
-      if (fxName === 'echo') {
-        ch.echoGain.gain.setTargetAtTime(amt, audioCtx.currentTime, 0.015);
-      } else if (fxName === 'reverb') {
-        ch.reverbGain.gain.setTargetAtTime(amt, audioCtx.currentTime, 0.015);
-      } else if (fxName === 'chorus') {
-        ch.chorusGain.gain.setTargetAtTime(amt, audioCtx.currentTime, 0.015);
+      if (!['echo', 'reverb', 'chorus'].includes(fxName)) return;
+
+      ch.sends[fxName] = amt;
+      if (!audioCtx) return;
+
+      const targetNode =
+        fxName === 'echo' ? ch.echoGain : fxName === 'reverb' ? ch.reverbGain : ch.chorusGain;
+      if (targetNode) {
+        targetNode.gain.setTargetAtTime(amt, audioCtx.currentTime, 0.015);
       }
     },
     getState() {
