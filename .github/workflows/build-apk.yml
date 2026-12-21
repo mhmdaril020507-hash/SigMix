@@ -104,7 +104,7 @@ jobs:
                               android:background="?android:attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Beranda browser"
                               android:src="@android:drawable/ic_menu_compass"
-                              android:tint="#c7fa54" />
+                              app:tint="#c7fa54" />
 
                           <ImageButton
                               android:id="@+id/btnBrowserBack"
@@ -114,7 +114,7 @@ jobs:
                               android:background="?android:attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Kembali ke halaman sebelumnya"
                               android:src="@android:drawable/ic_media_previous"
-                              android:tint="#e6edf3" />
+                              app:tint="#e6edf3" />
 
                           <ImageButton
                               android:id="@+id/btnBrowserReload"
@@ -124,7 +124,7 @@ jobs:
                               android:background="?android:attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Muat ulang halaman"
                               android:src="@android:drawable/ic_popup_sync"
-                              android:tint="#e6edf3" />
+                              app:tint="#e6edf3" />
 
                           <EditText
                               android:id="@+id/browserUrlInput"
@@ -178,7 +178,7 @@ jobs:
                               android:background="?android:attr/selectableItemBackgroundBorderless"
                               android:contentDescription="Tutup panel browser"
                               android:src="@android:drawable/ic_menu_close_clear_cancel"
-                              android:tint="#ff9b9b" />
+                              app:tint="#ff9b9b" />
                       </LinearLayout>
 
                       <WebView
@@ -646,57 +646,24 @@ jobs:
                       setupBrowserViews();
                       applySplitWeights();
 
-                      mixerSlotContainer.post(() -> {
-                          if (isFinishing() || isDestroyed()) return;
-                          try {
-                              if (browserWebView != null && browserWebView.getUrl() == null) {
-                                  browserWebView.loadUrl(DEFAULT_HOME_URL);
+                      if (mixerSlotContainer != null) {
+                          mixerSlotContainer.post(() -> {
+                              if (isFinishing() || isDestroyed()) return;
+                              try {
+                                  if (browserWebView != null && browserWebView.getUrl() == null) {
+                                      browserWebView.loadUrl(DEFAULT_HOME_URL);
+                                  }
+                                  WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+                                  if (capWebView != null) {
+                                      capWebView.setBackgroundColor(Color.TRANSPARENT);
+                                      capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
+                                  }
+                                  notifyNativeUsbDevicesChanged();
+                              } catch (Exception e) {
+                                  Log.e(TAG, "Gagal init WebView tertunda", e);
                               }
-                              WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
-                              if (capWebView != null) {
-                                  capWebView.setBackgroundColor(Color.TRANSPARENT);
-                                  capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
-                                  capWebView.setWebChromeClient(new WebChromeClient() {
-                                      @Override
-                                      public void onPermissionRequest(final PermissionRequest request) {
-                                          if (request == null) return;
-                                          runOnUiThreadSafe(() -> {
-                                              String[] requested = request.getResources();
-                                              boolean needsAudio = false;
-                                              if (requested != null) {
-                                                  for (String res : requested) {
-                                                      if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
-                                                          needsAudio = true;
-                                                          break;
-                                                      }
-                                                  }
-                                              }
-
-                                              if (!needsAudio) {
-                                                  try {
-                                                      request.deny();
-                                                  } catch (Exception ignored) {}
-                                                  return;
-                                              }
-
-                                              if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
-                                                      == PackageManager.PERMISSION_GRANTED) {
-                                                  try {
-                                                      request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                                                  } catch (Exception ignored) {}
-                                              } else {
-                                                  pendingWebPermissionRequest = request;
-                                                  ensureRecordAudioPermission();
-                                              }
-                                          });
-                                      }
-                                  });
-                              }
-                              notifyNativeUsbDevicesChanged();
-                          } catch (Exception e) {
-                              Log.e(TAG, "Gagal init WebView tertunda", e);
-                          }
-                      });
+                          });
+                      }
                   } catch (Exception e) {
                       Log.e(TAG, "Gagal inisialisasi MainActivity", e);
                   }
@@ -739,6 +706,40 @@ jobs:
                                   pageProgressBar.setProgress(100);
                                   pageProgressBar.setVisibility(View.GONE);
                               }
+                          }
+
+                          @Override
+                          public void onPermissionRequest(final PermissionRequest request) {
+                              if (request == null) return;
+                              runOnUiThreadSafe(() -> {
+                                  String[] requested = request.getResources();
+                                  boolean needsAudio = false;
+                                  if (requested != null) {
+                                      for (String res : requested) {
+                                          if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                                              needsAudio = true;
+                                              break;
+                                          }
+                                      }
+                                  }
+
+                                  if (!needsAudio) {
+                                      try {
+                                          request.deny();
+                                      } catch (Exception ignored) {}
+                                      return;
+                                  }
+
+                                  if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                                          == PackageManager.PERMISSION_GRANTED) {
+                                      try {
+                                          request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                                      } catch (Exception ignored) {}
+                                  } else {
+                                      pendingWebPermissionRequest = request;
+                                      ensureRecordAudioPermission();
+                                  }
+                              });
                           }
                       });
                   }
@@ -1393,18 +1394,15 @@ jobs:
               else:
                   txt = txt.replace("</manifest>", perm_block + "</manifest>", 1)
 
-          if "android:usesCleartextTraffic=" not in txt:
-              txt = txt.replace(
-                  "<application",
-                  "<application android:enableOnBackInvokedCallback=\"true\" android:usesCleartextTraffic=\"true\" android:hardwareAccelerated=\"true\" android:largeHeap=\"true\"",
-                  1
-              )
-          elif "android:enableOnBackInvokedCallback=" not in txt:
-              txt = txt.replace(
-                  "<application",
-                  "<application android:enableOnBackInvokedCallback=\"true\"",
-                  1
-              )
+          app_attrs = [
+              ("android:enableOnBackInvokedCallback", "\"true\""),
+              ("android:usesCleartextTraffic", "\"true\""),
+              ("android:hardwareAccelerated", "\"true\""),
+              ("android:largeHeap", "\"true\""),
+          ]
+          for attr, val in app_attrs:
+              if f"{attr}=" not in txt:
+                  txt = txt.replace("<application", f"<application {attr}={val}", 1)
 
           service_tag = (
               "        <service\n"
