@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d0f12">
-  <meta name="description" content="Mixer digital 10 channel untuk live streaming — Sigitalll.">
+  <meta name="description" content="Mixer digital 11 channel untuk live streaming — Sigitalll.">
   <title>Mixer Sigitalll — Digital Live Mixer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,13 +31,13 @@
       <button type="button" class="top-tab" data-tab="record">Record</button>
       <button type="button" class="top-tab" data-tab="player">Player</button>
       <button type="button" class="reset-button" id="resetButton"><span>↺</span> RESET MIX</button>
-      <header class="topbar-right">
+      <div class="topbar-right">
         <div class="engine-status">
           <span class="status-light" id="engineLight" aria-hidden="true"></span>
           <span id="engineStatus">ENGINE OFFLINE</span>
         </div>
         <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
-      </header>
+      </div>
     </nav>
 
     <!-- PANEL RECORD -->
@@ -456,7 +456,7 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot">Tanpa insert</div>
+            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
           </div>
         </section>
 
@@ -514,7 +514,7 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot">Tanpa insert</div>
+            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
           </div>
         </section>
 
@@ -572,7 +572,7 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot">Tanpa insert</div>
+            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
           </div>
         </section>
 
@@ -630,7 +630,7 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot">Tanpa insert</div>
+            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
           </div>
         </section>
 
@@ -688,7 +688,7 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot">Tanpa insert</div>
+            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
           </div>
         </section>
 
@@ -795,7 +795,7 @@
     </div>
 
     <!-- PANEL DETAIL ECHO -->
-    <section class="echo-detail-panel" id="echoDetailPanel" aria-label="Pengaturan Detail Echo" aria-hidden="true">
+    <section class="echo-detail-panel" id="echoDetailPanel" aria-label="Pengaturan Detail Echo" aria-hidden="true" hidden>
       <header class="echo-panel-header">
         <div class="echo-title-group">
           <span class="echo-led active" id="echoPowerLed" aria-hidden="true"></span>
