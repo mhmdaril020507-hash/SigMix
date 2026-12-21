@@ -19,9 +19,48 @@
 </head>
 
 <body>
+  <div id="appWorkspace" class="app-workspace">
+  <section id="browserView" class="browser-view is-fullscreen" aria-label="Browser">
+    <div class="browser-topbar">
+      <input id="browserUrlInput" type="search" placeholder="Cari atau ketik alamat" aria-label="Cari atau ketik alamat">
+      <button type="button" id="browserGoBtn">Cari</button>
+    </div>
+
+    <div class="browser-home" id="browserHome">
+      <div class="quick-links-grid">
+        <button type="button" data-url="https://m.youtube.com">YouTube</button>
+        <button type="button" data-url="https://www.google.com">Google</button>
+        <button type="button" data-url="https://id.m.wikipedia.org">Wikipedia</button>
+        <button type="button" data-url="https://music.youtube.com">YT Music</button>
+        <button type="button" data-url="https://soundcloud.com">SoundCloud</button>
+        <button type="button" data-url="https://music.apple.com">Apple Music</button>
+        <button type="button" data-url="https://www.joox.com">JOOX</button>
+        <button type="button" data-url="https://www.tiktok.com">TikTok</button>
+      </div>
+      <p class="browser-note">
+        Perhatikan: Mute atau pause audio di YT Music atau browser web jika ingin mendengar suara dari aplikasi lain.
+      </p>
+    </div>
+
+    <iframe id="browserFrame" class="browser-frame" title="In-App Browser" hidden></iframe>
+
+    <div class="browser-bottombar">
+      <span id="browserAudioLabel">Browser -12.0 dB</span>
+      <input id="browserVolumeRange" type="range" min="0" max="100" value="75" aria-label="Volume Browser">
+    </div>
+  </section>
+
+  <section id="mixerDrawer" class="mixer-drawer is-hidden" aria-label="Mixer">
+    <!-- Pindahkan .channel-grid ke sini -->
+  </section>
+</div>
+
   <!-- ====================================================================== -->
   <!-- SHELL MIXER UTAMA                                                      -->
   <!-- ====================================================================== -->
+  <main class="app-shell" id="mixerAppShell">
+    <!-- GARIS PUTIH 1: MENINGGIKAN & MENURUNKAN MIXER -->
+  
 
     <!-- KOTAK DI PALING ATAS (BAR TAB) -->
     <nav class="top-tab-bar" aria-label="Tampilan Konsol">
@@ -912,11 +951,17 @@
         </div>
       </footer>
     </section>
+  </main>
 
   <!-- ====================================================================== -->
   <!-- DI LUAR .app-shell: PANEL HIDE / SHORTCUT                              -->
   <!-- ====================================================================== -->
   <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true">
+    <!-- GARIS PUTIH 2: BUKA / TUTUP & TARIK PANEL SHORTCUT -->
+    <div class="hide-sheet-handle" id="hideSheetGrip" role="button" tabindex="0" aria-label="Tarik untuk buka atau tutup panel shortcut">
+      <span class="mixer-resize-grip"></span>
+    </div>
+
     <!-- Mode Pintasan Cepat -->
     <div class="shortcut-grid" id="shortcutQuickGrid">
       <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mic 1</button>
