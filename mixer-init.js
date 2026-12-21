@@ -35,10 +35,14 @@
 
   const player = core.getPlayer?.() || $('#audioPlayer');
 
+  function getBridge() {
+    return window.AndroidBridge || null;
+  }
+
   function syncNativeMixerVisibility() {
     const isHidden = Boolean(hooks?.isMixerHiddenState?.() ?? false);
     try {
-      window.AndroidBridge?.setMixerVisible?.(!isHidden);
+      getBridge()?.setMixerVisible?.(!isHidden);
     } catch (_) {}
   }
 
@@ -391,8 +395,9 @@
 
   $('#openBrowserModal')?.addEventListener('click', async () => {
     if (!core.getContext?.()) await safeStartAudio();
-    if (window.AndroidBridge?.openBrowser) {
-      window.AndroidBridge.openBrowser('https://m.youtube.com');
+    const bridge = getBridge();
+    if (typeof bridge?.openBrowser === 'function') {
+      bridge.openBrowser('https://m.youtube.com');
     } else {
       notify?.('Fitur In-App Browser tersedia pada aplikasi Android.');
     }
@@ -463,6 +468,20 @@
   });
 
   if (player) {
+    player.addEventListener('play', () => {
+      syncPlayerButtons(true);
+      const playerState = $('#playerState');
+      if (playerState) playerState.textContent = 'PLAYING';
+    });
+
+    player.addEventListener('pause', () => {
+      if (!player.ended) {
+        syncPlayerButtons(false);
+        const playerState = $('#playerState');
+        if (playerState) playerState.textContent = 'PAUSED';
+      }
+    });
+
     player.addEventListener('timeupdate', () => {
       const playerProgress = $('#playerProgress');
       const currentTime = $('#currentTime');
@@ -660,11 +679,6 @@
     if (playerUrl) {
       URL.revokeObjectURL(playerUrl);
       core.setPlayerUrl?.(null);
-    }
-
-    const context = core.getContext?.();
-    if (context && context.state !== 'closed') {
-      context.close().catch(() => {});
     }
   });
 })();
