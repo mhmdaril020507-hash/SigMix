@@ -34,7 +34,7 @@
             android:id="@+id/mixerWebView"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_weight="0.58"
             android:background="#0d0f12"
             android:overScrollMode="never" />
 
@@ -242,7 +242,7 @@
                 android:layout_height="8dp"
                 android:importantForAccessibility="no"
                 android:background="@drawable/bg_white_split_bar"
-                android:backgroundTint="#c7fa54" />
+                app:backgroundTint="#c7fa54" />
 
             <TextView
                 android:id="@+id/nativeAudioStatusText"
