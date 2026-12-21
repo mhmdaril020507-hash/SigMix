@@ -553,7 +553,7 @@
       });
     },
 
-    async autoEnable(enableMicStream = false) {
+    syncUiOnly() {
       for (const n of this.ids) {
         const strip = $(`.channel-strip[data-channel="${n}"]`);
         const fader = $(`.channel-fader[data-channel="${n}"]`);
@@ -577,6 +577,13 @@
         setFader(n, targetLevel);
       }
 
+      refreshChannelGains();
+      masterOutputGain();
+      syncShortcutPanelState();
+    },
+
+    async autoEnable(enableMicStream = false) {
+      this.syncUiOnly();
       await startAudio().catch(() => {});
       refreshChannelGains();
       masterOutputGain();
@@ -1530,7 +1537,8 @@
     try {
       browserInputGain.disconnect();
     } catch (_) {}
-    browserInputGain.gain.value = browserSourceLevel;
+    browserInputGain.gain.cancelScheduledValues(context.currentTime);
+    browserInputGain.gain.setTargetAtTime(browserSourceLevel, context.currentTime, 0.004);
     browserInputGain.connect(ch3.input);
   }
 
@@ -1784,7 +1792,8 @@
       return;
     }
 
-    browserInputGain.gain.value = browserSourceLevel;
+    browserInputGain.gain.cancelScheduledValues(context.currentTime);
+    browserInputGain.gain.setTargetAtTime(browserSourceLevel, context.currentTime, 0.004);
     if (forceReconnect) {
       attachBrowserBusToCh3();
     }
@@ -2153,7 +2162,14 @@
         fader.value = String(nextLevel);
       }
       window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
-      applyLevel(3, nextLevel);
+      const graph = channels.get(3);
+      if (graph) {
+        graph.level = nextLevel;
+      }
+      if (context) {
+        refreshChannelGains();
+      }
+      setFader(3, nextLevel);
     } finally {
       isSyncingCh3Browser = false;
     }
@@ -2370,7 +2386,8 @@
   };
 
   function decodeBase64Int16(base64Str) {
-    const binary = atob(base64Str);
+    const clean = String(base64Str).replace(/\s+/g, '');
+    const binary = atob(clean);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
@@ -2410,36 +2427,122 @@
     } catch (_) {}
   }
 
-  window.pushBrowserPcm = async function (
+  function scheduleDecodedPcm(int16Samples, rate, chCount) {
+    if (!context || context.state !== 'running' || !browserInputGain) {
+      return false;
+    }
+
+    const frameCount = Math.floor(int16Samples.length / chCount);
+    if (frameCount <= 0) {
+      return false;
+    }
+
+    const now = context.currentTime;
+
+    browserInputGain.gain.cancelScheduledValues(now);
+    browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
+
+    browserPcmSources = browserPcmSources.filter(item => {
+      if (item.endTime <= now - 0.02) {
+        stopBrowserSourceItem(item);
+        return false;
+      }
+      return true;
+    });
+
+    if (browserPcmNextTime > now + 1.5) {
+      browserPcmSources.forEach(stopBrowserSourceItem);
+      browserPcmSources = [];
+      browserPcmNextTime = now + browserPcmJitterTarget;
+    }
+
+    while (browserPcmSources.length > 40) {
+      const oldest = browserPcmSources.shift();
+      stopBrowserSourceItem(oldest);
+    }
+
+    const targetRate = context.sampleRate;
+    const rawChannels = [];
+    let sharedOutFrames = null;
+
+    for (let ch = 0; ch < chCount; ch++) {
+      const raw = new Float32Array(frameCount);
+      for (let i = 0; i < frameCount; i++) {
+        const val = int16Samples[i * chCount + ch] || 0;
+        raw[i] = Math.max(-1, Math.min(1, val / 32768));
+      }
+      const resampled = resampleChannelLinear(raw, rate, targetRate, sharedOutFrames);
+      if (sharedOutFrames === null) {
+        sharedOutFrames = resampled.length;
+      }
+      rawChannels.push(resampled);
+    }
+
+    const audioBuffer = context.createBuffer(chCount, sharedOutFrames, targetRate);
+    for (let ch = 0; ch < chCount; ch++) {
+      audioBuffer.getChannelData(ch).set(rawChannels[ch]);
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(browserInputGain);
+
+    let scheduledStart;
+    if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
+      const streamWasFlowing =
+        browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.6;
+      if (streamWasFlowing) {
+        usbState.dropouts += 1;
+        if (window.BrowserAudioController && typeof window.BrowserAudioController.onStreamUnderrun === 'function') {
+          window.BrowserAudioController.onStreamUnderrun();
+        }
+        syncAudioDialogUI();
+      }
+
+      scheduledStart = now + browserPcmJitterTarget;
+    } else {
+      scheduledStart = browserPcmNextTime;
+    }
+
+    lastBrowserPcmPushAt = now;
+
+    source.start(scheduledStart);
+    const endTime = scheduledStart + audioBuffer.duration;
+    browserPcmNextTime = endTime;
+    browserPcmActive = true;
+
+    const entry = { source, startTime: scheduledStart, endTime };
+    browserPcmSources.push(entry);
+
+    source.onended = () => {
+      try {
+        source.disconnect();
+      } catch (_) {}
+      browserPcmSources = browserPcmSources.filter(item => item.source !== source);
+      if (browserPcmSources.length === 0 && context && context.currentTime >= browserPcmNextTime - 0.01) {
+        browserPcmActive = false;
+      }
+    };
+
+    return true;
+  }
+
+  window.pushBrowserPcm = function (
     pcmData,
     sampleRate = 48000,
     channelCount = 2
   ) {
-    if (!context || context.state === 'closed') {
-      await startAudio().catch(() => {});
-    }
+    if (!pcmData) return false;
 
-    if (context && context.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    if (!browserInputGain) {
-      ensureBrowserBusConnected(false);
-    }
-
-    if (!context || context.state !== 'running' || !browserInputGain || !pcmData) {
+    const rate = Number(sampleRate);
+    if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) {
       return false;
     }
 
+    const chCount = Math.max(1, Math.min(2, Number(channelCount) || 1));
+    let int16Samples = null;
+
     try {
-      const rate = Number(sampleRate);
-      if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) {
-        return false;
-      }
-
-      const chCount = Math.max(1, Math.min(2, Number(channelCount) || 1));
-      let int16Samples = null;
-
       if (typeof pcmData === 'string') {
         if (!pcmData.length) return false;
         int16Samples = decodeBase64Int16(pcmData);
@@ -2448,113 +2551,30 @@
       } else if (Array.isArray(pcmData?.samples)) {
         int16Samples = Int16Array.from(pcmData.samples);
       }
-
-      if (!int16Samples || int16Samples.length <= 0) {
-        return false;
-      }
-
-      const frameCount = Math.floor(int16Samples.length / chCount);
-      if (frameCount <= 0) {
-        return false;
-      }
-
-      const now = context.currentTime;
-
-      if (Math.abs(browserInputGain.gain.value - browserSourceLevel) > 0.01) {
-        browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
-      }
-
-      browserPcmSources = browserPcmSources.filter(item => {
-        if (item.endTime <= now - 0.02) {
-          stopBrowserSourceItem(item);
-          return false;
-        }
-        return true;
-      });
-
-      if (browserPcmNextTime > now + 1.5) {
-        browserPcmSources.forEach(stopBrowserSourceItem);
-        browserPcmSources = [];
-        browserPcmNextTime = now + browserPcmJitterTarget;
-      }
-
-      while (browserPcmSources.length > 40) {
-        const oldest = browserPcmSources.shift();
-        stopBrowserSourceItem(oldest);
-      }
-
-      const targetRate = context.sampleRate;
-      const rawChannels = [];
-      let sharedOutFrames = null;
-
-      for (let ch = 0; ch < chCount; ch++) {
-        const raw = new Float32Array(frameCount);
-        for (let i = 0; i < frameCount; i++) {
-          const val = int16Samples[i * chCount + ch] || 0;
-          raw[i] = Math.max(-1, Math.min(1, val / 32768));
-        }
-        const resampled = resampleChannelLinear(raw, rate, targetRate, sharedOutFrames);
-        if (sharedOutFrames === null) {
-          sharedOutFrames = resampled.length;
-        }
-        rawChannels.push(resampled);
-      }
-
-      const audioBuffer = context.createBuffer(chCount, sharedOutFrames, targetRate);
-      for (let ch = 0; ch < chCount; ch++) {
-        audioBuffer.getChannelData(ch).set(rawChannels[ch]);
-      }
-
-      const source = context.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(browserInputGain);
-
-      let scheduledStart;
-      if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
-        const streamWasFlowing =
-          browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.6;
-        if (streamWasFlowing) {
-          usbState.dropouts += 1;
-          if (window.BrowserAudioController && typeof window.BrowserAudioController.onStreamUnderrun === 'function') {
-            window.BrowserAudioController.onStreamUnderrun();
-          }
-          syncAudioDialogUI();
-        }
-
-        scheduledStart = now + browserPcmJitterTarget;
-      } else if (browserPcmNextTime > now + 1.5) {
-        browserPcmSources.forEach(stopBrowserSourceItem);
-        browserPcmSources = [];
-        scheduledStart = now + browserPcmJitterTarget;
-      } else {
-        scheduledStart = browserPcmNextTime;
-      }
-
-      lastBrowserPcmPushAt = now;
-
-      source.start(scheduledStart);
-      const endTime = scheduledStart + audioBuffer.duration;
-      browserPcmNextTime = endTime;
-      browserPcmActive = true;
-
-      const entry = { source, startTime: scheduledStart, endTime };
-      browserPcmSources.push(entry);
-
-      source.onended = () => {
-        try {
-          source.disconnect();
-        } catch (_) {}
-        browserPcmSources = browserPcmSources.filter(item => item.source !== source);
-        if (browserPcmSources.length === 0 && context && context.currentTime >= browserPcmNextTime - 0.01) {
-          browserPcmActive = false;
-        }
-      };
-
-      return true;
     } catch (error) {
-      console.error('Browser PCM error:', error);
+      console.error('Browser PCM decode error:', error);
       return false;
     }
+
+    if (!int16Samples || int16Samples.length <= 0) {
+      return false;
+    }
+
+    if (!context || context.state === 'closed' || context.state === 'suspended') {
+      startAudio()
+        .then(() => {
+          ensureBrowserBusConnected(true);
+          scheduleDecodedPcm(int16Samples, rate, chCount);
+        })
+        .catch(() => {});
+      return true;
+    }
+
+    if (!browserInputGain) {
+      ensureBrowserBusConnected(true);
+    }
+
+    return scheduleDecodedPcm(int16Samples, rate, chCount);
   };
 
   window.stopBrowserPcm = function () {
@@ -2567,6 +2587,7 @@
   };
 
   window.softStopBrowserPcm = function () {
+    browserPcmNextTime = context ? context.currentTime : 0;
     return true;
   };
 
@@ -3613,7 +3634,11 @@
   });
 
   function resumeContextIfSuspended() {
-    if (context && context.state === 'suspended') {
+    if (!context || context.state === 'closed') {
+      startAudio().catch(() => {});
+      return;
+    }
+    if (context.state === 'suspended') {
       context.resume().catch(() => {});
     }
   }
@@ -3742,7 +3767,8 @@
   function triggerAutoStartAudio() {
     pushAudioSettingsToNativeAndController();
     applyAudioModesFromController();
-    ch12Module.autoEnable(false).catch(() => {});
+    ch12Module.syncUiOnly();
+    updateEngine();
   }
 
   if (document.readyState === 'loading') {
@@ -4168,6 +4194,7 @@
     clearTimeout(usbState.refreshTimer);
     closeBottomLabelEditor();
     stopPadPlayback();
+    window.stopBrowserPcm();
     disconnectUsbInterfaceGraph();
 
     if (padUrl) {
@@ -4182,6 +4209,11 @@
     if (playerUrl) {
       URL.revokeObjectURL(playerUrl);
       playerUrl = null;
+    }
+
+    if (context && context.state !== 'closed') {
+      context.close().catch(() => {});
+      context = null;
     }
   });
 
