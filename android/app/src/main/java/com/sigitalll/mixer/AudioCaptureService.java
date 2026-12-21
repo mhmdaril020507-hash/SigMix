@@ -1,5 +1,6 @@
 package com.sigitalll.mixer;
 
+import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,7 +9,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
@@ -18,29 +21,45 @@ public class MediaCaptureService extends Service {
 
     private static final String TAG = "MediaCaptureService";
     public static final String ACTION_STOP = "com.sigitalll.mixer.action.STOP_MEDIA_CAPTURE";
+    public static final String ACTION_MEDIA_STOPPED = "com.sigitalll.mixer.action.MEDIA_CAPTURE_STOPPED";
     private static final String CHANNEL_ID = "MediaCaptureChannel_v2";
     private static final int NOTIFICATION_ID = 1;
     private static final int STOP_REQUEST_CODE = 101;
     private static final int CONTENT_REQUEST_CODE = 102;
+    private static final long RETRY_DELAY_MS = 1500L;
 
+    private final Handler retryHandler = new Handler(Looper.getMainLooper());
     private boolean isForegroundStarted = false;
+    private boolean isStopping = false;
+
+    private final Runnable retryStartRunnable = () -> {
+        if (!isStopping && !isForegroundStarted) {
+            startAsForeground(true);
+        }
+    };
 
     @Override
     public void onCreate() {
         super.onCreate();
+        isStopping = false;
         createNotificationChannel();
-        startAsForeground();
+        startAsForeground(true);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            isStopping = true;
+            retryHandler.removeCallbacks(retryStartRunnable);
             stopForegroundService();
+            notifyAppStopped();
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+
+        isStopping = false;
         createNotificationChannel();
-        startAsForeground();
+        startAsForeground(true);
         return START_STICKY;
     }
 
@@ -68,17 +87,26 @@ public class MediaCaptureService extends Service {
             pendingFlags
         );
 
-        return new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("SigMix")
             .setContentText("Audio browser aktif di mixer...")
             .setSmallIcon(android.R.drawable.ic_media_play)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent)
-            .build();
+            .setOnlyAlertOnce(true)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopPendingIntent);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+
+        return builder.build();
     }
 
-    private void startAsForeground() {
+    private void startAsForeground(boolean allowRetry) {
+        if (isStopping) return;
+
         Notification notification = buildNotification();
 
         if (isForegroundStarted) {
@@ -100,15 +128,34 @@ public class MediaCaptureService extends Service {
                 foregroundType
             );
             isForegroundStarted = true;
+            retryHandler.removeCallbacks(retryStartRunnable);
         } catch (Exception ex) {
             Log.e(TAG, "Gagal memulai foreground service media playback", ex);
             isForegroundStarted = false;
-            stopSelf();
+
+            boolean isStartNotAllowed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && ex instanceof ForegroundServiceStartNotAllowedException;
+
+            if (allowRetry && (isStartNotAllowed || ex instanceof SecurityException)) {
+                retryHandler.removeCallbacks(retryStartRunnable);
+                retryHandler.postDelayed(retryStartRunnable, RETRY_DELAY_MS);
+            } else {
+                stopSelf();
+            }
         }
+    }
+
+    private void notifyAppStopped() {
+        try {
+            Intent stoppedIntent = new Intent(ACTION_MEDIA_STOPPED);
+            stoppedIntent.setPackage(getPackageName());
+            sendBroadcast(stoppedIntent);
+        } catch (Exception ignored) {}
     }
 
     private void stopForegroundService() {
         isForegroundStarted = false;
+        retryHandler.removeCallbacks(retryStartRunnable);
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         } catch (Exception ignored) {}
@@ -121,6 +168,7 @@ public class MediaCaptureService extends Service {
                 "SigMix Media Service",
                 NotificationManager.IMPORTANCE_LOW
             );
+            serviceChannel.setShowBadge(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) {
                 manager.createNotificationChannel(serviceChannel);
@@ -130,6 +178,7 @@ public class MediaCaptureService extends Service {
 
     @Override
     public void onDestroy() {
+        isStopping = true;
         stopForegroundService();
         super.onDestroy();
     }
