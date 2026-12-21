@@ -129,6 +129,13 @@ public class MainActivity extends BridgeActivity {
             bSettings.setLoadWithOverviewMode(true);
             bSettings.setUseWideViewPort(true);
             browserWebView.addJavascriptInterface(browserCaptureBridge, "BrowserCaptureBridge");
+            browserWebView.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                    if (request == null) return;
+                    runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
+                }
+            });
             browserWebView.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -211,35 +218,7 @@ public class MainActivity extends BridgeActivity {
                             @Override
                             public void onPermissionRequest(final PermissionRequest request) {
                                 if (request == null) return;
-                                runOnUiThreadSafe(() -> {
-                                    String[] requested = request.getResources();
-                                    boolean needsAudio = false;
-                                    if (requested != null) {
-                                        for (String res : requested) {
-                                            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
-                                                needsAudio = true;
-                                                break;
-                                            }
-                                        }
-                                    }
-
-                                    if (!needsAudio) {
-                                        try {
-                                            request.deny();
-                                        } catch (Exception ignored) {}
-                                        return;
-                                    }
-
-                                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
-                                            == PackageManager.PERMISSION_GRANTED) {
-                                        try {
-                                            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
-                                        } catch (Exception ignored) {}
-                                    } else {
-                                        pendingWebPermissionRequest = request;
-                                        ensureRecordAudioPermission();
-                                    }
-                                });
+                                runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
                             }
                         });
                     }
@@ -253,6 +232,36 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void handleWebAudioPermissionRequest(final PermissionRequest request) {
+        String[] requested = request.getResources();
+        boolean needsAudio = false;
+        if (requested != null) {
+            for (String res : requested) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                    needsAudio = true;
+                    break;
+                }
+            }
+        }
+
+        if (!needsAudio) {
+            try {
+                request.deny();
+            } catch (Exception ignored) {}
+            return;
+        }
+
+        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            try {
+                request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            } catch (Exception ignored) {}
+        } else {
+            pendingWebPermissionRequest = request;
+            ensureRecordAudioPermission();
+        }
+    }
+
     private void injectMediaHook(WebView targetView) {
         if (targetView == null) return;
         String js = "(function(){" +
@@ -260,6 +269,11 @@ public class MainActivity extends BridgeActivity {
             "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
             "if(!AudioCtx)return;" +
             "let ctx=null,processor=null,connected=new WeakSet();" +
+            "function ensureCtx(){" +
+                "if(!ctx)ctx=new AudioCtx();" +
+                "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
+                "return ctx;" +
+            "}" +
             "function toBase64Int16(f32){" +
                 "const out=new Int16Array(f32.length);" +
                 "for(let i=0;i<f32.length;i++){" +
@@ -276,22 +290,22 @@ public class MainActivity extends BridgeActivity {
             "function attachMedia(el){" +
                 "if(!el||connected.has(el))return;" +
                 "try{" +
-                    "if(!ctx)ctx=new AudioCtx();" +
-                    "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
-                    "const src=ctx.createMediaElementSource(el);" +
+                    "const ac=ensureCtx();" +
+                    "const src=ac.createMediaElementSource(el);" +
                     "if(!processor){" +
-                        "processor=ctx.createScriptProcessor(2048,1,1);" +
+                        "processor=ac.createScriptProcessor(2048,1,1);" +
                         "processor.onaudioprocess=(ev)=>{" +
                             "const ch0=ev.inputBuffer.getChannelData(0);" +
                             "if(window.BrowserCaptureBridge){" +
-                                "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ctx.sampleRate),1);" +
+                                "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
                             "}" +
                         "};" +
-                        "processor.connect(ctx.destination);" +
+                        "processor.connect(ac.destination);" +
                     "}" +
                     "src.connect(processor);" +
-                    "src.connect(ctx.destination);" +
+                    "src.connect(ac.destination);" +
                     "connected.add(el);" +
+                    "el.addEventListener('play',()=>ensureCtx());" +
                     "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                     "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                 "}catch(e){}" +
