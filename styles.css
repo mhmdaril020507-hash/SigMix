@@ -18,7 +18,8 @@
   --bottom-dock-height: 40px;
   --mixer-bottom-gap: 8px;
   --mixer-height: calc(
-    100dvh - var(--bottom-dock-height, 40px) - var(--mixer-bottom-gap, 8px) - env(safe-area-inset-bottom, 0px));
+    100dvh - var(--bottom-dock-height, 40px) - var(--mixer-bottom-gap, 8px) - env(safe-area-inset-bottom, 0px)
+  );
 
   --insert-row-height: 160px;
   --sends-row-height: 250px;
@@ -29,7 +30,9 @@
   --channel-col-divider: rgba(255, 255, 255, 0.20);
 }
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
@@ -40,7 +43,7 @@ body {
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
-  background: transparent;
+  background: #14171c;
   color: var(--text);
   font-family: var(--sans);
 }
@@ -235,7 +238,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 4px;
+  padding: 4px;
   background: #44444b;
   overflow-x: auto;
   flex-shrink: 0;
@@ -721,7 +724,7 @@ h1 span {
   border-top: 1px solid var(--strip-divider);
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
-  padding: 4px 4px;
+  padding: 4px;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -734,7 +737,6 @@ h1 span {
   height: var(--insert-row-height, 160px);
   min-height: var(--insert-row-height, 160px);
   max-height: var(--insert-row-height, 160px);
-  overflow: hidden;
 }
 
 .card-sends {
@@ -742,7 +744,6 @@ h1 span {
   height: var(--sends-row-height, 250px);
   min-height: var(--sends-row-height, 250px);
   max-height: var(--sends-row-height, 250px);
-  overflow: hidden;
 }
 
 .card-insert + .card-sends {
@@ -769,7 +770,6 @@ h1 span {
 .empty-send-box {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -792,7 +792,6 @@ h1 span {
   overflow: hidden;
   text-overflow: ellipsis;
   touch-action: manipulation;
-  box-sizing: border-box;
   flex-shrink: 0;
 }
 
@@ -1006,8 +1005,8 @@ h1 span {
 
 .fx-section .knob-row {
   display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 6px 6px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
   margin-top: 4px;
   align-items: start;
 }
@@ -1434,9 +1433,8 @@ h1 span {
   gap: 6px;
   flex: 1 1 auto;
   min-height: 24px;
-  max-height: none;
   height: auto;
-  padding: 6px 6px;
+  padding: 6px;
   border: none;
   border-bottom: 1px solid var(--strip-divider);
   border-radius: 0;
