@@ -2042,6 +2042,7 @@
         masterSplitter = null;
         masterL = null;
         masterR = null;
+        meterAnimationRunning = false;
       }
     })().finally(() => {
       startAudioPromise = null;
@@ -2107,7 +2108,8 @@
 
   function browserLevelFromChannel3(channelLevel) {
     const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-    return n <= 0 ? 0 : 1.0;
+    if (n <= 0) return 0;
+    return Math.max(0.1, Math.min(1.5, (n / 100) * 1.5));
   }
 
   function channelLevelFromBrowser01(vol01) {
@@ -2156,12 +2158,16 @@
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
-      const nextLevel = channelLevelFromBrowser01(vol01);
+      const clamped01 = Math.max(0, Math.min(1, Number(vol01) || 0));
+      const nextLevel = channelLevelFromBrowser01(clamped01);
       const fader = $('.channel-fader[data-channel="3"]');
       if (fader) {
         fader.value = String(nextLevel);
       }
-      window.setBrowserSourceLevel(browserLevelFromChannel3(nextLevel));
+      if (typeof window.setBrowserSourceLevel === 'function') {
+        const busGain = nextLevel <= 0 ? 0 : Math.max(0.1, Math.min(1.5, clamped01 * 1.5));
+        window.setBrowserSourceLevel(busGain);
+      }
       const graph = channels.get(3);
       if (graph) {
         graph.level = nextLevel;
@@ -2173,6 +2179,10 @@
     } finally {
       isSyncingCh3Browser = false;
     }
+  };
+
+  window.onNativeBrowserVolume = function (vol01) {
+    window.syncChannel3FromBrowserVolume(vol01);
   };
 
   // --------------------------------------------------
@@ -4192,6 +4202,8 @@
 
   window.addEventListener('pagehide', () => {
     clearTimeout(usbState.refreshTimer);
+    clearTimeout(toastTimer);
+    meterAnimationRunning = false;
     closeBottomLabelEditor();
     stopPadPlayback();
     window.stopBrowserPcm();
