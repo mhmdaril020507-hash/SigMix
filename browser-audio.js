@@ -6,6 +6,7 @@
 
   const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
   const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
+  const VALID_BUFFER_MODES = ['stable', 'balanced', 'fast', 'fastest'];
   const MIXER_LOWERED_CLASS = 'mixer-lowered';
   const DOUBLE_TAP_DELAY_MS = 260;
 
@@ -73,7 +74,7 @@
         transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
         queueCount: clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32),
         cpuPriority: typeof parsed.cpuPriority === 'string' ? parsed.cpuPriority : DEFAULT_CONFIG.cpuPriority,
-        bufferMode: ['stable', 'balanced', 'fast', 'fastest'].includes(parsed.bufferMode)
+        bufferMode: VALID_BUFFER_MODES.includes(parsed.bufferMode)
           ? parsed.bufferMode
           : DEFAULT_CONFIG.bufferMode,
         micQueue: normalizeMicQueue(parsed.micQueue),
@@ -105,10 +106,11 @@
   const state = loadConfig();
   let runtimeJitterBoostSec = 0;
   let shouldKeepYoutubePlaying = false;
+  let keepAliveIntervalId = null;
 
   function findYoutubeElements() {
     const iframes = $$('iframe[src*="youtube.com"], iframe[src*="youtu.be"], iframe[id*="youtube"], iframe[id*="yt"]');
-    const videos = $$('video');
+    const videos = $$('video, audio');
     return { iframes, videos };
   }
 
@@ -126,6 +128,15 @@
     } catch (_) {}
   }
 
+  function ensureKeepAliveInterval() {
+    if (keepAliveIntervalId !== null) return;
+    keepAliveIntervalId = setInterval(() => {
+      if (shouldKeepYoutubePlaying) {
+        keepYoutubeAliveInBackground();
+      }
+    }, 1500);
+  }
+
   function keepYoutubeAliveInBackground() {
     const { iframes, videos } = findYoutubeElements();
 
@@ -141,17 +152,29 @@
       }
     });
 
-    videos.forEach(video => {
-      video.addEventListener(
-        'play',
-        () => {
-          shouldKeepYoutubePlaying = true;
-        },
-        { passive: true }
-      );
+    videos.forEach(media => {
+      if (!media.dataset.sigKeepAliveBound) {
+        media.dataset.sigKeepAliveBound = '1';
+        media.addEventListener(
+          'play',
+          () => {
+            shouldKeepYoutubePlaying = true;
+            ensureKeepAliveInterval();
+          },
+          { passive: true }
+        );
+        media.addEventListener(
+          'playing',
+          () => {
+            shouldKeepYoutubePlaying = true;
+            ensureKeepAliveInterval();
+          },
+          { passive: true }
+        );
+      }
 
-      if (shouldKeepYoutubePlaying && video.paused && !video.ended) {
-        video.play().catch(() => {});
+      if (shouldKeepYoutubePlaying && media.paused && !media.ended) {
+        media.play().catch(() => {});
       }
     });
 
@@ -159,6 +182,8 @@
       try {
         window.resumeAudioEngine();
       } catch (_) {}
+    } else if (typeof window.refreshAudioOutputRoute === 'function') {
+      window.refreshAudioOutputRoute().catch(() => {});
     }
 
     if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
@@ -184,7 +209,7 @@
       return false;
     }
     return Boolean(
-      target.closest('iframe, video, [data-video-area], [data-browser-panel], .browser-panel')
+      target.closest('iframe, video, audio, [data-video-area], [data-browser-panel], .browser-panel')
     );
   }
 
@@ -421,6 +446,7 @@
           const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
           if (data && data.event === 'onStateChange' && data.info === 1) {
             shouldKeepYoutubePlaying = true;
+            ensureKeepAliveInterval();
           } else if (data && data.event === 'onStateChange' && (data.info === 2 || data.info === 0)) {
             shouldKeepYoutubePlaying = false;
           }
@@ -440,14 +466,12 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         keepYoutubeAliveInBackground();
+      } else if (shouldKeepYoutubePlaying) {
+        keepYoutubeAliveInBackground();
       }
     });
 
-    setInterval(() => {
-      if (shouldKeepYoutubePlaying) {
-        keepYoutubeAliveInBackground();
-      }
-    }, 1500);
+    ensureKeepAliveInterval();
   }
 
   window.BrowserAudioController = {
@@ -468,12 +492,14 @@
     setKeepYoutubePlaying(enabled) {
       shouldKeepYoutubePlaying = Boolean(enabled);
       if (shouldKeepYoutubePlaying) {
+        ensureKeepAliveInterval();
         keepYoutubeAliveInBackground();
       }
       return shouldKeepYoutubePlaying;
     },
     ensureYoutubePlaying() {
       shouldKeepYoutubePlaying = true;
+      ensureKeepAliveInterval();
       keepYoutubeAliveInBackground();
     },
     setMixerLowered(lowered) {
@@ -481,7 +507,7 @@
     },
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
-      if (typeof nextCfg.bufferMode === 'string') {
+      if (typeof nextCfg.bufferMode === 'string' && VALID_BUFFER_MODES.includes(nextCfg.bufferMode)) {
         state.bufferMode = nextCfg.bufferMode;
       }
       if (typeof nextCfg.micQueue === 'string') {
