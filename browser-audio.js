@@ -7,8 +7,7 @@
   const STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
   const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
   const VALID_BUFFER_MODES = ['stable', 'balanced', 'fast', 'fastest'];
-  const MIXER_LOWERED_CLASS = 'mixer-lowered';
-  const DOUBLE_TAP_DELAY_MS = 260;
+  const MIXER_HIDDEN_CLASS = 'mixer-hidden';
 
   const DEFAULT_CONFIG = {
     transferMs: 1,
@@ -105,147 +104,27 @@
 
   const state = loadConfig();
   let runtimeJitterBoostSec = 0;
-  let shouldKeepYoutubePlaying = false;
-  let keepAliveIntervalId = null;
+  let mixerVisible = true;
+  let keepBrowserAlive = false;
 
-  function findYoutubeElements() {
-    const iframes = $$('iframe[src*="youtube.com"], iframe[src*="youtu.be"], iframe[id*="youtube"], iframe[id*="yt"]');
-    const videos = $$('video, audio');
-    return { iframes, videos };
-  }
+  function syncNativeMixerVisibility(visible) {
+    mixerVisible = Boolean(visible);
+    const shell = $('.app-shell') || document.body;
+    if (shell) {
+      shell.classList.toggle(MIXER_HIDDEN_CLASS, !mixerVisible);
+    }
 
-  function postCommandToYoutubeIframe(iframe, funcName, args = []) {
-    if (!iframe || !iframe.contentWindow) return;
-    try {
-      iframe.contentWindow.postMessage(
-        JSON.stringify({
-          event: 'command',
-          func: funcName,
-          args
-        }),
-        '*'
-      );
-    } catch (_) {}
-  }
-
-  function ensureKeepAliveInterval() {
-    if (keepAliveIntervalId !== null) return;
-    keepAliveIntervalId = setInterval(() => {
-      if (shouldKeepYoutubePlaying) {
-        keepYoutubeAliveInBackground();
-      }
-    }, 1500);
-  }
-
-  function keepYoutubeAliveInBackground() {
-    const { iframes, videos } = findYoutubeElements();
-
-    iframes.forEach(frame => {
-      if (frame.style.display === 'none') {
-        frame.style.display = 'block';
-      }
-      if (frame.style.visibility === 'hidden') {
-        frame.style.visibility = 'visible';
-      }
-      if (shouldKeepYoutubePlaying) {
-        postCommandToYoutubeIframe(frame, 'playVideo');
-      }
-    });
-
-    videos.forEach(media => {
-      if (!media.dataset.sigKeepAliveBound) {
-        media.dataset.sigKeepAliveBound = '1';
-        media.addEventListener(
-          'play',
-          () => {
-            shouldKeepYoutubePlaying = true;
-            ensureKeepAliveInterval();
-          },
-          { passive: true }
-        );
-        media.addEventListener(
-          'playing',
-          () => {
-            shouldKeepYoutubePlaying = true;
-            ensureKeepAliveInterval();
-          },
-          { passive: true }
-        );
-      }
-
-      if (shouldKeepYoutubePlaying && media.paused && !media.ended) {
-        media.play().catch(() => {});
-      }
-    });
-
-    if (typeof window.resumeAudioEngine === 'function') {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
       try {
-        window.resumeAudioEngine();
+        window.AndroidBridge.setMixerVisible(mixerVisible);
       } catch (_) {}
-    } else if (typeof window.refreshAudioOutputRoute === 'function') {
-      window.refreshAudioOutputRoute().catch(() => {});
     }
 
     if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
       try {
-        window.AndroidBridge.keepBrowserMediaAlive(Boolean(shouldKeepYoutubePlaying));
+        window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive || !mixerVisible);
       } catch (_) {}
     }
-  }
-
-  function setMixerLowered(lowered) {
-    const shell = $('.app-shell') || document.body;
-    if (!shell) return;
-    shell.classList.toggle(MIXER_LOWERED_CLASS, Boolean(lowered));
-
-    if (lowered) {
-      keepYoutubeAliveInBackground();
-    }
-  }
-
-  function isVideoOrOutsideControlArea(target) {
-    if (!target || !(target instanceof Element)) return false;
-    if (target.closest('.top-tab-bar, dialog, button, input, select, textarea, .channel-strip')) {
-      return false;
-    }
-    return Boolean(
-      target.closest('iframe, video, audio, [data-video-area], [data-browser-panel], .browser-panel')
-    );
-  }
-
-  function bindMixerTapGestures() {
-    let singleTapTimer = null;
-
-    document.addEventListener(
-      'click',
-      event => {
-        const target = event.target;
-        if (!(target instanceof Element)) return;
-
-        const tabBar = target.closest('.top-tab-bar');
-        if (tabBar) {
-          if (target.closest('.top-tab, .reset-button')) return;
-
-          if (singleTapTimer !== null) {
-            clearTimeout(singleTapTimer);
-            singleTapTimer = null;
-            setMixerLowered(true);
-            return;
-          }
-
-          singleTapTimer = setTimeout(() => {
-            singleTapTimer = null;
-            setMixerLowered(false);
-          }, DOUBLE_TAP_DELAY_MS);
-          return;
-        }
-
-        if (isVideoOrOutsideControlArea(target)) {
-          setMixerLowered(true);
-        }
-      },
-      { passive: true }
-    );
   }
 
   function computeEffectiveJitterSec() {
@@ -312,7 +191,7 @@
     const bufferReadout = $('#audioBufferReadout');
     if (bufferReadout) {
       bufferReadout.textContent =
-        `Browser CH3: ${bufferMs} ms (${state.bufferMode}) · Antrean: ${state.transferMs} ms × ${state.queueCount} (${totalQueueMs} ms) · Jalur: ${state.outputPath.toUpperCase()}`;
+        `Split Browser CH3: ${bufferMs} ms (${state.bufferMode}) · Antrean: ${state.transferMs} ms × ${state.queueCount} (${totalQueueMs} ms) · Jalur: ${state.outputPath.toUpperCase()}`;
     }
 
     const growReadout = $('#audioGrowReadout');
@@ -328,7 +207,7 @@
 
     const hookBrowserEl = $('#audioHookBrowserVal');
     if (hookBrowserEl) {
-      hookBrowserEl.textContent = `PCM bus → Channel 3 (${bufferMs} ms · ${state.bufferMode})`;
+      hookBrowserEl.textContent = `Split Android PCM → Channel 3 (${bufferMs} ms · ${state.bufferMode})`;
     }
 
     const routeEl = $('#audioRouteReadout');
@@ -438,40 +317,23 @@
     });
   }
 
-  function bindBackgroundPlaybackGuard() {
-    window.addEventListener(
-      'message',
-      event => {
-        try {
-          const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-          if (data && data.event === 'onStateChange' && data.info === 1) {
-            shouldKeepYoutubePlaying = true;
-            ensureKeepAliveInterval();
-          } else if (data && data.event === 'onStateChange' && (data.info === 2 || data.info === 0)) {
-            shouldKeepYoutubePlaying = false;
-          }
-        } catch (_) {}
-      },
-      { passive: true }
-    );
-
-    window.addEventListener(
-      'scroll',
-      () => {
-        keepYoutubeAliveInBackground();
-      },
-      { passive: true }
-    );
-
+  function bindLifecycleAudioGuard() {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        keepYoutubeAliveInBackground();
-      } else if (shouldKeepYoutubePlaying) {
-        keepYoutubeAliveInBackground();
+        if (typeof window.resumeAudioEngine === 'function') {
+          try {
+            window.resumeAudioEngine();
+          } catch (_) {}
+        }
+        if (typeof window.refreshAudioOutputRoute === 'function') {
+          window.refreshAudioOutputRoute().catch(() => {});
+        }
+      } else if (keepBrowserAlive && window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+        try {
+          window.AndroidBridge.keepBrowserMediaAlive(true);
+        } catch (_) {}
       }
     });
-
-    ensureKeepAliveInterval();
   }
 
   window.BrowserAudioController = {
@@ -480,7 +342,8 @@
         ...state,
         micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
         effectiveJitterSec: computeEffectiveJitterSec(),
-        keepYoutubePlaying: shouldKeepYoutubePlaying
+        mixerVisible,
+        keepBrowserAlive
       };
     },
     getEffectiveJitterSec() {
@@ -489,21 +352,18 @@
     getMicQueueMultiplier() {
       return getMicQueueMultiplier(state.micQueue);
     },
-    setKeepYoutubePlaying(enabled) {
-      shouldKeepYoutubePlaying = Boolean(enabled);
-      if (shouldKeepYoutubePlaying) {
-        ensureKeepAliveInterval();
-        keepYoutubeAliveInBackground();
+    setKeepBrowserAlive(enabled) {
+      keepBrowserAlive = Boolean(enabled);
+      if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+        try {
+          window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive);
+        } catch (_) {}
       }
-      return shouldKeepYoutubePlaying;
+      return keepBrowserAlive;
     },
-    ensureYoutubePlaying() {
-      shouldKeepYoutubePlaying = true;
-      ensureKeepAliveInterval();
-      keepYoutubeAliveInBackground();
-    },
-    setMixerLowered(lowered) {
-      setMixerLowered(lowered);
+    setMixerVisible(visible) {
+      syncNativeMixerVisibility(visible);
+      return mixerVisible;
     },
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
@@ -546,8 +406,7 @@
   function init() {
     syncControlsFromState();
     bindSegmentedControls();
-    bindBackgroundPlaybackGuard();
-    bindMixerTapGestures();
+    bindLifecycleAudioGuard();
     applyToMixerEngine(false);
   }
 
