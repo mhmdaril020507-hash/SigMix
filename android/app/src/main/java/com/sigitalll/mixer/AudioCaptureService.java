@@ -20,6 +20,7 @@ import androidx.core.app.ServiceCompat;
 public class MediaCaptureService extends Service {
 
     private static final String TAG = "MediaCaptureService";
+    public static final String ACTION_START = "com.sigitalll.mixer.action.START_MEDIA_CAPTURE";
     public static final String ACTION_STOP = "com.sigitalll.mixer.action.STOP_MEDIA_CAPTURE";
     public static final String ACTION_MEDIA_STOPPED = "com.sigitalll.mixer.action.MEDIA_CAPTURE_STOPPED";
     private static final String CHANNEL_ID = "MediaCaptureChannel_v2";
@@ -48,7 +49,9 @@ public class MediaCaptureService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent != null ? intent.getAction() : null;
+
+        if (ACTION_STOP.equals(action)) {
             isStopping = true;
             retryHandler.removeCallbacks(retryStartRunnable);
             stopForegroundService();
@@ -179,6 +182,7 @@ public class MediaCaptureService extends Service {
     @Override
     public void onDestroy() {
         isStopping = true;
+        retryHandler.removeCallbacks(retryStartRunnable);
         stopForegroundService();
         super.onDestroy();
     }
