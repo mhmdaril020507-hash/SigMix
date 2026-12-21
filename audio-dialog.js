@@ -50,6 +50,10 @@
     return Number.isFinite(num) && num > 0 ? num : 1;
   }
 
+  function getPadOrCore() {
+    return window.__sigitalllPadCore || window.__sigitalllCore || null;
+  }
+
   function loadConfig() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -143,7 +147,7 @@
   }
 
   function syncModesToCore() {
-    const core = window.__sigitalllPadCore;
+    const core = getPadOrCore();
     if (core && typeof core.applyAudioModesFromController === 'function') {
       try {
         core.applyAudioModesFromController();
@@ -168,22 +172,31 @@
 
     if (window.AndroidBridge && typeof window.AndroidBridge.setAudioBufferConfig === 'function') {
       try {
-        window.AndroidBridge.setAudioBufferConfig(
-          JSON.stringify({
-            transferMs: state.transferMs,
-            queueCount: state.queueCount,
-            bufferMode: state.bufferMode,
-            micQueue: state.micQueue,
-            micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
-            micPreset: state.micPreset,
-            cpuPriority: state.cpuPriority,
-            growAfterDropout: state.growAfterDropout,
-            liveMode: state.liveMode,
-            lightMode: state.lightMode,
-            outputPath: state.outputPath,
-            browserJitterMs: Math.round(effectiveSec * 1000)
-          })
-        );
+        const payload = {
+          transferMs: state.transferMs,
+          queueCount: state.queueCount,
+          bufferMode: state.bufferMode,
+          micQueue: state.micQueue,
+          micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
+          micPreset: state.micPreset,
+          cpuPriority: state.cpuPriority,
+          growAfterDropout: state.growAfterDropout,
+          liveMode: state.liveMode,
+          lightMode: state.lightMode,
+          outputPath: state.outputPath,
+          browserJitterMs: Math.round(effectiveSec * 1000)
+        };
+        if (window.AndroidBridge.setAudioBufferConfig.length >= 5) {
+          window.AndroidBridge.setAudioBufferConfig(
+            state.micQueue,
+            state.transferMs,
+            state.queueCount,
+            state.bufferMode,
+            state.cpuPriority
+          );
+        } else {
+          window.AndroidBridge.setAudioBufferConfig(JSON.stringify(payload));
+        }
       } catch (_) {}
     }
 
@@ -196,7 +209,7 @@
   }
 
   function syncAudioStatusGrid() {
-    const diag = window.__sigitalllPadCore?.getAudioDiagnostics?.();
+    const diag = getPadOrCore()?.getAudioDiagnostics?.();
     if (!diag) return;
 
     const setText = (sel, val) => {
@@ -333,7 +346,7 @@
   }
 
   async function ensureAudioContextReady() {
-    const core = window.__sigitalllPadCore;
+    const core = getPadOrCore();
     let ctx = core?.getContext?.();
 
     if (!ctx || ctx.state === 'closed') {
@@ -342,7 +355,7 @@
         startBtn.click();
         for (let i = 0; i < 10; i++) {
           await new Promise(r => setTimeout(r, 50));
-          ctx = window.__sigitalllPadCore?.getContext?.();
+          ctx = getPadOrCore()?.getContext?.();
           if (ctx && ctx.state !== 'closed') break;
         }
       }
@@ -365,7 +378,7 @@
     setCalibrationStatus('Mengukur stabilitas aliran audio & noise lantai…', false);
 
     try {
-      const core = window.__sigitalllPadCore;
+      const core = getPadOrCore();
       const ctx = await ensureAudioContextReady();
 
       if (!ctx) {
@@ -613,6 +626,7 @@
     const browserSlider = $('#audioBrowserVolumeSlider');
     const browserDbReadout = $('#audioBrowserVolumeReadout');
     const ch3Fader = $('#faderCh3');
+    const core = getPadOrCore();
 
     if (browserSlider && browserSlider.dataset.ch3Bound !== '1') {
       browserSlider.dataset.ch3Bound = '1';
@@ -626,8 +640,8 @@
         if (ch3Fader && Number(ch3Fader.value) !== val) {
           ch3Fader.value = String(val);
           ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
-        } else if (window.__sigitalllPadCore?.applyLevel) {
-          window.__sigitalllPadCore.applyLevel(3, val);
+        } else if (core?.applyLevel) {
+          core.applyLevel(3, val);
         }
       });
     }
