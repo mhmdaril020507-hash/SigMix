@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -39,8 +40,11 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
@@ -76,6 +80,7 @@ public class MainActivity extends BridgeActivity {
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
     private WebView browserWebView;
+    private ScrollView browserHomeView;
     private LinearLayout browserPanel;
     private View splitDivider;
     private View splitDividerContainer;
@@ -107,26 +112,6 @@ public class MainActivity extends BridgeActivity {
     private AudioDeviceCallback audioDeviceCallback;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MixerBridge mixerBridge = new MixerBridge();
-
-    private static final String HOME_HTML =
-            "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-            "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box}" +
-            "h2{font-weight:600;font-size:17px;margin-bottom:14px;color:#f1f3f4}" +
-            ".search-row{display:flex;width:100%;max-width:460px;gap:8px;margin-bottom:18px}" +
-            "input{flex:1;height:40px;border-radius:20px;border:1px solid #3c4043;background:#2b2d31;color:#fff;padding:0 16px;font-size:13px;outline:none}" +
-            "button.go{height:40px;padding:0 18px;border-radius:20px;border:1px solid #484d54;background:#35383e;color:#e8eaed;font-size:13px;font-weight:600;cursor:pointer}" +
-            ".shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%;max-width:460px}" +
-            ".card{background:#2b2d31;border:1px solid #3c4043;border-radius:10px;padding:12px 6px;text-align:center;text-decoration:none;color:#e8eaed;display:flex;flex-direction:column;align-items:center;gap:5px}" +
-            ".card b{font-size:15px;color:#c7fa54}.card span{font-size:11px;color:#bdc1c6}</style></head><body>" +
-            "<h2>Browser Audio → Channel 3</h2>" +
-            "<form class='search-row' onsubmit=\"event.preventDefault();var q=document.getElementById('q').value.trim();if(q){location.href=q.includes('.')&&!q.includes(' ')?(q.startsWith('http')?q:'https://'+q):'https://www.google.com/search?q='+encodeURIComponent(q);}\">" +
-            "<input id='q' placeholder='Cari lagu, karaoke, atau ketik URL...'><button class='go' type='submit'>Buka</button></form>" +
-            "<div class='shortcuts'>" +
-            "<a class='card' href='https://m.youtube.com'><b>▶</b><span>YouTube</span></a>" +
-            "<a class='card' href='https://music.youtube.com'><b>♫</b><span>YT Music</span></a>" +
-            "<a class='card' href='https://soundcloud.com'><b>☁</b><span>SoundCloud</span></a>" +
-            "<a class='card' href='https://www.google.com'><b>G</b><span>Google</span></a>" +
-            "</div></body></html>";
 
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
     @Override
@@ -161,7 +146,7 @@ public class MainActivity extends BridgeActivity {
 
             LinearLayout splitRoot = new LinearLayout(this);
             splitRoot.setOrientation(LinearLayout.VERTICAL);
-            splitRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
+            splitRoot.setBackgroundColor(Color.parseColor("#0c0e11"));
 
             browserPanel = buildBrowserPanel();
             browserPanel.setVisibility(View.VISIBLE);
@@ -175,7 +160,7 @@ public class MainActivity extends BridgeActivity {
             splitDividerContainer.setVisibility(View.VISIBLE);
             splitRoot.addView(splitDividerContainer, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    dp(22)
+                    dp(10)
             ));
 
             mainWebViewContainer = new FrameLayout(this);
@@ -205,6 +190,7 @@ public class MainActivity extends BridgeActivity {
                         capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
                     }
                     initBrowserWebView();
+                    showBrowserHomeView();
                     notifyNativeUsbDevicesChanged();
                 } catch (Exception e) {
                     Log.e(TAG, "Gagal init WebView tertunda", e);
@@ -264,7 +250,7 @@ public class MainActivity extends BridgeActivity {
 
             final String playerHtml =
                     "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                    "<style>body{margin:0;background:#1e2024;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
+                    "<style>body{margin:0;background:#1a1c20;color:#e8eaed;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:16px;box-sizing:border-box;text-align:center}" +
                     ".title{font-size:14px;font-weight:600;margin-bottom:12px;color:#c7fa54;word-break:break-word}" +
                     "audio{width:100%;max-width:440px}</style></head><body>" +
                     "<div class='title'>" + safeTitle + "</div>" +
@@ -273,6 +259,7 @@ public class MainActivity extends BridgeActivity {
 
             runOnUiThreadSafe(() -> {
                 if (browserWebView != null) {
+                    showBrowserWebView();
                     browserWebView.loadDataWithBaseURL("https://home.local", playerHtml, "text/html", "UTF-8", null);
                 }
             });
@@ -336,7 +323,7 @@ public class MainActivity extends BridgeActivity {
 
     private View buildSplitDividerBar() {
         FrameLayout container = new FrameLayout(this);
-        container.setBackgroundColor(Color.TRANSPARENT);
+        container.setBackgroundColor(Color.parseColor("#0d0f12"));
 
         splitDivider = new View(this);
         splitDivider.setClickable(true);
@@ -350,13 +337,13 @@ public class MainActivity extends BridgeActivity {
         View pillHandle = new View(this);
         pillHandle.setClickable(false);
         pillHandle.setFocusable(false);
-        try {
-            pillHandle.setBackground(ContextCompat.getDrawable(this, R.drawable.bg_white_split_bar));
-        } catch (Exception ignored) {
-            pillHandle.setBackgroundColor(Color.WHITE);
-        }
+        GradientDrawable lineDrawable = new GradientDrawable();
+        lineDrawable.setShape(GradientDrawable.RECTANGLE);
+        lineDrawable.setColor(Color.parseColor("#4a4f58"));
+        lineDrawable.setCornerRadius(dp(2));
+        pillHandle.setBackground(lineDrawable);
 
-        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(110), dp(5));
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(dp(96), dp(2));
         pillParams.gravity = Gravity.CENTER;
         container.addView(pillHandle, pillParams);
 
@@ -563,11 +550,15 @@ public class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (browserPanel != null && browserWebView != null
-                        && browserPanel.getVisibility() == View.VISIBLE
-                        && browserWebView.canGoBack()) {
-                    browserWebView.goBack();
-                    return;
+                if (browserPanel != null && browserPanel.getVisibility() == View.VISIBLE) {
+                    if (browserWebView != null && browserWebView.getVisibility() == View.VISIBLE && browserWebView.canGoBack()) {
+                        browserWebView.goBack();
+                        return;
+                    }
+                    if (browserWebView != null && browserWebView.getVisibility() == View.VISIBLE) {
+                        showBrowserHomeView();
+                        return;
+                    }
                 }
                 setEnabled(false);
                 finish();
@@ -616,16 +607,28 @@ public class MainActivity extends BridgeActivity {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private GradientDrawable makePillDrawable(int bgColor, int strokeColor, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(bgColor);
+        d.setCornerRadius(dp((int) radiusDp));
+        if (strokeColor != Color.TRANSPARENT) {
+            d.setStroke(dp(1), strokeColor);
+        }
+        return d;
+    }
+
     private LinearLayout buildBrowserPanel() {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(Color.parseColor("#1f2124"));
+        panel.setBackgroundColor(Color.parseColor("#181a1e"));
         panel.setPadding(0, dp(24), 0, 0);
 
+        // Top toolbar
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackgroundColor(Color.parseColor("#17191c"));
+        toolbar.setBackgroundColor(Color.parseColor("#141619"));
         toolbar.setPadding(dp(4), 0, dp(4), 0);
 
         Button btnBack = makeNavButton("‹", 18f);
@@ -637,14 +640,14 @@ public class MainActivity extends BridgeActivity {
         btnPickFile.setTextColor(Color.parseColor("#c7fa54"));
 
         urlInput = new EditText(this);
-        urlInput.setHint("Cari atau ketik URL...");
-        urlInput.setHintTextColor(Color.parseColor("#9aa0a6"));
+        urlInput.setHint("Cari atau ketik alamat...");
+        urlInput.setHintTextColor(Color.parseColor("#8b9098"));
         urlInput.setTextColor(Color.WHITE);
         urlInput.setTextSize(12f);
         urlInput.setSingleLine(true);
         urlInput.setImeOptions(EditorInfo.IME_ACTION_GO);
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        urlInput.setBackgroundColor(Color.parseColor("#292c30"));
+        urlInput.setBackground(makePillDrawable(Color.parseColor("#24272c"), Color.parseColor("#353941"), 16f));
         urlInput.setPadding(dp(10), 0, dp(10), 0);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             urlInput.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -659,23 +662,23 @@ public class MainActivity extends BridgeActivity {
         Button btnCloseBrowser = makeNavButton("✕", 14f);
         btnCloseBrowser.setTextColor(Color.parseColor("#9aa0a6"));
 
-        toolbar.addView(btnBack, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnForward, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnReload, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnHome, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnPickFile, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        toolbar.addView(btnBack, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnForward, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnReload, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnHome, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnPickFile, new LinearLayout.LayoutParams(dp(34), dp(32)));
 
-        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(0, dp(32), 1f);
+        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(0, dp(30), 1f);
         urlParams.setMargins(dp(4), 0, dp(4), 0);
         toolbar.addView(urlInput, urlParams);
 
-        toolbar.addView(btnDesktopMode, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnToggleSize, new LinearLayout.LayoutParams(dp(30), dp(34)));
-        toolbar.addView(btnCloseBrowser, new LinearLayout.LayoutParams(dp(30), dp(34)));
+        toolbar.addView(btnDesktopMode, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnToggleSize, new LinearLayout.LayoutParams(dp(28), dp(32)));
+        toolbar.addView(btnCloseBrowser, new LinearLayout.LayoutParams(dp(28), dp(32)));
 
         panel.addView(toolbar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(42)
+                dp(40)
         ));
 
         pageProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -686,23 +689,49 @@ public class MainActivity extends BridgeActivity {
                 dp(2)
         ));
 
+        FrameLayout contentStage = new FrameLayout(this);
+        contentStage.setBackgroundColor(Color.parseColor("#181a1e"));
+
+        browserHomeView = buildBrowserHomeView();
+        contentStage.addView(browserHomeView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
         browserWebView = new WebView(this);
-        browserWebView.setBackgroundColor(Color.parseColor("#202124"));
+        browserWebView.setBackgroundColor(Color.parseColor("#181a1e"));
         browserWebView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-        panel.addView(browserWebView, new LinearLayout.LayoutParams(
+        browserWebView.setVisibility(View.GONE);
+        contentStage.addView(browserWebView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        panel.addView(contentStage, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
         ));
 
         btnBack.setOnClickListener(v -> {
-            if (browserWebView != null && browserWebView.canGoBack()) browserWebView.goBack();
+            if (browserWebView != null && browserWebView.getVisibility() == View.VISIBLE && browserWebView.canGoBack()) {
+                browserWebView.goBack();
+            } else {
+                showBrowserHomeView();
+            }
         });
         btnForward.setOnClickListener(v -> {
-            if (browserWebView != null && browserWebView.canGoForward()) browserWebView.goForward();
+            if (browserWebView != null && browserWebView.canGoForward()) {
+                showBrowserWebView();
+                browserWebView.goForward();
+            }
         });
         btnReload.setOnClickListener(v -> {
-            if (browserWebView != null) browserWebView.reload();
+            if (browserWebView != null && browserWebView.getVisibility() == View.VISIBLE) {
+                browserWebView.reload();
+            } else {
+                showBrowserHomeView();
+            }
         });
         btnHome.setOnClickListener(v -> loadHomePage());
 
@@ -721,7 +750,9 @@ public class MainActivity extends BridgeActivity {
                 ws.setUserAgentString(isDesktopMode ? UA_DESKTOP : UA_MOBILE);
                 ws.setUseWideViewPort(isDesktopMode);
                 ws.setLoadWithOverviewMode(isDesktopMode);
-                browserWebView.reload();
+                if (browserWebView.getVisibility() == View.VISIBLE) {
+                    browserWebView.reload();
+                }
             }
         });
 
@@ -741,6 +772,166 @@ public class MainActivity extends BridgeActivity {
         });
 
         return panel;
+    }
+
+    private ScrollView buildBrowserHomeView() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.parseColor("#181a1e"));
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER_HORIZONTAL);
+        container.setPadding(dp(14), dp(10), dp(14), dp(12));
+
+        TextView heading = new TextView(this);
+        heading.setText("Cari atau ketik alamat");
+        heading.setTextColor(Color.parseColor("#e6e8ec"));
+        heading.setTextSize(12f);
+        heading.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        hParams.bottomMargin = dp(8);
+        container.addView(heading, hParams);
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams sRowParams = new LinearLayout.LayoutParams(
+                dp(340),
+                dp(34)
+        );
+        sRowParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+        sRowParams.bottomMargin = dp(10);
+
+        final EditText homeSearchInput = new EditText(this);
+        homeSearchInput.setHint("Cari atau ketik alamat");
+        homeSearchInput.setHintTextColor(Color.parseColor("#7a808a"));
+        homeSearchInput.setTextColor(Color.WHITE);
+        homeSearchInput.setTextSize(11.5f);
+        homeSearchInput.setSingleLine(true);
+        homeSearchInput.setImeOptions(EditorInfo.IME_ACTION_GO);
+        homeSearchInput.setBackground(makePillDrawable(Color.parseColor("#23262b"), Color.parseColor("#343841"), 17f));
+        homeSearchInput.setPadding(dp(12), 0, dp(12), 0);
+
+        Button btnGo = new Button(this);
+        btnGo.setText("Go");
+        btnGo.setAllCaps(false);
+        btnGo.setTextColor(Color.parseColor("#e8eaed"));
+        btnGo.setTextSize(11.5f);
+        btnGo.setBackground(makePillDrawable(Color.parseColor("#2a2e34"), Color.parseColor("#3b4048"), 17f));
+        btnGo.setPadding(0, 0, 0, 0);
+
+        LinearLayout.LayoutParams inParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        inParams.rightMargin = dp(6);
+        searchRow.addView(homeSearchInput, inParams);
+        searchRow.addView(btnGo, new LinearLayout.LayoutParams(dp(46), dp(34)));
+
+        container.addView(searchRow, sRowParams);
+
+        btnGo.setOnClickListener(v -> navigateUrl(homeSearchInput.getText().toString().trim()));
+        homeSearchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                navigateUrl(homeSearchInput.getText().toString().trim());
+                return true;
+            }
+            return false;
+        });
+
+        // Shortcut grid
+        String[][] shortcuts = {
+                {"▶", "YouTube", "https://m.youtube.com"},
+                {"G", "Google", "https://www.google.com"},
+                {"W", "Wikipedia", "https://id.wikipedia.org"},
+                {"♫", "YT Music", "https://music.youtube.com"},
+                {"☁", "SoundCloud", "https://soundcloud.com"},
+                {"♪", "Apple Music", "https://music.apple.com"},
+                {"J", "JOOX", "https://www.joox.com"},
+                {"T", "TikTok", "https://www.tiktok.com"}
+        };
+
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(4);
+        LinearLayout.LayoutParams gParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        gParams.gravity = Gravity.CENTER_HORIZONTAL;
+        gParams.bottomMargin = dp(8);
+
+        for (String[] item : shortcuts) {
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setClickable(true);
+            tile.setFocusable(true);
+            tile.setBackground(makePillDrawable(Color.parseColor("#23262b"), Color.parseColor("#30343c"), 8f));
+            tile.setPadding(dp(4), dp(6), dp(4), dp(6));
+
+            TextView iconTv = new TextView(this);
+            iconTv.setText(item[0]);
+            iconTv.setTextColor(Color.parseColor("#d4d8de"));
+            iconTv.setTextSize(12f);
+            iconTv.setGravity(Gravity.CENTER);
+
+            TextView nameTv = new TextView(this);
+            nameTv.setText(item[1]);
+            nameTv.setTextColor(Color.parseColor("#b8bec7"));
+            nameTv.setTextSize(9.5f);
+            nameTv.setSingleLine(true);
+            nameTv.setGravity(Gravity.CENTER);
+
+            tile.addView(iconTv);
+            tile.addView(nameTv);
+
+            final String targetUrl = item[2];
+            tile.setOnClickListener(v -> navigateUrl(targetUrl));
+
+            GridLayout.LayoutParams tParams = new GridLayout.LayoutParams();
+            tParams.width = dp(66);
+            tParams.height = dp(42);
+            tParams.setMargins(dp(4), dp(4), dp(4), dp(4));
+            grid.addView(tile, tParams);
+        }
+
+        container.addView(grid, gParams);
+
+        TextView noteTv = new TextView(this);
+        noteTv.setText("Pilih pintasan atau ketik URL/kata kunci lalu buka situs untuk masuk ke Channel 3");
+        noteTv.setTextColor(Color.parseColor("#8b9098"));
+        noteTv.setTextSize(9.5f);
+        noteTv.setGravity(Gravity.CENTER);
+        container.addView(noteTv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        scroll.addView(container);
+        return scroll;
+    }
+
+    private void showBrowserHomeView() {
+        if (browserHomeView != null) {
+            browserHomeView.setVisibility(View.VISIBLE);
+        }
+        if (browserWebView != null) {
+            browserWebView.setVisibility(View.GONE);
+        }
+        if (urlInput != null) {
+            urlInput.setText("");
+        }
+    }
+
+    private void showBrowserWebView() {
+        if (browserHomeView != null) {
+            browserHomeView.setVisibility(View.GONE);
+        }
+        if (browserWebView != null) {
+            browserWebView.setVisibility(View.VISIBLE);
+        }
     }
 
     private Button makeNavButton(String label, float textSize) {
@@ -777,6 +968,7 @@ public class MainActivity extends BridgeActivity {
                 if (url == null || url.isEmpty()) return false;
                 if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:blank")) {
                     resetBrowserAudioBridge();
+                    showBrowserWebView();
                     view.loadUrl(url);
                     return true;
                 }
@@ -882,8 +1074,6 @@ public class MainActivity extends BridgeActivity {
                 });
             }
         });
-
-        loadHomePage();
     }
 
     private void resetBrowserAudioBridge() {
@@ -1148,20 +1338,18 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void loadHomePage() {
-        if (browserWebView == null) return;
         resetBrowserAudioBridge();
-
         if (preferredHomeUrl != null && !preferredHomeUrl.equals("home") && preferredHomeUrl.startsWith("http")) {
             navigateUrl(preferredHomeUrl);
             return;
         }
-        if (urlInput != null) urlInput.setText("");
-        browserWebView.loadDataWithBaseURL("https://home.local", HOME_HTML, "text/html", "UTF-8", null);
+        showBrowserHomeView();
     }
 
     private void navigateUrl(String query) {
         if (browserWebView == null || query == null || query.isEmpty()) return;
         try {
+            showBrowserWebView();
             if (query.startsWith("http://") || query.startsWith("https://")) {
                 browserWebView.loadUrl(query);
             } else if (query.contains(".") && !query.contains(" ")) {
@@ -1265,6 +1453,8 @@ public class MainActivity extends BridgeActivity {
                 setBrowserPanelVisible(true);
                 if (url != null && !url.isEmpty()) {
                     navigateUrl(url);
+                } else {
+                    showBrowserHomeView();
                 }
             });
         }
