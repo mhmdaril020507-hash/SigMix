@@ -100,7 +100,10 @@ public class MainActivity extends BridgeActivity {
 
             View originalCapRoot = contentRoot.getChildAt(0);
             ViewGroup.LayoutParams existingParams = originalCapRoot.getLayoutParams();
-            contentRoot.removeView(originalCapRoot);
+            ViewGroup oldParent = (ViewGroup) originalCapRoot.getParent();
+            if (oldParent != null) {
+                oldParent.removeView(originalCapRoot);
+            }
 
             splitVerticalRoot = new LinearLayout(this);
             splitVerticalRoot.setOrientation(LinearLayout.VERTICAL);
@@ -129,10 +132,7 @@ public class MainActivity extends BridgeActivity {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     if (request == null || request.getUrl() == null) return false;
                     String scheme = request.getUrl().getScheme();
-                    if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
-                        return false;
-                    }
-                    return true;
+                    return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
                 }
             });
             browserContainer.addView(browserWebView, new FrameLayout.LayoutParams(
@@ -148,10 +148,10 @@ public class MainActivity extends BridgeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT
             ));
 
-            int initialMixerHeight = getCalculatedMixerHeightPx();
             LinearLayout.LayoutParams mixerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                initialMixerHeight
+                0,
+                0f
             );
             splitVerticalRoot.addView(mainWebViewContainer, mixerParams);
 
@@ -179,6 +179,12 @@ public class MainActivity extends BridgeActivity {
                 v.setPadding(0, statusBars.top, 0, 0);
                 applyVerticalSplitLayout();
                 return insets;
+            });
+
+            splitVerticalRoot.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((bottom - top) != (oldBottom - oldTop)) {
+                    applyVerticalSplitLayout();
+                }
             });
 
             splitVerticalRoot.post(() -> {
@@ -243,7 +249,8 @@ public class MainActivity extends BridgeActivity {
         int totalHeight = splitVerticalRoot != null && splitVerticalRoot.getHeight() > 0
             ? splitVerticalRoot.getHeight()
             : getResources().getDisplayMetrics().heightPixels;
-        int usable = Math.max(200, totalHeight - bottomBarHeightPx);
+        int paddingTop = splitVerticalRoot != null ? splitVerticalRoot.getPaddingTop() : 0;
+        int usable = Math.max(240, totalHeight - paddingTop - bottomBarHeightPx);
         return Math.max(180, Math.round(usable * mixerHeightRatio));
     }
 
@@ -261,39 +268,55 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        browserContainer.setVisibility(browserOpen ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams browserParams = (LinearLayout.LayoutParams) browserContainer.getLayoutParams();
+        LinearLayout.LayoutParams mixerParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
 
-        if (mixerVisibleInWeb) {
-            mainWebViewContainer.setVisibility(View.VISIBLE);
-            LinearLayout.LayoutParams mixerParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
-            if (mixerParams != null) {
-                mixerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                mixerParams.height = browserOpen ? getCalculatedMixerHeightPx() : 0;
-                mixerParams.weight = browserOpen ? 0f : 1f;
-                mainWebViewContainer.setLayoutParams(mixerParams);
-            }
-            LinearLayout.LayoutParams browserParams = (LinearLayout.LayoutParams) browserContainer.getLayoutParams();
-            if (browserParams != null) {
-                browserParams.height = 0;
-                browserParams.weight = 1f;
-                browserContainer.setLayoutParams(browserParams);
-            }
-        } else {
+        if (!mixerVisibleInWeb) {
             mainWebViewContainer.setVisibility(View.GONE);
-            LinearLayout.LayoutParams mixerParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
             if (mixerParams != null) {
                 mixerParams.height = 0;
                 mixerParams.weight = 0f;
                 mainWebViewContainer.setLayoutParams(mixerParams);
             }
-            if (browserOpen) {
-                LinearLayout.LayoutParams browserParams = (LinearLayout.LayoutParams) browserContainer.getLayoutParams();
-                if (browserParams != null) {
-                    browserParams.height = 0;
-                    browserParams.weight = 1f;
-                    browserContainer.setLayoutParams(browserParams);
-                }
+            browserContainer.setVisibility(browserOpen ? View.VISIBLE : View.GONE);
+            if (browserParams != null) {
+                browserParams.height = 0;
+                browserParams.weight = browserOpen ? 1f : 0f;
+                browserContainer.setLayoutParams(browserParams);
             }
+            return;
+        }
+
+        mainWebViewContainer.setVisibility(View.VISIBLE);
+        if (!browserOpen) {
+            browserContainer.setVisibility(View.GONE);
+            if (browserParams != null) {
+                browserParams.height = 0;
+                browserParams.weight = 0f;
+                browserContainer.setLayoutParams(browserParams);
+            }
+            if (mixerParams != null) {
+                mixerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                mixerParams.height = 0;
+                mixerParams.weight = 1f;
+                mainWebViewContainer.setLayoutParams(mixerParams);
+            }
+            return;
+        }
+
+        // Mode split aktif: browser di atas (weight 1f), mixer di bawah dengan tinggi terhitung
+        browserContainer.setVisibility(View.VISIBLE);
+        if (browserParams != null) {
+            browserParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            browserParams.height = 0;
+            browserParams.weight = 1f;
+            browserContainer.setLayoutParams(browserParams);
+        }
+        if (mixerParams != null) {
+            mixerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            mixerParams.height = getCalculatedMixerHeightPx();
+            mixerParams.weight = 0f;
+            mainWebViewContainer.setLayoutParams(mixerParams);
         }
     }
 
@@ -541,7 +564,7 @@ public class MainActivity extends BridgeActivity {
                 pendingWebPermissionRequest = null;
                 try {
                     if (granted) {
-                        req.grant(req.getResources());
+                        req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
                     } else {
                         req.deny();
                     }
@@ -568,7 +591,9 @@ public class MainActivity extends BridgeActivity {
         public void setMixerVisible(boolean visible) {
             runOnUiThreadSafe(() -> {
                 mixerVisibleInWeb = visible;
-                browserOpen = true;
+                if (visible) {
+                    browserOpen = true;
+                }
                 applyVerticalSplitLayout();
             });
         }
@@ -728,6 +753,12 @@ public class MainActivity extends BridgeActivity {
                 audioManager.abandonAudioFocusRequest(audioFocusRequest);
                 audioFocusRequest = null;
             }
+        }
+
+        if (!isChangingConfigurations() && !keepBrowserMediaAlive) {
+            try {
+                stopService(new Intent(this, MediaCaptureService.class));
+            } catch (Exception ignored) {}
         }
 
         super.onDestroy();
