@@ -7,7 +7,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0d0f12"
-    android:fitsSystemWindows="true"
     tools:context=".MainActivity">
 
     <LinearLayout
@@ -56,7 +55,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Beranda browser"
                     android:src="@android:drawable/ic_menu_compass"
-                    android:tint="#c7fa54" />
+                    app:tint="#c7fa54" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserBack"
@@ -66,7 +65,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Kembali ke halaman sebelumnya"
                     android:src="@android:drawable/ic_media_previous"
-                    android:tint="#e6edf3" />
+                    app:tint="#e6edf3" />
 
                 <ImageButton
                     android:id="@+id/btnBrowserReload"
@@ -76,7 +75,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Muat ulang halaman"
                     android:src="@android:drawable/ic_popup_sync"
-                    android:tint="#e6edf3" />
+                    app:tint="#e6edf3" />
 
                 <EditText
                     android:id="@+id/browserUrlInput"
@@ -130,7 +129,7 @@
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Tutup panel browser"
                     android:src="@android:drawable/ic_menu_close_clear_cancel"
-                    android:tint="#ff9b9b" />
+                    app:tint="#ff9b9b" />
             </LinearLayout>
 
             <WebView
@@ -168,7 +167,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:max="100"
-                    android:progress="100" />
+                    android:progress="78" />
 
                 <TextView
                     android:id="@+id/browserVolumeLabel"
