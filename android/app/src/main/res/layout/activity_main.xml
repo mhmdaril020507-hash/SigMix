@@ -17,7 +17,7 @@
         android:orientation="vertical"
         android:background="#0d0f12">
 
-        <!-- Progress bar pemuatan WebView / browser -->
+        <!-- Progress bar pemuatan browser / WebView -->
         <ProgressBar
             android:id="@+id/pageProgressBar"
             style="?android:attr/progressBarStyleHorizontal"
@@ -29,51 +29,15 @@
             android:progressBackgroundTint="#262b33"
             android:visibility="gone" />
 
-        <!-- WebView utama antarmuka mixer digital -->
-        <WebView
-            android:id="@+id/mixerWebView"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="0.58"
-            android:background="#0d0f12"
-            android:overScrollMode="never" />
-
-        <!-- Panel browser split-screen -->
+        <!-- Panel browser di bagian atas (otomatis memenuhi ruang saat mixer disembunyikan) -->
         <LinearLayout
             android:id="@+id/browserSplitContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="0.42"
+            android:layout_weight="0.48"
             android:orientation="vertical"
             android:background="#181c22"
             android:visibility="visible">
-
-            <!-- Pemisah horizontal dengan pil putih untuk drag & double-tap -->
-            <FrameLayout
-                android:id="@+id/splitDividerContainer"
-                android:layout_width="match_parent"
-                android:layout_height="22dp"
-                android:background="@android:color/transparent">
-
-                <View
-                    android:id="@+id/splitDivider"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:contentDescription="Geser batas tinggi panel browser"
-                    android:background="@android:color/transparent" />
-
-                <View
-                    android:id="@+id/splitPillHandle"
-                    android:layout_width="96dp"
-                    android:layout_height="4dp"
-                    android:layout_gravity="center"
-                    android:clickable="false"
-                    android:focusable="false"
-                    android:importantForAccessibility="no"
-                    android:background="@drawable/bg_white_split_bar" />
-            </FrameLayout>
 
             <!-- Toolbar navigasi browser -->
             <LinearLayout
@@ -220,9 +184,45 @@
                     android:textColor="#d0d7de"
                     android:textSize="11sp" />
             </LinearLayout>
+
+            <!-- Pemisah horizontal dengan pil putih untuk drag & double-tap -->
+            <FrameLayout
+                android:id="@+id/splitDividerContainer"
+                android:layout_width="match_parent"
+                android:layout_height="22dp"
+                android:background="#181c22">
+
+                <View
+                    android:id="@+id/splitDivider"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Geser batas tinggi panel browser"
+                    android:background="@android:color/transparent" />
+
+                <View
+                    android:id="@+id/splitPillHandle"
+                    android:layout_width="96dp"
+                    android:layout_height="4dp"
+                    android:layout_gravity="center"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:importantForAccessibility="no"
+                    android:background="@drawable/bg_white_split_bar" />
+            </FrameLayout>
         </LinearLayout>
 
-        <!-- Bar status bawah -->
+        <!-- WebView antarmuka mixer digital di bagian bawah -->
+        <WebView
+            android:id="@+id/mixerWebView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.52"
+            android:background="#0d0f12"
+            android:overScrollMode="never" />
+
+        <!-- Bar status paling bawah -->
         <LinearLayout
             android:id="@+id/bottomStatusBar"
             android:layout_width="match_parent"
