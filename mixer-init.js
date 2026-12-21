@@ -42,6 +42,12 @@
     } catch (_) {}
   }
 
+  function setMixerHiddenAndSync(hidden) {
+    hooks?.setMixerHiddenState?.(Boolean(hidden));
+    syncNativeMixerVisibility();
+    hooks?.syncShortcutPanelState?.();
+  }
+
   function safeStartAudio() {
     if (typeof startAudio !== 'function') return Promise.resolve();
     try {
@@ -305,8 +311,7 @@
     stopPadPlayback?.();
     stopPlayer?.();
     syncPlayerButtons(false);
-    hooks?.setMixerHiddenState?.(false);
-    syncNativeMixerVisibility();
+    setMixerHiddenAndSync(false);
     hooks?.resetShortcutKeyOffset?.();
 
     if (usbState) {
@@ -594,6 +599,13 @@
   });
 
   $('#stopPad')?.addEventListener('click', () => stopPadPlayback?.());
+
+  window.__sigitalllControls = Object.freeze({
+    syncNativeMixerVisibility,
+    setMixerHiddenAndSync,
+    safeStartAudio,
+    syncPlayerButtons
+  });
 
   // --------------------------------------------------
   // BOOTSTRAP, VISIBILITY & CLEANUP
