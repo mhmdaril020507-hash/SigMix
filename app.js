@@ -4,6 +4,28 @@
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 
+  // Hapus/sembunyikan elemen garis/handle pengatur tinggi mixer bila ada di DOM
+  function removeMixerHeightResizers() {
+    const selectors = [
+      '.mixer-height-handle',
+      '.mixer-resize-handle',
+      '.mixer-resizer',
+      '.mixer-split-bar',
+      '.mixer-divider-handle',
+      '[data-mixer-resize]',
+      '[data-resize-mixer]',
+      '#mixerResizeHandle',
+      '#mixerHeightResizer'
+    ];
+    selectors.forEach(sel => {
+      $$(sel).forEach(el => {
+        el.remove();
+      });
+    });
+  }
+
+  removeMixerHeightResizers();
+
   const toast = $('#toast');
   const channels = new Map();
   const activeChannelIds = [1, 2, 3, 4, 6, 11];
@@ -626,7 +648,7 @@
         ? Number((Math.round((clamped - min) / step) * step + min).toFixed(4))
         : clamped;
     const finalVal = Math.min(max, Math.max(min, stepped));
-    const ratio = (finalVal - min) / (max - min || 1); // 0 = bawah, 1 = atas
+    const ratio = (finalVal - min) / (max - min || 1);
     const pct = ratio * 100;
 
     if (faderInput) {
@@ -676,7 +698,7 @@
       const max = Number(slider.max ?? 100);
       const span = max - min || 100;
       const val = Math.max(min, Math.min(max, Number(slider.value ?? defaults[Number(strip.dataset.channel)]?.level ?? 0)));
-      const ratio = (val - min) / span; // 0 = bawah, 1 = atas
+      const ratio = (val - min) / span;
       const travel = getTravelPx(control, cap);
       const topPx = (1 - ratio) * travel;
 
@@ -2061,6 +2083,7 @@
     if (v <= 0) return 0;
     return Math.round(Math.min(100, v * 100));
   }
+
   function pushChannel3ToBrowser(channelLevel) {
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
@@ -2080,7 +2103,6 @@
     }
   }
 
- 
   function applyLevel(number, value) {
     const numVal = Number(value);
     const graph = channels.get(number);
@@ -2251,7 +2273,7 @@
         latency: targetMicLatency
       };
 
-            let stream;
+      let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           audio: audioConstraints
@@ -2281,7 +2303,6 @@
       if (state) {
         state.textContent = track?.label || 'Microphone connected';
       }
-
 
       button?.classList.add('connected');
 
@@ -3181,6 +3202,7 @@
       syncUsbAudioInterface(autoConnect).catch(() => {});
     }, 120);
   }
+
   function pushAudioSettingsToNativeAndController() {
     const targetRate =
       usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
@@ -3228,7 +3250,7 @@
     }
   }
 
-    function applyAudioModesFromController() {
+  function applyAudioModesFromController() {
     const cfg =
       window.BrowserAudioController && typeof window.BrowserAudioController.getConfig === 'function'
         ? window.BrowserAudioController.getConfig()
@@ -3275,7 +3297,6 @@
 
     syncShortcutPanelState();
   }
-
 
   async function applyAudioSettings(options = {}) {
     const devSel = $('#audioDeviceSelect');
@@ -3358,7 +3379,6 @@
     }
   }
 
-  
   function setGuestPowerButtonState(ch, isOn) {
     $$(`.guest-power-btn[data-guest-toggle="${ch}"]`).forEach(btn => {
       btn.classList.toggle('active', Boolean(isOn));
@@ -3721,7 +3741,8 @@
     return true;
   };
 
-      function triggerAutoStartAudio() {
+  function triggerAutoStartAudio() {
+    removeMixerHeightResizers();
     pushAudioSettingsToNativeAndController();
     applyAudioModesFromController();
     ch12Module.autoEnable(false).catch(() => {});
@@ -3827,7 +3848,6 @@
   initInputTargetSelects();
   initBottomDockAndLabels();
   initBottomHideToggle();
-
 
   $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
     if (input.dataset.panBound === '1') return;
@@ -4169,8 +4189,8 @@
     if (context && context.state !== 'closed') {
       context.close().catch(() => {});
     }
-    
   });
+
   function getAudioDiagnostics() {
     const ctx = context;
     const sampleRate =
@@ -4239,6 +4259,4 @@
     applyAudioModesFromController,
     getAudioDiagnostics
   };
-
-
 })();
