@@ -71,7 +71,7 @@
         ...DEFAULT_CONFIG,
         ...parsed,
         transferMs: clampNumber(parsed.transferMs, DEFAULT_CONFIG.transferMs, 0.5, 100),
-        queueCount: clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32),
+        queueCount: Math.round(clampNumber(parsed.queueCount, DEFAULT_CONFIG.queueCount, 1, 32)),
         cpuPriority:
           typeof parsed.cpuPriority === 'string' && parsed.cpuPriority.trim()
             ? parsed.cpuPriority.trim()
@@ -113,25 +113,17 @@
   let mixerVisible = true;
   let keepBrowserAlive = false;
 
-  function syncNativeMixerVisibility(visible) {
-    mixerVisible = Boolean(visible);
-    const shell = $('.app-shell') || document.body;
-    if (shell) {
-      shell.classList.toggle(MIXER_HIDDEN_CLASS, !mixerVisible);
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
-      try {
-        window.AndroidBridge.setMixerVisible(mixerVisible);
-      } catch (_) {}
-    }
-
-    if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
-      try {
-        window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive || !mixerVisible);
-      } catch (_) {}
-    }
-  }
+  // Jalur Web Audio Channel 3 (Browser) untuk PCM masuk & meter
+  let audioCtx = null;
+  let ch3InputGain = null;
+  let ch3FaderGain = null;
+  let ch3Splitter = null;
+  let ch3AnalyserL = null;
+  let ch3AnalyserR = null;
+  let ch3MeterRafId = null;
+  let nextPcmPlayTime = 0;
+  let ch3Muted = false;
+  let ch3FaderLinear = 0.78;
 
   function computeEffectiveJitterSec() {
     const modeMultiplier =
@@ -152,6 +144,149 @@
     return Math.max(state.minJitterSec, Math.min(state.maxJitterSec, Number(target.toFixed(3))));
   }
 
+  function applyCh3Gain() {
+    if (!ch3FaderGain || !audioCtx) return;
+    const effective = ch3Muted ? 0 : ch3FaderLinear;
+    ch3FaderGain.gain.setTargetAtTime(effective, audioCtx.currentTime, 0.01);
+  }
+
+  function readPeakPercent(analyser) {
+    if (!analyser) return 0;
+    const buf = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const norm = Math.abs((buf[i] - 128) / 128);
+      if (norm > peak) peak = norm;
+    }
+    return Math.min(100, Math.round(peak * 100));
+  }
+
+  function startCh3MeterLoop() {
+    if (ch3MeterRafId) cancelAnimationFrame(ch3MeterRafId);
+    const meterL = $('#meter3L');
+    const meterR = $('#meter3R');
+
+    const step = () => {
+      if (meterL) meterL.style.height = readPeakPercent(ch3AnalyserL) + '%';
+      if (meterR) meterR.style.height = readPeakPercent(ch3AnalyserR) + '%';
+      ch3MeterRafId = requestAnimationFrame(step);
+    };
+    ch3MeterRafId = requestAnimationFrame(step);
+  }
+
+  function ensureCh3AudioGraph(sampleRate) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!audioCtx) {
+      audioCtx = new AudioCtx(sampleRate ? { sampleRate } : undefined);
+      ch3InputGain = audioCtx.createGain();
+      ch3FaderGain = audioCtx.createGain();
+      ch3Splitter = audioCtx.createChannelSplitter(2);
+      ch3AnalyserL = audioCtx.createAnalyser();
+      ch3AnalyserR = audioCtx.createAnalyser();
+
+      ch3AnalyserL.fftSize = 256;
+      ch3AnalyserR.fftSize = 256;
+
+      ch3InputGain.connect(ch3FaderGain);
+      ch3FaderGain.connect(audioCtx.destination);
+
+      ch3FaderGain.connect(ch3Splitter);
+      ch3Splitter.connect(ch3AnalyserL, 0);
+      ch3Splitter.connect(ch3AnalyserR, 1);
+
+      applyCh3Gain();
+      startCh3MeterLoop();
+    }
+
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function base64Pcm16ToInt16(base64Str) {
+    const clean = String(base64Str || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const byteLen = binary.length;
+    const sampleCount = Math.floor(byteLen / 2);
+    const out = new Int16Array(sampleCount);
+
+    for (let i = 0; i < sampleCount; i++) {
+      const lo = binary.charCodeAt(i * 2) & 0xff;
+      const hi = binary.charCodeAt(i * 2 + 1) & 0xff;
+      let val = (hi << 8) | lo;
+      if (val >= 0x8000) val -= 0x10000;
+      out[i] = val;
+    }
+    return out;
+  }
+
+  window.pushBrowserPcm = function (base64Audio, sampleRate = 48000, channels = 2) {
+    if (!base64Audio) return;
+    const sr = clampNumber(sampleRate, 48000, 8000, 96000);
+    const ch = Number(channels) === 1 ? 1 : 2;
+
+    const ctx = ensureCh3AudioGraph(sr);
+    if (!ctx || !ch3InputGain) return;
+
+    let pcm16;
+    try {
+      pcm16 = base64Pcm16ToInt16(base64Audio);
+    } catch (_) {
+      return;
+    }
+
+    const frames = Math.floor(pcm16.length / ch);
+    if (frames <= 0) return;
+
+    const buffer = ctx.createBuffer(ch, frames, sr);
+    for (let c = 0; c < ch; c++) {
+      const channelData = buffer.getChannelData(c);
+      for (let i = 0; i < frames; i++) {
+        channelData[i] = pcm16[i * ch + c] / 32768;
+      }
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ch3InputGain);
+
+    const now = ctx.currentTime;
+    const jitterPad = Math.min(0.15, computeEffectiveJitterSec() * 0.25);
+    if (nextPcmPlayTime < now + 0.005) {
+      nextPcmPlayTime = now + Math.max(0.01, jitterPad);
+    }
+    src.start(nextPcmPlayTime);
+    nextPcmPlayTime += buffer.duration;
+  };
+
+  window.softStopBrowserPcm = function () {
+    nextPcmPlayTime = audioCtx ? audioCtx.currentTime : 0;
+  };
+
+  function syncNativeMixerVisibility(visible) {
+    mixerVisible = Boolean(visible);
+    const shell = $('.app-shell') || document.body;
+    if (shell) {
+      shell.classList.toggle(MIXER_HIDDEN_CLASS, !mixerVisible);
+    }
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
+      try {
+        window.AndroidBridge.setMixerVisible(mixerVisible);
+      } catch (_) {}
+    }
+
+    if (window.AndroidBridge && typeof window.AndroidBridge.keepBrowserMediaAlive === 'function') {
+      try {
+        window.AndroidBridge.keepBrowserMediaAlive(keepBrowserAlive || !mixerVisible);
+      } catch (_) {}
+    }
+  }
+
   function applyToMixerEngine(triggerRouteRefresh = false) {
     const effectiveSec = computeEffectiveJitterSec();
 
@@ -167,19 +302,16 @@
       } catch (_) {}
     }
 
+    // Sesuai tanda tangan Java: setAudioBufferConfig(String bufferSize, float transferMs, int queueCount, String bufferMode, String cpuPriority)
     if (window.AndroidBridge && typeof window.AndroidBridge.setAudioBufferConfig === 'function') {
       try {
+        const bufferSizeLabel = `${Math.round(effectiveSec * 1000)}ms`;
         window.AndroidBridge.setAudioBufferConfig(
-          JSON.stringify({
-            transferMs: state.transferMs,
-            queueCount: state.queueCount,
-            bufferMode: state.bufferMode,
-            micQueue: state.micQueue,
-            micQueueMultiplier: getMicQueueMultiplier(state.micQueue),
-            cpuPriority: state.cpuPriority,
-            outputPath: state.outputPath,
-            browserJitterMs: Math.round(effectiveSec * 1000)
-          })
+          bufferSizeLabel,
+          Number(state.transferMs),
+          Math.round(Number(state.queueCount)),
+          String(state.bufferMode),
+          String(state.cpuPriority)
         );
       } catch (_) {}
     }
@@ -247,6 +379,38 @@
     updateDialogReadouts();
   }
 
+  function bindCh3Controls() {
+    const fader = $('#faderCh3');
+    const dbOut = $('#faderDb3');
+    const muteBtn = $('#muteCh3');
+
+    if (fader) {
+      const updateGainFromFader = () => {
+        const val = parseFloat(fader.value);
+        ch3FaderLinear = Number.isFinite(val) ? Math.max(0, Math.min(1, val / 100)) : 0.78;
+        if (dbOut) {
+          if (ch3FaderLinear <= 0.0001) {
+            dbOut.textContent = '-∞ dB';
+          } else {
+            const db = 20 * Math.log10(ch3FaderLinear / 0.78);
+            dbOut.textContent = (db >= 0 ? '+' : '') + db.toFixed(1) + ' dB';
+          }
+        }
+        applyCh3Gain();
+      };
+      fader.addEventListener('input', updateGainFromFader);
+      updateGainFromFader();
+    }
+
+    if (muteBtn) {
+      muteBtn.addEventListener('click', () => {
+        ch3Muted = !ch3Muted;
+        muteBtn.classList.toggle('active', ch3Muted);
+        applyCh3Gain();
+      });
+    }
+  }
+
   function bindSegmentedControls() {
     $$('#audioTransferLengthGroup .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -261,7 +425,7 @@
 
     $$('#audioQueueGroup .seg-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        const parsed = Number(btn.dataset.queue);
+        const parsed = Math.round(Number(btn.dataset.queue));
         if (!Number.isFinite(parsed) || parsed <= 0) return;
         state.queueCount = parsed;
         runtimeJitterBoostSec = 0;
@@ -328,6 +492,9 @@
   function bindLifecycleAudioGuard() {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
         if (typeof window.resumeAudioEngine === 'function') {
           try {
             window.resumeAudioEngine();
@@ -419,6 +586,7 @@
 
   function init() {
     syncControlsFromState();
+    bindCh3Controls();
     bindSegmentedControls();
     bindLifecycleAudioGuard();
     applyToMixerEngine(false);
