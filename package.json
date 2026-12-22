@@ -4,7 +4,7 @@
   "description": "MixAr Digital Console",
   "main": "index.html",
   "scripts": {
-    "build": "bash -c 'shopt -s nullglob; rm -rf www && mkdir -p www && cp -f *.html *.css *.js www/ 2>/dev/null || true; for d in css js src assets audio sounds images; do [ -d \"$d\" ] && cp -rf \"$d\" www/ || true; done; [ -f www/index.html ]'",
+    "build": "bash -c 'shopt -s nullglob; rm -rf www && mkdir -p www && cp -f *.html *.css *.js www/ 2>/dev/null || true; for d in css js src assets audio sounds images; do [ -d \"$d\" ] && cp -rf \"$d\" www/ || true; done; if [ ! -f www/index.html ]; then echo \"Error: www/index.html tidak ditemukan setelah build\" >&2; exit 1; fi'",
     "sync": "npm run build && npx cap sync android",
     "cap:add": "npx cap add android && npm run sync"
   },
