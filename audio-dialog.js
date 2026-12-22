@@ -546,7 +546,7 @@
       btn.addEventListener('click', () => {
         const parsed = Number(btn.dataset.transferMs);
         if (!Number.isFinite(parsed) || parsed <= 0) return;
-        state.transferMs = parsed;
+        state.transferMs = clampNumber(parsed, DEFAULT_CONFIG.transferMs, 0.5, 100);
         runtimeJitterBoostSec = 0;
         syncControlsFromState();
         applyToMixerEngine(false);
@@ -557,7 +557,7 @@
       btn.addEventListener('click', () => {
         const parsed = Number(btn.dataset.queue);
         if (!Number.isFinite(parsed) || parsed <= 0) return;
-        state.queueCount = parsed;
+        state.queueCount = clampNumber(parsed, DEFAULT_CONFIG.queueCount, 1, 32);
         runtimeJitterBoostSec = 0;
         syncControlsFromState();
         applyToMixerEngine(false);
@@ -762,7 +762,7 @@
       return nextEffective;
     },
     resetToDefaults() {
-      Object.assign(state, DEFAULT_CONFIG);
+      Object.assign(state, { ...DEFAULT_CONFIG });
       runtimeJitterBoostSec = 0;
       syncControlsFromState();
       applyToMixerEngine(true);
