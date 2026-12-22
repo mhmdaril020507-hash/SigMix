@@ -224,6 +224,8 @@
   let browserPcmActive = false;
   let browserPcmSources = [];
   let lastBrowserPcmPushAt = 0;
+  let browserPcmPushCount = 0;
+  let lastBrowserPcmInfo = null;
 
   let isSyncingCh3Browser = false;
 
@@ -2493,8 +2495,10 @@
   // --------------------------------------------------
 
   function browserLevelFromChannel3(channelLevel) {
-  return Number(channelLevel) > 0 ? 1.0 : 0;
-}
+    const pct = Math.max(0, Math.min(100, Number(channelLevel) || 0));
+    if (pct <= 0) return 0;
+    return Number(((pct / 100) * 1.5).toFixed(4));
+  }
 
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
@@ -2506,7 +2510,8 @@
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
-      const busGain = browserLevelFromChannel3(nextLevel);
+      const safeLevel = Math.max(0, Math.min(100, Number(channelLevel) || 0));
+      const busGain = browserLevelFromChannel3(safeLevel);
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(busGain);
       } else if (browserInputGain && context && context.state !== 'closed') {
@@ -2514,7 +2519,7 @@
         browserInputGain.gain.setTargetAtTime(busGain, context.currentTime, 0.004);
       }
 
-      const norm01 = Math.max(0, Math.min(1, (Number(channelLevel) || 0) / 100));
+      const norm01 = safeLevel / 100;
       callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], norm01);
     } finally {
       isSyncingCh3Browser = false;
@@ -2820,7 +2825,6 @@
     } catch (_) {}
   }
 
-  // Ganti bagian scheduleDecodedPcm & pushBrowserPcm dengan versi yang lebih ketat pada sinkronisasi waktu
   function scheduleDecodedPcm(int16Samples, rate, chCount) {
     if (!context || context.state !== 'running' || !browserInputGain) {
       return false;
@@ -2844,12 +2848,11 @@
       return true;
     });
 
-    // Jika antrean terlalu jauh ke depan (> 0.6 detik), pangkas agar tidak makin telat
     if (browserPcmNextTime > now + browserPcmJitterTarget + 0.6) {
-  browserPcmSources.forEach(stopBrowserSourceItem);
-  browserPcmSources = [];
-  browserPcmNextTime = now + browserPcmJitterTarget;
-}
+      browserPcmSources.forEach(stopBrowserSourceItem);
+      browserPcmSources = [];
+      browserPcmNextTime = now + browserPcmJitterTarget;
+    }
 
     while (browserPcmSources.length > 24) {
       const oldest = browserPcmSources.shift();
@@ -2919,7 +2922,6 @@
     return true;
   }
 
-
   window.pushBrowserPcm = function (
     pcmData,
     sampleRate = 48000,
@@ -2952,6 +2954,17 @@
     if (!int16Samples || int16Samples.length <= 0) {
       return false;
     }
+
+    browserPcmPushCount += 1;
+    lastBrowserPcmInfo = {
+      rate,
+      chCount,
+      samples: int16Samples.length,
+      ctxState: context?.state || 'none',
+      hasGain: Boolean(browserInputGain),
+      browserSourceLevel,
+      ch3Gain: channels.get(3)?.sum?.gain?.value ?? null
+    };
 
     if (!context || context.state === 'closed' || context.state === 'suspended') {
       startAudio()
@@ -4649,6 +4662,12 @@
   window.__sigitalllPadCore = {
     getContext: () => context,
     getBrowserInputGain: () => browserInputGain,
+    getBrowserPcmStats: () => ({
+      count: browserPcmPushCount,
+      last: lastBrowserPcmInfo,
+      active: browserPcmActive,
+      sources: browserPcmSources.length
+    }),
     startAudio,
     channels,
     applyLevel,
