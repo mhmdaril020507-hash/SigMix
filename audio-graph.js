@@ -12,6 +12,9 @@
   let chorusSendBus = null;
   let browserJitterPresetSec = 0.25;
 
+  let browserPcmQueue = [];
+  let browserPcmTimer = null;
+
   const channels = new Map();
   const streamSourcesByChannel = new Map();
 
@@ -47,9 +50,9 @@
     masterGain.gain.value = faderToGain(82);
     masterGain.connect(audioCtx.destination);
 
-    // Bus Echo
+    // Bus Echo (default 0 agar tidak ada efek tersembunyi saat awal)
     echoSendBus = audioCtx.createGain();
-    echoSendBus.gain.value = 0.25;
+    echoSendBus.gain.value = 0;
     echoDelay = audioCtx.createDelay(2.0);
     echoDelay.delayTime.value = 0.28;
     echoFeedback = audioCtx.createGain();
@@ -60,17 +63,17 @@
     echoFeedback.connect(echoDelay);
     echoDelay.connect(masterGain);
 
-    // Bus Reverb sederhana
+    // Bus Reverb sederhana (default 0)
     reverbSendBus = audioCtx.createGain();
-    reverbSendBus.gain.value = 0.2;
+    reverbSendBus.gain.value = 0;
     const reverbNode = audioCtx.createConvolver();
     reverbNode.buffer = createSimpleImpulse(audioCtx);
     reverbSendBus.connect(reverbNode);
     reverbNode.connect(masterGain);
 
-    // Bus Chorus sederhana
+    // Bus Chorus sederhana (default 0)
     chorusSendBus = audioCtx.createGain();
-    chorusSendBus.gain.value = 0.15;
+    chorusSendBus.gain.value = 0;
     const chorusDelay = audioCtx.createDelay(0.1);
     chorusDelay.delayTime.value = 0.022;
     const chorusLfo = audioCtx.createOscillator();
@@ -111,6 +114,7 @@
       chorusGain.gain.value = initialSends.chorus;
 
       faderGain.gain.value = faderToGain(initialFader);
+
       if (panner) {
         panner.pan.value = Math.max(-1, Math.min(1, initialPan / 100));
         inputGain.connect(faderGain);
@@ -121,13 +125,14 @@
         faderGain.connect(masterGain);
       }
 
-      inputGain.connect(echoGain);
+      // Send efek dipasang SETELAH faderGain agar ikut ter-mute saat channel di-mute
+      faderGain.connect(echoGain);
       echoGain.connect(echoSendBus);
 
-      inputGain.connect(reverbGain);
+      faderGain.connect(reverbGain);
       reverbGain.connect(reverbSendBus);
 
-      inputGain.connect(chorusGain);
+      faderGain.connect(chorusGain);
       chorusGain.connect(chorusSendBus);
 
       channels.set(id, {
@@ -168,7 +173,88 @@
       const targetGain = ch.muted || !audibleBySolo ? 0 : faderToGain(ch.faderValue);
       ch.faderGain.gain.setTargetAtTime(targetGain, now, 0.015);
     });
+
+    const ch3 = channels.get(3);
+    if (ch3 && (ch3.muted || ch3.faderValue <= 0)) {
+      window.softStopBrowserPcm();
+    }
   }
+
+  function drainBrowserPcmQueue() {
+    const ch3 = channels.get(3);
+    if (!audioCtx || !ch3 || ch3.muted || ch3.faderValue <= 0) {
+      browserPcmQueue = [];
+      return;
+    }
+
+    const item = browserPcmQueue.shift();
+    if (!item) return;
+
+    const raw = atob(item.base64);
+    const lenSamples = Math.floor(raw.length / 2);
+    if (lenSamples <= 0) return;
+
+    const int16 = new Int16Array(lenSamples);
+    const view = new DataView(int16.buffer);
+    for (let i = 0; i < lenSamples; i++) {
+      view.setInt16(i * 2, (raw.charCodeAt(i * 2 + 1) << 8) | raw.charCodeAt(i * 2), true);
+    }
+
+    const numCh = item.channels === 2 ? 2 : 1;
+    const frames = Math.floor(lenSamples / numCh);
+    if (frames <= 0) return;
+
+    const audioBuf = audioCtx.createBuffer(numCh, frames, item.sampleRate || 48000);
+    for (let c = 0; c < numCh; c++) {
+      const outData = audioBuf.getChannelData(c);
+      for (let f = 0; f < frames; f++) {
+        outData[f] = int16[f * numCh + c] / 32768;
+      }
+    }
+
+    const src = audioCtx.createBufferSource();
+    src.buffer = audioBuf;
+    src.connect(ch3.inputGain);
+    src.start();
+  }
+
+  window.pushBrowserPcm = function pushBrowserPcm(base64Audio, sampleRate = 48000, channelsCount = 1) {
+    if (!base64Audio) return;
+    window.resumeAudioEngine().then(() => {
+      const ch3 = channels.get(3);
+      if (!ch3 || ch3.muted || ch3.faderValue <= 0) return;
+
+      browserPcmQueue.push({
+        base64: base64Audio,
+        sampleRate,
+        channels: channelsCount
+      });
+
+      if (browserPcmQueue.length > 24) {
+        browserPcmQueue.splice(0, browserPcmQueue.length - 12);
+      }
+
+      if (!browserPcmTimer) {
+        const intervalMs = Math.max(15, Math.min(80, Math.round(browserJitterPresetSec * 120)));
+        browserPcmTimer = setInterval(() => {
+          if (browserPcmQueue.length === 0) {
+            clearInterval(browserPcmTimer);
+            browserPcmTimer = null;
+            return;
+          }
+          drainBrowserPcmQueue();
+        }, intervalMs);
+      }
+    });
+  };
+
+  window.softStopBrowserPcm = function softStopBrowserPcm() {
+    browserPcmQueue = [];
+    if (browserPcmTimer) {
+      clearInterval(browserPcmTimer);
+      browserPcmTimer = null;
+    }
+  };
 
   window.resumeAudioEngine = async function resumeAudioEngine() {
     const ctx = ensureContext();
@@ -283,6 +369,15 @@
         fxName === 'echo' ? ch.echoGain : fxName === 'reverb' ? ch.reverbGain : ch.chorusGain;
       if (targetNode) {
         targetNode.gain.setTargetAtTime(amt, audioCtx.currentTime, 0.015);
+      }
+
+      // Aktifkan bus send utama jika ada minimal satu channel yang mengirim sinyal ke efek tersebut
+      const anySendActive = [...channels.values()].some(c => (c.sends[fxName] || 0) > 0);
+      const busGain =
+        fxName === 'echo' ? echoSendBus : fxName === 'reverb' ? reverbSendBus : chorusSendBus;
+      const defaultBusAmount = fxName === 'echo' ? 0.25 : fxName === 'reverb' ? 0.2 : 0.15;
+      if (busGain) {
+        busGain.gain.setTargetAtTime(anySendActive ? defaultBusAmount : 0, audioCtx.currentTime, 0.015);
       }
     },
     getState() {
