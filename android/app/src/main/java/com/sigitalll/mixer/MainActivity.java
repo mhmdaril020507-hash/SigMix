@@ -275,92 +275,104 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void injectMediaHook(WebView targetView) {
-        if (targetView == null) return;
-        String js = "(function(){" +
-            "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
-            "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
-            "if(!AudioCtx)return;" +
-            "let ctx=null,processor=null,silentGain=null;" +
-            "const connected=new WeakSet();" +
-            "function ensureCtx(){" +
-                "if(!ctx)ctx=new AudioCtx();" +
-                "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
-                "return ctx;" +
+private void injectMediaHook(WebView targetView) {
+    if (targetView == null) return;
+    String js = "(function(){" +
+        "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
+        "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
+        "let ctx=null,processor=null,silentGain=null;" +
+        "const connected=new WeakSet();" +
+        "function forceSilenceDirect(el){" +
+            "if(!el)return;" +
+            "try{el.muted=true;el.volume=0;}catch(_){}" +
+        "}" +
+        "function ensureCtx(){" +
+            "if(!AudioCtx)return null;" +
+            "if(!ctx||ctx.state==='closed')ctx=new AudioCtx();" +
+            "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
+            "return ctx;" +
+        "}" +
+        "function toBase64Int16(f32){" +
+            "const out=new Int16Array(f32.length);" +
+            "for(let i=0;i<f32.length;i++){" +
+                "const s=Math.max(-1,Math.min(1,f32[i]));" +
+                "out[i]=s<0?s*0x8000:s*0x7fff;" +
             "}" +
-            "function toBase64Int16(f32){" +
-                "const out=new Int16Array(f32.length);" +
-                "for(let i=0;i<f32.length;i++){" +
-                    "const s=Math.max(-1,Math.min(1,f32[i]));" +
-                    "out[i]=s<0?s*0x8000:s*0x7fff;" +
-                "}" +
-                "const bytes=new Uint8Array(out.buffer);" +
-                "let bin='';" +
-                "for(let i=0;i<bytes.length;i+=0x8000){" +
-                    "bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));" +
-                "}" +
-                "return btoa(bin);" +
+            "const bytes=new Uint8Array(out.buffer);" +
+            "let bin='';" +
+            "for(let i=0;i<bytes.length;i+=0x8000){" +
+                "bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));" +
             "}" +
-            "function ensureProcessor(ac){" +
-                "if(processor)return processor;" +
-                "processor=ac.createScriptProcessor(2048,1,1);" +
-                "silentGain=ac.createGain();" +
-                "silentGain.gain.value=0;" +
-                "processor.onaudioprocess=(ev)=>{" +
-                    "try{" +
-                        "const ch0=ev.inputBuffer.getChannelData(0);" +
-                        "let peak=0;" +
-                        "for(let i=0;i<ch0.length;i++){const a=Math.abs(ch0[i]);if(a>peak)peak=a;}" +
-                        "if(peak<1e-6)return;" +
-                        "if(window.BrowserCaptureBridge){" +
-                            "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
-                        "}" +
-                    "}catch(_){}" +
-                "};" +
-                "processor.connect(silentGain);" +
-                "silentGain.connect(ac.destination);" +
-                "return processor;" +
-            "}" +
-            "function attachMedia(el){" +
-                "if(!el||connected.has(el))return;" +
+            "return btoa(bin);" +
+        "}" +
+        "function ensureProcessor(ac){" +
+            "if(!ac)return null;" +
+            "if(processor)return processor;" +
+            "processor=ac.createScriptProcessor(2048,1,1);" +
+            "silentGain=ac.createGain();" +
+            "silentGain.gain.value=0;" +
+            "processor.onaudioprocess=(ev)=>{" +
                 "try{" +
-                    "const ac=ensureCtx();" +
-                    "const proc=ensureProcessor(ac);" +
+                    "const ch0=ev.inputBuffer.getChannelData(0);" +
+                    "let peak=0;" +
+                    "for(let i=0;i<ch0.length;i++){const a=Math.abs(ch0[i]);if(a>peak)peak=a;}" +
+                    "if(peak<1e-6)return;" +
+                    "if(window.BrowserCaptureBridge){" +
+                        "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
+                    "}" +
+                "}catch(_){}" +
+            "};" +
+            "processor.connect(silentGain);" +
+            "silentGain.connect(ac.destination);" +
+            "return processor;" +
+        "}" +
+        "function bindSilenceEvents(el){" +
+            "if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
+            "['play','playing','volumechange','loadedmetadata'].forEach(evt=>{" +
+                "el.addEventListener(evt,()=>forceSilenceDirect(el),true);" +
+            "});" +
+            "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
+            "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
+        "}" +
+        "function attachMedia(el){" +
+            "if(!el)return;" +
+            "bindSilenceEvents(el);" +
+            "forceSilenceDirect(el);" +
+            "if(connected.has(el))return;" +
+            "try{" +
+                "const ac=ensureCtx();" +
+                "const proc=ensureProcessor(ac);" +
+                "if(ac&&proc){" +
                     "const src=ac.createMediaElementSource(el);" +
                     "src.connect(proc);" +
-                    "el.muted=true;" +
                     "connected.add(el);" +
-                    "el.addEventListener('play',()=>{ensureCtx();el.muted=true;});" +
-                    "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
-                    "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
-                "}catch(err){" +
-                    "console.warn('attachMedia gagal:',err);" +
+                "}" +
+            "}catch(_){}" +
+        "}" +
+        "const origPlay=HTMLMediaElement.prototype.play;" +
+        "if(origPlay){" +
+            "HTMLMediaElement.prototype.play=function(){" +
+                "attachMedia(this);" +
+                "ensureCtx();" +
+                "return origPlay.apply(this,arguments);" +
+            "};" +
+        "}" +
+        "function scanMedia(){" +
+            "document.querySelectorAll('audio,video').forEach(attachMedia);" +
+        "}" +
+        "scanMedia();" +
+        "setInterval(scanMedia,500);" +
+        "new MutationObserver((muts)=>{" +
+            "for(const m of muts){" +
+                "for(const n of m.addedNodes){" +
+                    "if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
+                    "else if(n.querySelectorAll)n.querySelectorAll('audio,video').forEach(attachMedia);" +
                 "}" +
             "}" +
-            "const origPlay=HTMLMediaElement.prototype.play;" +
-            "if(origPlay){" +
-                "HTMLMediaElement.prototype.play=function(){" +
-                    "attachMedia(this);" +
-                    "ensureCtx();" +
-                    "return origPlay.apply(this,arguments);" +
-                "};" +
-            "}" +
-            "function scanMedia(){" +
-                "document.querySelectorAll('audio,video').forEach(attachMedia);" +
-            "}" +
-            "scanMedia();" +
-            "setInterval(scanMedia,1500);" +
-            "new MutationObserver((muts)=>{" +
-                "for(const m of muts){" +
-                    "for(const n of m.addedNodes){" +
-                        "if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
-                        "else if(n.querySelectorAll)n.querySelectorAll('audio,video').forEach(attachMedia);" +
-                    "}" +
-                "}" +
-            "}).observe(document.documentElement||document.body,{childList:true,subtree:true});" +
-        "})();";
-        targetView.evaluateJavascript(js, null);
-    }
+        "}).observe(document.documentElement||document.body,{childList:true,subtree:true});" +
+    "})();";
+    targetView.evaluateJavascript(js, null);
+}
 
     private int getCalculatedMixerHeightPx() {
         int totalHeight = splitVerticalRoot != null && splitVerticalRoot.getHeight() > 0
