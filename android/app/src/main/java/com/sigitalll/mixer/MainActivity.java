@@ -130,7 +130,6 @@ public class MainActivity extends BridgeActivity {
             bSettings.setUseWideViewPort(true);
             browserWebView.addJavascriptInterface(browserCaptureBridge, "BrowserCaptureBridge");
 
-            // Ditambahkan: WebChromeClient juga dipasang pada browserWebView
             browserWebView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onPermissionRequest(final PermissionRequest request) {
@@ -265,14 +264,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // Diubah: helper ensureCtx() dipakai saat attachMedia dan saat event 'play'
     private void injectMediaHook(WebView targetView) {
         if (targetView == null) return;
         String js = "(function(){" +
             "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
             "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
             "if(!AudioCtx)return;" +
-            "let ctx=null,processor=null,connected=new WeakSet();" +
+            "let ctx=null,processor=null,silentGain=null,connected=new WeakSet();" +
             "function ensureCtx(){" +
                 "if(!ctx)ctx=new AudioCtx();" +
                 "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
@@ -298,13 +296,16 @@ public class MainActivity extends BridgeActivity {
                     "const src=ac.createMediaElementSource(el);" +
                     "if(!processor){" +
                         "processor=ac.createScriptProcessor(2048,1,1);" +
+                        "silentGain=ac.createGain();" +
+                        "silentGain.gain.value=0;" +
                         "processor.onaudioprocess=(ev)=>{" +
                             "const ch0=ev.inputBuffer.getChannelData(0);" +
                             "if(window.BrowserCaptureBridge){" +
                                 "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
                             "}" +
                         "};" +
-                        "processor.connect(ac.destination);" +
+                        "processor.connect(silentGain);" +
+                        "silentGain.connect(ac.destination);" +
                     "}" +
                     "src.connect(processor);" +
                     "src.connect(ac.destination);" +
