@@ -269,6 +269,7 @@
 
         if (n === 5) {
           masterOutputGain?.();
+          window.MixerAudioGraph?.setChannelToggle?.(n, button.dataset.toggle, isNowActive);
           hooks?.syncShortcutPanelState?.();
           return;
         }
@@ -279,6 +280,7 @@
           else graph.solo = isNowActive;
           refreshChannelGains?.();
         }
+        window.MixerAudioGraph?.setChannelToggle?.(n, button.dataset.toggle, isNowActive);
         hooks?.syncShortcutPanelState?.();
       });
     });
@@ -673,6 +675,7 @@
     const usbState = hooks?.getUsbState?.();
     if (usbState?.refreshTimer) clearTimeout(usbState.refreshTimer);
     hooks?.closeBottomLabelEditor?.();
+    window.softStopBrowserPcm?.();
     window.stopBrowserPcm?.();
     stopPadPlayback?.();
     hooks?.disconnectUsbInterfaceGraph?.();
