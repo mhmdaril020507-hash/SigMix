@@ -307,13 +307,15 @@ public class MainActivity extends BridgeActivity {
                 "silentGain=ac.createGain();" +
                 "silentGain.gain.value=0;" +
                 "processor.onaudioprocess=(ev)=>{" +
-                    "const ch0=ev.inputBuffer.getChannelData(0);" +
-                    "let peak=0;" +
-                    "for(let i=0;i<ch0.length;i++){const a=Math.abs(ch0[i]);if(a>peak)peak=a;}" +
-                    "if(peak<1e-6)return;" +
-                    "if(window.BrowserCaptureBridge){" +
-                        "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
-                    "}" +
+                    "try{" +
+                        "const ch0=ev.inputBuffer.getChannelData(0);" +
+                        "let peak=0;" +
+                        "for(let i=0;i<ch0.length;i++){const a=Math.abs(ch0[i]);if(a>peak)peak=a;}" +
+                        "if(peak<1e-6)return;" +
+                        "if(window.BrowserCaptureBridge){" +
+                            "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
+                        "}" +
+                    "}catch(_){}" +
                 "};" +
                 "processor.connect(silentGain);" +
                 "silentGain.connect(ac.destination);" +
@@ -326,8 +328,9 @@ public class MainActivity extends BridgeActivity {
                     "const proc=ensureProcessor(ac);" +
                     "const src=ac.createMediaElementSource(el);" +
                     "src.connect(proc);" +
+                    "el.muted=true;" +
                     "connected.add(el);" +
-                    "el.addEventListener('play',()=>ensureCtx());" +
+                    "el.addEventListener('play',()=>{ensureCtx();el.muted=true;});" +
                     "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                     "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                 "}catch(err){" +
