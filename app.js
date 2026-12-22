@@ -219,7 +219,7 @@
   let padRafId = 0;
 
   let browserInputGain = null;
-  let browserSourceLevel = 1.5;
+  let browserSourceLevel = 1.0;
   let browserPcmNextTime = 0;
   let browserPcmActive = false;
   let browserPcmSources = [];
@@ -2493,10 +2493,8 @@
   // --------------------------------------------------
 
   function browserLevelFromChannel3(channelLevel) {
-    const n = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-    if (n <= 0) return 0;
-    return Math.max(0.05, Math.min(1.5, (n / 100) * 1.5));
-  }
+  return Number(channelLevel) > 0 ? 1.0 : 0;
+}
 
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
@@ -2508,7 +2506,7 @@
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
-      const busGain = browserLevelFromChannel3(channelLevel);
+      const busGain = browserLevelFromChannel3(nextLevel);
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(busGain);
       } else if (browserInputGain && context && context.state !== 'closed') {
@@ -2847,11 +2845,11 @@
     });
 
     // Jika antrean terlalu jauh ke depan (> 0.6 detik), pangkas agar tidak makin telat
-    if (browserPcmNextTime > now + 0.6) {
-      browserPcmSources.forEach(stopBrowserSourceItem);
-      browserPcmSources = [];
-      browserPcmNextTime = now + Math.min(0.12, browserPcmJitterTarget);
-    }
+    if (browserPcmNextTime > now + browserPcmJitterTarget + 0.6) {
+  browserPcmSources.forEach(stopBrowserSourceItem);
+  browserPcmSources = [];
+  browserPcmNextTime = now + browserPcmJitterTarget;
+}
 
     while (browserPcmSources.length > 24) {
       const oldest = browserPcmSources.shift();
@@ -2893,7 +2891,7 @@
         window.BrowserAudioController.onStreamUnderrun();
       }
 
-      scheduledStart = now + Math.min(0.15, browserPcmJitterTarget);
+      scheduledStart = now + browserPcmJitterTarget;
     } else {
       scheduledStart = browserPcmNextTime;
     }
