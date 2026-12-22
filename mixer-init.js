@@ -80,6 +80,40 @@
     }
   }
 
+  async function togglePlayerPlayback() {
+    if (!player) return;
+    if (!player.src) {
+      notify?.('Pilih file audio terlebih dahulu.');
+      $('#audioFile')?.click();
+      return;
+    }
+
+    if (!core.getContext?.()) await safeStartAudio();
+    else ensurePlayerConnected?.();
+
+    try {
+      const playerState = $('#playerState');
+      if (player.paused) {
+        await player.play();
+        syncPlayerButtons(true);
+        if (playerState) playerState.textContent = 'PLAYING';
+      } else {
+        player.pause();
+        syncPlayerButtons(false);
+        if (playerState) playerState.textContent = 'PAUSED';
+      }
+    } catch (error) {
+      console.error(error);
+      syncPlayerButtons(false);
+      notify?.('Audio tidak dapat diputar. Periksa format file.');
+    }
+  }
+
+  function handleStopPlayer() {
+    stopPlayer?.();
+    syncPlayerButtons(false);
+  }
+
   function resumeContextIfSuspended() {
     const context = core.getContext?.();
     if (context && context.state === 'suspended') {
@@ -313,8 +347,7 @@
   $('#resetButton')?.addEventListener('click', () => {
     const usbState = hooks?.getUsbState?.();
     stopPadPlayback?.();
-    stopPlayer?.();
-    syncPlayerButtons(false);
+    handleStopPlayer();
     setMixerHiddenAndSync(false);
     hooks?.resetShortcutKeyOffset?.();
 
@@ -433,39 +466,16 @@
     notify?.(`${file.name} berhasil dimuat ke player (Channel 4).`);
   });
 
-  $('#playPlayer')?.addEventListener('click', async () => {
-    if (!player) return;
-    if (!player.src) {
-      notify?.('Pilih file audio terlebih dahulu.');
-      $('#audioFile')?.click();
-      return;
-    }
-
-    if (!core.getContext?.()) await safeStartAudio();
-    else ensurePlayerConnected?.();
-
-    try {
-      const playerState = $('#playerState');
-      if (player.paused) {
-        await player.play();
-        syncPlayerButtons(true);
-        if (playerState) playerState.textContent = 'PLAYING';
-      } else {
-        player.pause();
-        syncPlayerButtons(false);
-        if (playerState) playerState.textContent = 'PAUSED';
-      }
-    } catch (error) {
-      console.error(error);
-      syncPlayerButtons(false);
-      notify?.('Audio tidak dapat diputar. Periksa format file.');
-    }
+  $('#playPlayer')?.addEventListener('click', () => {
+    void togglePlayerPlayback();
   });
 
-  $('#stopPlayer')?.addEventListener('click', () => {
-    stopPlayer?.();
-    syncPlayerButtons(false);
+  $('#togglePlayAudioBtn')?.addEventListener('click', () => {
+    void togglePlayerPlayback();
   });
+
+  $('#stopPlayer')?.addEventListener('click', handleStopPlayer);
+  $('#stopPlayAudioBtn')?.addEventListener('click', handleStopPlayer);
 
   if (player) {
     player.addEventListener('play', () => {
