@@ -527,6 +527,7 @@ jobs:
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
+          import android.util.Base64;
           import android.util.Log;
           import android.view.MotionEvent;
           import android.view.View;
@@ -559,6 +560,8 @@ jobs:
           import org.json.JSONObject;
 
           import java.net.URLEncoder;
+          import java.nio.ByteBuffer;
+          import java.nio.ByteOrder;
           import java.util.HashSet;
           import java.util.Locale;
           import java.util.Set;
@@ -570,6 +573,7 @@ jobs:
               private static final String KEY_CANCELED_USB = "canceled_usb_devices";
               private static final String DEFAULT_HOME_URL = "https://m.youtube.com";
               private static final int REQ_AUDIO_PERMISSION = 1001;
+              private static final int REQ_NOTIF_PERMISSION = 1002;
 
               private FrameLayout mixerSlotContainer;
               private LinearLayout browserSplitContainer;
@@ -598,6 +602,49 @@ jobs:
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private final MixerBridge mixerBridge = new MixerBridge();
 
+              private static final String BROWSER_PCM_HOOK_JS =
+                  "(function(){" +
+                  "if(window.__sigmixBrowserHookInstalled)return;window.__sigmixBrowserHookInstalled=true;" +
+                  "const hookedMedia=new WeakSet();let tapCtx=null;" +
+                  "function ensureTapCtx(){if(tapCtx&&tapCtx.state!=='closed')return tapCtx;" +
+                  "const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;" +
+                  "tapCtx=new AC();return tapCtx;}" +
+                  "function attachMediaElement(el){" +
+                  "if(!el||hookedMedia.has(el))return;hookedMedia.add(el);" +
+                  "try{" +
+                  "el.crossOrigin='anonymous';" +
+                  "const ctx=ensureTapCtx();if(!ctx)return;" +
+                  "if(ctx.state==='suspended'){ctx.resume().catch(()=>{});}" +
+                  "const src=ctx.createMediaElementSource(el);" +
+                  "const proc=ctx.createScriptProcessor(2048,2,2);" +
+                  "const silence=ctx.createGain();silence.gain.value=0;" +
+                  "proc.onaudioprocess=function(ev){" +
+                  "if(el.paused||el.muted)return;" +
+                  "const ch0=ev.inputBuffer.getChannelData(0);" +
+                  "const ch1=ev.inputBuffer.numberOfChannels>1?ev.inputBuffer.getChannelData(1):ch0;" +
+                  "const len=ch0.length;const pcm=new Int16Array(len*2);" +
+                  "for(let i=0;i<len;i++){" +
+                  "const s0=Math.max(-1,Math.min(1,ch0[i]||0));" +
+                  "const s1=Math.max(-1,Math.min(1,ch1[i]||0));" +
+                  "pcm[i*2]=s0<0?s0*32768:s0*32767;" +
+                  "pcm[i*2+1]=s1<0?s1*32768:s1*32767;}" +
+                  "const bytes=new Uint8Array(pcm.buffer);let bin='';" +
+                  "const step=0x8000;for(let j=0;j<bytes.length;j+=step){" +
+                  "bin+=String.fromCharCode.apply(null,bytes.subarray(j,j+step));}" +
+                  "if(window.SigMixBrowserBridge&&typeof window.SigMixBrowserBridge.onBrowserPcm==='function'){" +
+                  "window.SigMixBrowserBridge.onBrowserPcm(btoa(bin),ctx.sampleRate,2);}" +
+                  "};" +
+                  "src.connect(proc);proc.connect(silence);silence.connect(ctx.destination);" +
+                  "src.connect(ctx.destination);" +
+                  "}catch(_){}" +
+                  "}" +
+                  "function scanAll(){document.querySelectorAll('audio,video').forEach(attachMediaElement);}" +
+                  "const obs=new MutationObserver(()=>scanAll());" +
+                  "if(document.documentElement){obs.observe(document.documentElement,{childList:true,subtree:true});}" +
+                  "document.addEventListener('play',e=>{if(e.target)attachMediaElement(e.target);},true);" +
+                  "setInterval(scanAll,1500);scanAll();" +
+                  "})();";
+
               @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -607,6 +654,7 @@ jobs:
 
                   setupAudioSystem();
                   setupBackNavigation();
+                  ensureNotificationPermissionIfNeeded();
 
                   try {
                       ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
@@ -669,6 +717,19 @@ jobs:
                   }
               }
 
+              private void ensureNotificationPermissionIfNeeded() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(
+                              this,
+                              new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                              REQ_NOTIF_PERMISSION
+                          );
+                      }
+                  }
+              }
+
               @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
               private void setupBrowserViews() {
                   if (browserWebView != null) {
@@ -678,6 +739,14 @@ jobs:
                       ws.setMediaPlaybackRequiresUserGesture(false);
                       ws.setLoadWithOverviewMode(true);
                       ws.setUseWideViewPort(true);
+
+                      browserWebView.addJavascriptInterface(new Object() {
+                          @JavascriptInterface
+                          public void onBrowserPcm(String base64Audio, int sampleRate, int channels) {
+                              if (base64Audio == null || base64Audio.isEmpty()) return;
+                              mixerBridge.forwardBrowserPcm(base64Audio, sampleRate, channels);
+                          }
+                      }, "SigMixBrowserBridge");
 
                       browserWebView.setWebViewClient(new WebViewClient() {
                           @Override
@@ -692,6 +761,9 @@ jobs:
                               if (browserUrlInput != null && url != null && !browserUrlInput.hasFocus()) {
                                   browserUrlInput.setText(url);
                               }
+                              if (view != null) {
+                                  view.evaluateJavascript(BROWSER_PCM_HOOK_JS, null);
+                              }
                           }
                       });
 
@@ -705,6 +777,9 @@ jobs:
                               } else {
                                   pageProgressBar.setProgress(100);
                                   pageProgressBar.setVisibility(View.GONE);
+                              }
+                              if (view != null && newProgress >= 35) {
+                                  view.evaluateJavascript(BROWSER_PCM_HOOK_JS, null);
                               }
                           }
 
