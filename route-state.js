@@ -756,6 +756,7 @@
           const graph = core.channels.get(ch);
           graph.mute = !graph.mute;
           core.refreshChannelGains?.();
+          window.MixerAudioGraph?.setChannelToggle?.(ch, 'mute', graph.mute);
         }
         syncShortcutPanelState();
       });
@@ -812,6 +813,7 @@
         if (!input) return;
         const nextVal = Number(input.value) > 0 ? 0 : 45;
         core?.applyEffect?.(input, nextVal);
+        window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, nextVal);
         syncShortcutPanelState();
       });
     });
@@ -830,7 +832,11 @@
           const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
           return inp ? Number(inp.value) > 0 : false;
         });
-        core?.applyFxToRoute?.(fxKey, isAnyOn ? 0 : 45, null);
+        const nextVal = isAnyOn ? 0 : 45;
+        core?.applyFxToRoute?.(fxKey, nextVal, null);
+        routeTargets.forEach(ch => {
+          window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, nextVal);
+        });
       });
     });
 
@@ -868,7 +874,14 @@
     if (clearFxBtn && clearFxBtn.dataset.bound !== '1') {
       clearFxBtn.dataset.bound = '1';
       clearFxBtn.addEventListener('click', () => {
-        $$('[data-fx]').forEach(input => core?.applyEffect?.(input, 0));
+        $$('[data-fx]').forEach(input => {
+          core?.applyEffect?.(input, 0);
+          const ch = Number(input.dataset.channel);
+          const fxKey = input.dataset.fx;
+          if (ch && fxKey) {
+            window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, 0);
+          }
+        });
         syncShortcutPanelState();
         notify('Semua efek dimatikan.');
       });
