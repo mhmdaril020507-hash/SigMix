@@ -13,6 +13,7 @@
   let browserJitterPresetSec = 0.25;
 
   const channels = new Map();
+  const streamSourcesByChannel = new Map();
 
   function faderToGain(valuePct) {
     const pct = Math.max(0, Math.min(100, Number(valuePct) || 0));
@@ -204,9 +205,10 @@
       const ch = channels.get(Number(channelId));
       if (!ctx || !ch) return null;
 
-      if (!mediaEl.__sigitalllSourceNode) {
+      if (!mediaEl.__sigitalllSourceNode || mediaEl.__sigitalllSourceCtx !== ctx) {
         try {
           mediaEl.__sigitalllSourceNode = ctx.createMediaElementSource(mediaEl);
+          mediaEl.__sigitalllSourceCtx = ctx;
         } catch (_) {
           return ch;
         }
@@ -222,11 +224,20 @@
     async connectStream(channelId, stream) {
       if (!stream) return null;
       const ctx = await window.resumeAudioEngine();
-      const ch = channels.get(Number(channelId));
+      const chId = Number(channelId);
+      const ch = channels.get(chId);
       if (!ctx || !ch) return null;
+
+      const prevSrc = streamSourcesByChannel.get(chId);
+      if (prevSrc) {
+        try {
+          prevSrc.disconnect();
+        } catch (_) {}
+      }
 
       const src = ctx.createMediaStreamSource(stream);
       src.connect(ch.inputGain);
+      streamSourcesByChannel.set(chId, src);
       return src;
     },
     setChannelFader(channelId, valuePct) {
