@@ -20,6 +20,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -135,6 +136,16 @@ public class MainActivity extends BridgeActivity {
                 public void onPermissionRequest(final PermissionRequest request) {
                     if (request == null) return;
                     runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
+                }
+
+                @Override
+                public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+                    if (consoleMessage != null) {
+                        Log.d(TAG, "BrowserWebView [" + consoleMessage.messageLevel() + "]: "
+                            + consoleMessage.message() + " (" + consoleMessage.sourceId()
+                            + ":" + consoleMessage.lineNumber() + ")");
+                    }
+                    return super.onConsoleMessage(consoleMessage);
                 }
             });
 
@@ -270,7 +281,8 @@ public class MainActivity extends BridgeActivity {
             "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
             "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
             "if(!AudioCtx)return;" +
-            "let ctx=null,processor=null,silentGain=null,connected=new WeakSet();" +
+            "let ctx=null,processor=null,silentGain=null;" +
+            "const hooked=new WeakSet();" +
             "function ensureCtx(){" +
                 "if(!ctx)ctx=new AudioCtx();" +
                 "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
@@ -279,7 +291,7 @@ public class MainActivity extends BridgeActivity {
             "function toBase64Int16(f32){" +
                 "const out=new Int16Array(f32.length);" +
                 "for(let i=0;i<f32.length;i++){" +
-                    "let s=Math.max(-1,Math.min(1,f32[i]));" +
+                    "const s=Math.max(-1,Math.min(1,f32[i]));" +
                     "out[i]=s<0?s*0x8000:s*0x7fff;" +
                 "}" +
                 "const bytes=new Uint8Array(out.buffer);" +
@@ -289,27 +301,32 @@ public class MainActivity extends BridgeActivity {
                 "}" +
                 "return btoa(bin);" +
             "}" +
+            "function ensureProcessor(ac){" +
+                "if(processor)return processor;" +
+                "processor=ac.createScriptProcessor(2048,1,1);" +
+                "silentGain=ac.createGain();" +
+                "silentGain.gain.value=0;" +
+                "processor.onaudioprocess=(ev)=>{" +
+                    "const ch0=ev.inputBuffer.getChannelData(0);" +
+                    "let peak=0;" +
+                    "for(let i=0;i<ch0.length;i++){const a=Math.abs(ch0[i]);if(a>peak)peak=a;}" +
+                    "if(peak<1e-6)return;" +
+                    "if(window.BrowserCaptureBridge){" +
+                        "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
+                    "}" +
+                "};" +
+                "processor.connect(silentGain);" +
+                "silentGain.connect(ac.destination);" +
+                "return processor;" +
+            "}" +
             "function attachMedia(el){" +
-                "if(!el||connected.has(el))return;" +
+                "if(!el||hooked.has(el))return;" +
                 "try{" +
                     "const ac=ensureCtx();" +
+                    "const proc=ensureProcessor(ac);" +
                     "const src=ac.createMediaElementSource(el);" +
-                    "if(!processor){" +
-                        "processor=ac.createScriptProcessor(2048,1,1);" +
-                        "silentGain=ac.createGain();" +
-                        "silentGain.gain.value=0;" +
-                        "processor.onaudioprocess=(ev)=>{" +
-                            "const ch0=ev.inputBuffer.getChannelData(0);" +
-                            "if(window.BrowserCaptureBridge){" +
-                                "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ch0),Math.round(ac.sampleRate),1);" +
-                            "}" +
-                        "};" +
-                        "processor.connect(silentGain);" +
-                        "silentGain.connect(ac.destination);" +
-                    "}" +
-                    "src.connect(processor);" +
-                    "src.connect(ac.destination);" +
-                    "connected.add(el);" +
+                    "src.connect(proc);" +
+                    "hooked.add(el);" +
                     "el.addEventListener('play',()=>ensureCtx());" +
                     "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                     "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
@@ -317,7 +334,19 @@ public class MainActivity extends BridgeActivity {
                     "console.warn('attachMedia gagal:',err);" +
                 "}" +
             "}" +
-            "document.querySelectorAll('audio,video').forEach(attachMedia);" +
+            "const origPlay=HTMLMediaElement.prototype.play;" +
+            "if(origPlay){" +
+                "HTMLMediaElement.prototype.play=function(){" +
+                    "attachMedia(this);" +
+                    "ensureCtx();" +
+                    "return origPlay.apply(this,arguments);" +
+                "};" +
+            "}" +
+            "function scanMedia(){" +
+                "document.querySelectorAll('audio,video').forEach(attachMedia);" +
+            "}" +
+            "scanMedia();" +
+            "setInterval(scanMedia,1500);" +
             "new MutationObserver((muts)=>{" +
                 "for(const m of muts){" +
                     "for(const n of m.addedNodes){" +
