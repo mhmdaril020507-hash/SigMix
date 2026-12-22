@@ -282,7 +282,7 @@ public class MainActivity extends BridgeActivity {
             "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
             "if(!AudioCtx)return;" +
             "let ctx=null,processor=null,silentGain=null;" +
-            "const hooked=new WeakSet();" +
+            "const connected=new WeakSet();" +
             "function ensureCtx(){" +
                 "if(!ctx)ctx=new AudioCtx();" +
                 "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
@@ -320,13 +320,13 @@ public class MainActivity extends BridgeActivity {
                 "return processor;" +
             "}" +
             "function attachMedia(el){" +
-                "if(!el||hooked.has(el))return;" +
+                "if(!el||connected.has(el))return;" +
                 "try{" +
                     "const ac=ensureCtx();" +
                     "const proc=ensureProcessor(ac);" +
                     "const src=ac.createMediaElementSource(el);" +
                     "src.connect(proc);" +
-                    "hooked.add(el);" +
+                    "connected.add(el);" +
                     "el.addEventListener('play',()=>ensureCtx());" +
                     "el.addEventListener('pause',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
                     "el.addEventListener('ended',()=>window.BrowserCaptureBridge&&window.BrowserCaptureBridge.onMediaPausedOrEnded());" +
