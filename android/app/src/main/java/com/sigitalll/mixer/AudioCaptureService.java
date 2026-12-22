@@ -53,7 +53,7 @@ public class MediaCaptureService extends Service {
 
         if (ACTION_STOP.equals(action)) {
             isStopping = true;
-            retryHandler.removeCallbacks(retryStartRunnable);
+            retryHandler.removeCallbacksAndMessages(null);
             stopForegroundService();
             notifyAppStopped();
             stopSelfResult(startId);
@@ -182,7 +182,7 @@ public class MediaCaptureService extends Service {
     @Override
     public void onDestroy() {
         isStopping = true;
-        retryHandler.removeCallbacks(retryStartRunnable);
+        retryHandler.removeCallbacksAndMessages(null);
         stopForegroundService();
         super.onDestroy();
     }
