@@ -208,6 +208,9 @@
   let masterL = null;
   let masterR = null;
 
+  let meterAnimationRunning = false;
+  let lastMeterFrameTime = 0;
+
   let playerSource = null;
   let playerBoundEl = null;
   let playerUrl = null;
@@ -219,13 +222,15 @@
   let padRafId = 0;
 
   let browserInputGain = null;
-  let browserSourceLevel = 1.0;
+  let browserSourceLevel = 1.17;
   let browserPcmNextTime = 0;
   let browserPcmActive = false;
   let browserPcmSources = [];
   let lastBrowserPcmPushAt = 0;
   let browserPcmPushCount = 0;
   let lastBrowserPcmInfo = null;
+  const pendingBrowserPcmQueue = [];
+  let lastUnderrunBoostAt = 0;
 
   let isSyncingCh3Browser = false;
 
@@ -2313,6 +2318,7 @@
         updateEngine();
         syncAudioDialogUI();
         animateMeters();
+        flushPendingBrowserPcm();
         return;
       }
 
@@ -2339,6 +2345,9 @@
           if (context && context.state === 'suspended' && (usbState.connected || browserPcmActive)) {
             usbState.dropouts += 1;
             syncAudioDialogUI();
+          }
+          if (context && context.state === 'running') {
+            flushPendingBrowserPcm();
           }
           updateEngine();
         });
@@ -2417,6 +2426,7 @@
 
         updateEngine();
         animateMeters();
+        flushPendingBrowserPcm();
       } catch (error) {
         console.error(error);
 
@@ -2447,14 +2457,14 @@
     if (context.state === 'suspended') {
       await context.resume().catch(() => {});
     }
-    if (context && browserPcmActive) {
-      browserPcmNextTime = Math.max(browserPcmNextTime, context.currentTime + browserPcmJitterTarget);
-    }
+    ensureBrowserBusConnected(true);
+    ensurePlayerConnected();
     refreshChannelGains();
     masterOutputGain();
     updateEngine();
     syncAudioDialogUI();
     animateMeters();
+    flushPendingBrowserPcm();
   };
 
   // --------------------------------------------------
@@ -2825,10 +2835,27 @@
     } catch (_) {}
   }
 
+  function flushPendingBrowserPcm() {
+    if (!context || context.state !== 'running') return;
+    ensureBrowserBusConnected(true);
+    while (pendingBrowserPcmQueue.length > 0) {
+      const item = pendingBrowserPcmQueue.shift();
+      scheduleDecodedPcm(item.samples, item.rate, item.chCount);
+    }
+  }
+
   function scheduleDecodedPcm(int16Samples, rate, chCount) {
-    if (!context || context.state !== 'running' || !browserInputGain) {
+    if (!context || context.state !== 'running') {
       return false;
     }
+
+    const ch3 = channels.get(3);
+    if (!ch3) return false;
+
+    if (!browserInputGain) {
+      ensureBrowserBusConnected(true);
+    }
+    if (!browserInputGain) return false;
 
     const frameCount = Math.floor(int16Samples.length / chCount);
     if (frameCount <= 0) {
@@ -2836,6 +2863,12 @@
     }
 
     const now = context.currentTime;
+
+    const ch3Level = Number(channels.get(3)?.level ?? defaults[3].level);
+    const expectedGain = ch3Level <= 0 ? 0 : browserLevelFromChannel3(ch3Level);
+    if (expectedGain > 0 && browserSourceLevel < expectedGain * 0.5) {
+      browserSourceLevel = expectedGain;
+    }
 
     browserInputGain.gain.cancelScheduledValues(now);
     browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
@@ -2888,9 +2921,13 @@
     let scheduledStart;
     if (browserPcmNextTime <= 0 || browserPcmNextTime < now) {
       const streamWasFlowing =
-        browserPcmNextTime > 0 && (now - lastBrowserPcmPushAt) < 0.45;
+        browserPcmNextTime > 0 &&
+        (now - lastBrowserPcmPushAt) < 0.25 &&
+        (now - lastUnderrunBoostAt) > 1.5;
+
       if (streamWasFlowing) {
         usbState.dropouts += 1;
+        lastUnderrunBoostAt = now;
         window.BrowserAudioController.onStreamUnderrun();
       }
 
@@ -2966,24 +3003,29 @@
       ch3Gain: channels.get(3)?.sum?.gain?.value ?? null
     };
 
-    if (!context || context.state === 'closed' || context.state === 'suspended') {
-      startAudio()
-        .then(() => {
-          ensureBrowserBusConnected(true);
-          scheduleDecodedPcm(int16Samples, rate, chCount);
-        })
-        .catch(() => {});
+    if (!context || context.state === 'closed') {
+      pendingBrowserPcmQueue.push({ samples: int16Samples, rate, chCount });
+      if (pendingBrowserPcmQueue.length > 32) pendingBrowserPcmQueue.shift();
+      startAudio().then(flushPendingBrowserPcm).catch(() => {});
       return true;
     }
 
-    if (!browserInputGain) {
-      ensureBrowserBusConnected(true);
+    if (context.state === 'suspended') {
+      pendingBrowserPcmQueue.push({ samples: int16Samples, rate, chCount });
+      if (pendingBrowserPcmQueue.length > 32) pendingBrowserPcmQueue.shift();
+      context.resume().then(flushPendingBrowserPcm).catch(() => {});
+      return true;
+    }
+
+    if (pendingBrowserPcmQueue.length > 0) {
+      flushPendingBrowserPcm();
     }
 
     return scheduleDecodedPcm(int16Samples, rate, chCount);
   };
 
   window.stopBrowserPcm = function () {
+    pendingBrowserPcmQueue.length = 0;
     browserPcmSources.forEach(stopBrowserSourceItem);
     browserPcmSources = [];
     browserPcmNextTime = 0;
@@ -3169,9 +3211,6 @@
       duckNode.gain.setTargetAtTime(finalGain, context.currentTime, 0.008);
     }
   }
-
-  let meterAnimationRunning = false;
-  let lastMeterFrameTime = 0;
 
   function animateMeters() {
     if (meterAnimationRunning) return;
@@ -4031,7 +4070,7 @@
       return;
     }
     if (context.state === 'suspended') {
-      context.resume().catch(() => {});
+      context.resume().then(flushPendingBrowserPcm).catch(() => {});
     }
   }
 
@@ -4573,7 +4612,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (context && context.state === 'suspended') {
-        context.resume().catch(() => {});
+        context.resume().then(flushPendingBrowserPcm).catch(() => {});
       }
       if (mixerAutoResumeEnabled) {
         window.refreshAudioOutputRoute().catch(() => {});
@@ -4666,7 +4705,8 @@
       count: browserPcmPushCount,
       last: lastBrowserPcmInfo,
       active: browserPcmActive,
-      sources: browserPcmSources.length
+      sources: browserPcmSources.length,
+      queued: pendingBrowserPcmQueue.length
     }),
     startAudio,
     channels,
