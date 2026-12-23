@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceCallback;
@@ -135,7 +136,7 @@ public class MainActivity extends BridgeActivity {
                 @Override
                 public void onProgressChanged(WebView view, int newProgress) {
                     super.onProgressChanged(view, newProgress);
-                    if (view != null && newProgress >= 30) {
+                    if (view != null && newProgress >= 10) {
                         injectMediaHook(view);
                     }
                 }
@@ -163,6 +164,15 @@ public class MainActivity extends BridgeActivity {
                     if (request == null || request.getUrl() == null) return false;
                     String scheme = request.getUrl().getScheme();
                     return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+                }
+
+                @Override
+                public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    if (view != null) {
+                        view.evaluateJavascript("window.__sigitalllMediaHooked=false;", null);
+                        injectMediaHook(view);
+                    }
                 }
 
                 @Override
@@ -283,6 +293,7 @@ public class MainActivity extends BridgeActivity {
             "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
             "let ctx=null,processor=null,silentGain=null;" +
             "const connected=new WeakSet();" +
+            "const observedDocs=new WeakSet();" +
             "const TARGET_FRAMES=4096;" +
             "const ring=new Float32Array(TARGET_FRAMES);" +
             "let ringIdx=0;" +
@@ -297,15 +308,34 @@ public class MainActivity extends BridgeActivity {
                             "el.audioTracks[t].enabled=false;" +
                         "}" +
                     "}" +
-                "}catch(_){}" +
+                "}catch(err){" +
+                    "console.warn('forceSilenceDirect error:',err&&err.name?err.name:err);" +
+                "}" +
+            "}" +
+            "function collectAllDocuments(rootDoc,out){" +
+                "if(!rootDoc||out.indexOf(rootDoc)!==-1)return;" +
+                "out.push(rootDoc);" +
+                "const frames=rootDoc.querySelectorAll('iframe');" +
+                "for(let i=0;i<frames.length;i++){" +
+                    "try{" +
+                        "const fDoc=frames[i].contentDocument||(frames[i].contentWindow&&frames[i].contentWindow.document);" +
+                        "if(fDoc)collectAllDocuments(fDoc,out);" +
+                    "}catch(err){" +
+                        "console.warn('collectAllDocuments iframe error:',err&&err.name?err.name:err);" +
+                    "}" +
+                "}" +
             "}" +
             "function enforceSilenceAll(){" +
-                "document.querySelectorAll('audio,video').forEach(forceSilenceDirect);" +
+                "const docs=[];" +
+                "collectAllDocuments(document,docs);" +
+                "for(let d=0;d<docs.length;d++){" +
+                    "docs[d].querySelectorAll('audio,video').forEach(forceSilenceDirect);" +
+                "}" +
             "}" +
             "function ensureCtx(){" +
                 "if(!AudioCtx)return null;" +
                 "if(!ctx||ctx.state==='closed')ctx=new AudioCtx();" +
-                "if(ctx.state==='suspended')ctx.resume().catch(()=>{});" +
+                "if(ctx.state==='suspended')ctx.resume().catch(err=>console.warn('resume ctx error:',err));" +
                 "return ctx;" +
             "}" +
             "function toBase64Int16(f32){" +
@@ -341,7 +371,9 @@ public class MainActivity extends BridgeActivity {
                                 "ringIdx=0;" +
                             "}" +
                         "}" +
-                    "}catch(_){}" +
+                    "}catch(err){" +
+                        "console.warn('onaudioprocess error:',err&&err.name?err.name:err);" +
+                    "}" +
                 "};" +
                 "processor.connect(silentGain);" +
                 "silentGain.connect(ac.destination);" +
@@ -368,7 +400,27 @@ public class MainActivity extends BridgeActivity {
                         "src.connect(proc);" +
                         "connected.add(el);" +
                     "}" +
-                "}catch(_){}" +
+                "}catch(err){" +
+                    "console.warn('attachMedia error:',err&&err.name?err.name:err,err&&err.message?err.message:'');" +
+                    "forceSilenceDirect(el);" +
+                "}" +
+            "}" +
+            "function observeDocument(doc){" +
+                "if(!doc||observedDocs.has(doc))return;" +
+                "observedDocs.add(doc);" +
+                "const target=doc.documentElement||doc.body;" +
+                "if(!target)return;" +
+                "new MutationObserver((muts)=>{" +
+                    "for(const m of muts){" +
+                        "for(const n of m.addedNodes){" +
+                            "if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
+                            "else if(n.tagName==='IFRAME')scanMedia();" +
+                            "else if(n.querySelectorAll)n.querySelectorAll('audio,video,iframe').forEach(node=>{" +
+                                "if(node.tagName==='IFRAME')scanMedia();else attachMedia(node);" +
+                            "});" +
+                        "}" +
+                    "}" +
+                "}).observe(target,{childList:true,subtree:true});" +
             "}" +
             "const origPlay=HTMLMediaElement.prototype.play;" +
             "if(origPlay){" +
@@ -379,19 +431,16 @@ public class MainActivity extends BridgeActivity {
                 "};" +
             "}" +
             "function scanMedia(){" +
-                "document.querySelectorAll('audio,video').forEach(attachMedia);" +
+                "const docs=[];" +
+                "collectAllDocuments(document,docs);" +
+                "for(let d=0;d<docs.length;d++){" +
+                    "observeDocument(docs[d]);" +
+                    "docs[d].querySelectorAll('audio,video').forEach(attachMedia);" +
+                "}" +
             "}" +
             "scanMedia();" +
             "setInterval(scanMedia,400);" +
             "setInterval(enforceSilenceAll,250);" +
-            "new MutationObserver((muts)=>{" +
-                "for(const m of muts){" +
-                    "for(const n of m.addedNodes){" +
-                        "if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
-                        "else if(n.querySelectorAll)n.querySelectorAll('audio,video').forEach(attachMedia);" +
-                    "}" +
-                "}" +
-            "}).observe(document.documentElement||document.body,{childList:true,subtree:true});" +
         "})();";
         targetView.evaluateJavascript(js, null);
     }
