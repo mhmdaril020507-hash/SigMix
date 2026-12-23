@@ -133,6 +133,14 @@ public class MainActivity extends BridgeActivity {
 
             browserWebView.setWebChromeClient(new WebChromeClient() {
                 @Override
+                public void onProgressChanged(WebView view, int newProgress) {
+                    super.onProgressChanged(view, newProgress);
+                    if (view != null && newProgress >= 30) {
+                        injectMediaHook(view);
+                    }
+                }
+
+                @Override
                 public void onPermissionRequest(final PermissionRequest request) {
                     if (request == null) return;
                     runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
@@ -859,7 +867,8 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void notifyBrowserMediaStopped() {
             evalMixerJs(
-                "if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}"
+                "if(typeof window.stopBrowserPcm==='function'){window.stopBrowserPcm();}" +
+                "else if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}"
             );
         }
 
