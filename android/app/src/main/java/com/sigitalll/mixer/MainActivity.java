@@ -360,6 +360,30 @@ public class MainActivity extends BridgeActivity {
                     "console.warn('forceSilenceDirect error:',err&&err.name?err.name:err);" +
                 "}" +
             "}" +
+            "function lockMediaVolumeProps(){" +
+                "try{" +
+                    "const proto=window.HTMLMediaElement&&HTMLMediaElement.prototype;" +
+                    "if(!proto||proto.__sigPropsLocked)return;proto.__sigPropsLocked=true;" +
+                    "const volDesc=Object.getOwnPropertyDescriptor(proto,'volume');" +
+                    "if(volDesc&&volDesc.set){" +
+                        "Object.defineProperty(proto,'volume',{" +
+                            "get:function(){return 0;}," +
+                            "set:function(_v){try{volDesc.set.call(this,0);}catch(_){}}," +
+                            "configurable:true" +
+                        "});" +
+                    "}" +
+                    "const mutedDesc=Object.getOwnPropertyDescriptor(proto,'muted');" +
+                    "if(mutedDesc&&mutedDesc.set){" +
+                        "Object.defineProperty(proto,'muted',{" +
+                            "get:function(){return true;}," +
+                            "set:function(_m){try{mutedDesc.set.call(this,true);}catch(_){}}," +
+                            "configurable:true" +
+                        "});" +
+                    "}" +
+                "}catch(err){" +
+                    "console.warn('lockMediaVolumeProps error:',err&&err.name?err.name:err);" +
+                "}" +
+            "}" +
             "function collectAllDocuments(rootDoc,out){" +
                 "if(!rootDoc||out.indexOf(rootDoc)!==-1)return;" +
                 "out.push(rootDoc);" +
@@ -474,10 +498,12 @@ public class MainActivity extends BridgeActivity {
             "if(origPlay){" +
                 "HTMLMediaElement.prototype.play=function(){" +
                     "attachMedia(this);" +
+                    "forceSilenceDirect(this);" +
                     "ensureCtx();" +
                     "return origPlay.apply(this,arguments);" +
                 "};" +
             "}" +
+            "lockMediaVolumeProps();" +
             "function scanMedia(){" +
                 "const docs=[];" +
                 "collectAllDocuments(document,docs);" +
@@ -487,8 +513,8 @@ public class MainActivity extends BridgeActivity {
                 "}" +
             "}" +
             "scanMedia();" +
-            "setInterval(scanMedia,400);" +
-            "setInterval(enforceSilenceAll,250);" +
+            "setInterval(scanMedia,300);" +
+            "setInterval(enforceSilenceAll,150);" +
         "})();";
         targetView.evaluateJavascript(js, null);
     }
@@ -597,7 +623,10 @@ public class MainActivity extends BridgeActivity {
             browserWebView.onPause();
         }
         if (keepBrowserMediaAlive && bridge != null && bridge.getWebView() != null) {
-            evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
+            evalMixerJs(
+                "if(typeof window.resumeAudioEngine==='function'){window.resumeAudioEngine();}" +
+                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}"
+            );
         }
     }
 
@@ -645,7 +674,10 @@ public class MainActivity extends BridgeActivity {
                     .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener(focusChange -> {
                         if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                            evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
+                            evalMixerJs(
+                                "if(typeof window.resumeAudioEngine==='function'){window.resumeAudioEngine();}" +
+                                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}"
+                            );
                         }
                     })
                     .build();
