@@ -2,8 +2,10 @@ package com.sigitalll.mixer;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -55,6 +57,7 @@ public class MainActivity extends BridgeActivity {
     private static final String KEY_CANCELED_USB = "canceled_usb_devices";
     private static final String DEFAULT_BROWSER_URL = "https://m.youtube.com";
     private static final int REQ_AUDIO_PERMISSION = 1001;
+    private static final int REQ_NOTIF_PERMISSION = 1002;
 
     private LinearLayout splitVerticalRoot;
     private FrameLayout browserContainer;
@@ -75,6 +78,9 @@ public class MainActivity extends BridgeActivity {
     private AudioManager audioManager;
     private AudioFocusRequest audioFocusRequest;
     private AudioDeviceCallback audioDeviceCallback;
+    private BroadcastReceiver mediaStoppedReceiver;
+    private boolean mediaStoppedReceiverRegistered = false;
+
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MixerBridge mixerBridge = new MixerBridge();
     private final BrowserCaptureBridge browserCaptureBridge = new BrowserCaptureBridge();
@@ -88,6 +94,8 @@ public class MainActivity extends BridgeActivity {
 
         setupAudioSystem();
         setupBackNavigation();
+        registerMediaStoppedReceiver();
+        ensureNotificationPermissionIfNeeded();
 
         try {
             ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
@@ -254,6 +262,46 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception e) {
             Log.e(TAG, "Gagal inisialisasi MainActivity", e);
         }
+    }
+
+    private void ensureNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_NOTIF_PERMISSION
+                );
+            }
+        }
+    }
+
+    private void registerMediaStoppedReceiver() {
+        if (mediaStoppedReceiverRegistered) return;
+        mediaStoppedReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent != null && MediaCaptureService.ACTION_MEDIA_STOPPED.equals(intent.getAction())) {
+                    runOnUiThreadSafe(() -> {
+                        keepBrowserMediaAlive = false;
+                        mixerBridge.notifyBrowserMediaStopped();
+                    });
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(MediaCaptureService.ACTION_MEDIA_STOPPED);
+        ContextCompat.registerReceiver(this, mediaStoppedReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED);
+        mediaStoppedReceiverRegistered = true;
+    }
+
+    private void unregisterMediaStoppedReceiver() {
+        if (!mediaStoppedReceiverRegistered || mediaStoppedReceiver == null) return;
+        try {
+            unregisterReceiver(mediaStoppedReceiver);
+        } catch (Exception ignored) {}
+        mediaStoppedReceiver = null;
+        mediaStoppedReceiverRegistered = false;
     }
 
     private void handleWebAudioPermissionRequest(final PermissionRequest request) {
@@ -548,7 +596,7 @@ public class MainActivity extends BridgeActivity {
         if (browserWebView != null && !keepBrowserMediaAlive) {
             browserWebView.onPause();
         }
-        if (keepBrowserMediaAlive) {
+        if (keepBrowserMediaAlive && bridge != null && bridge.getWebView() != null) {
             evalMixerJs("if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}");
         }
     }
@@ -610,7 +658,9 @@ public class MainActivity extends BridgeActivity {
             audioDeviceCallback = new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
-                    notifyNativeUsbDevicesChanged();
+                    if (bridge != null && bridge.getWebView() != null) {
+                        notifyNativeUsbDevicesChanged();
+                    }
                 }
 
                 @Override
@@ -625,7 +675,9 @@ public class MainActivity extends BridgeActivity {
                             }
                         }
                     }
-                    notifyNativeUsbDevicesChanged();
+                    if (bridge != null && bridge.getWebView() != null) {
+                        notifyNativeUsbDevicesChanged();
+                    }
                 }
             };
             audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler);
@@ -944,6 +996,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        unregisterMediaStoppedReceiver();
         mainHandler.removeCallbacksAndMessages(null);
         pendingWebPermissionRequest = null;
 
