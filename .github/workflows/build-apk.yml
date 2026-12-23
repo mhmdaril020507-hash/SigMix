@@ -49,7 +49,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <androidx.coordinatorlayout.widget.CoordinatorLayout
               xmlns:android="http://schemas.android.com/apk/res/android"
-              xmlns:app="http://schemas.android.com/apk/res-auto"
+              xmlns:app="http://schemas.android.com/apk/res/android"
               xmlns:tools="http://schemas.android.com/tools"
               android:id="@+id/mainRoot"
               android:layout_width="match_parent"
@@ -527,7 +527,6 @@ jobs:
           import android.os.Bundle;
           import android.os.Handler;
           import android.os.Looper;
-          import android.util.Base64;
           import android.util.Log;
           import android.view.MotionEvent;
           import android.view.View;
@@ -555,13 +554,12 @@ jobs:
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
 
+          import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
 
           import org.json.JSONObject;
 
           import java.net.URLEncoder;
-          import java.nio.ByteBuffer;
-          import java.nio.ByteOrder;
           import java.util.HashSet;
           import java.util.Locale;
           import java.util.Set;
@@ -602,6 +600,8 @@ jobs:
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private final MixerBridge mixerBridge = new MixerBridge();
 
+              // Menghindari output ganda: node tap di browserWebView dihubungkan ke gain 0 (bukan ke destination),
+              // sementara PCM dikirim ke mixer WebView agar output suara melewati graph mixer.
               private static final String BROWSER_PCM_HOOK_JS =
                   "(function(){" +
                   "if(window.__sigmixBrowserHookInstalled)return;window.__sigmixBrowserHookInstalled=true;" +
@@ -612,14 +612,13 @@ jobs:
                   "function attachMediaElement(el){" +
                   "if(!el||hookedMedia.has(el))return;hookedMedia.add(el);" +
                   "try{" +
-                  "el.crossOrigin='anonymous';" +
                   "const ctx=ensureTapCtx();if(!ctx)return;" +
                   "if(ctx.state==='suspended'){ctx.resume().catch(()=>{});}" +
                   "const src=ctx.createMediaElementSource(el);" +
                   "const proc=ctx.createScriptProcessor(2048,2,2);" +
-                  "const silence=ctx.createGain();silence.gain.value=0;" +
+                  "const muteSink=ctx.createGain();muteSink.gain.value=0;" +
                   "proc.onaudioprocess=function(ev){" +
-                  "if(el.paused||el.muted)return;" +
+                  "if(el.paused)return;" +
                   "const ch0=ev.inputBuffer.getChannelData(0);" +
                   "const ch1=ev.inputBuffer.numberOfChannels>1?ev.inputBuffer.getChannelData(1):ch0;" +
                   "const len=ch0.length;const pcm=new Int16Array(len*2);" +
@@ -634,8 +633,7 @@ jobs:
                   "if(window.SigMixBrowserBridge&&typeof window.SigMixBrowserBridge.onBrowserPcm==='function'){" +
                   "window.SigMixBrowserBridge.onBrowserPcm(btoa(bin),ctx.sampleRate,2);}" +
                   "};" +
-                  "src.connect(proc);proc.connect(silence);silence.connect(ctx.destination);" +
-                  "src.connect(ctx.destination);" +
+                  "src.connect(proc);proc.connect(muteSink);muteSink.connect(ctx.destination);" +
                   "}catch(_){}" +
                   "}" +
                   "function scanAll(){document.querySelectorAll('audio,video').forEach(attachMediaElement);}" +
@@ -701,7 +699,8 @@ jobs:
                                   if (browserWebView != null && browserWebView.getUrl() == null) {
                                       browserWebView.loadUrl(DEFAULT_HOME_URL);
                                   }
-                                  WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+                                  Bridge capBridge = getBridge();
+                                  WebView capWebView = capBridge != null ? capBridge.getWebView() : null;
                                   if (capWebView != null) {
                                       capWebView.setBackgroundColor(Color.TRANSPARENT);
                                       capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
@@ -1253,7 +1252,8 @@ jobs:
               private void evalMixerJs(String script) {
                   if (isFinishing() || isDestroyed() || script == null) return;
                   runOnUiThreadSafe(() -> {
-                      WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
+                      Bridge capBridge = getBridge();
+                      WebView mixerWebView = capBridge != null ? capBridge.getWebView() : null;
                       if (mixerWebView != null) {
                           mixerWebView.evaluateJavascript(script, null);
                       }
