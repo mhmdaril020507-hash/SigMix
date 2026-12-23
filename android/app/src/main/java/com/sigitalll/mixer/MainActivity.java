@@ -454,7 +454,7 @@ public class MainActivity extends BridgeActivity {
             "function bindSilenceEvents(el){" +
                 "if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
                 "['play','playing','canplay','timeupdate','volumechange','loadedmetadata'].forEach(evt=>{" +
-                    "el.addEventListener(evt,()=>forceSilenceDirect(el),true);" +
+                    "el.addEventListener(evt,()=>{forceSilenceDirect(el);ensureCtx();},true);" +
                 "});" +
                 "el.addEventListener('pause',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
                 "el.addEventListener('ended',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
@@ -504,6 +504,9 @@ public class MainActivity extends BridgeActivity {
                 "};" +
             "}" +
             "lockMediaVolumeProps();" +
+            "['pointerdown','touchstart','click','keydown'].forEach(evt=>{" +
+                "document.addEventListener(evt,()=>{ensureCtx();enforceSilenceAll();},true);" +
+            "});" +
             "function scanMedia(){" +
                 "const docs=[];" +
                 "collectAllDocuments(document,docs);" +
