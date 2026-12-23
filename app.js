@@ -2864,12 +2864,6 @@
 
     const now = context.currentTime;
 
-    const ch3Level = Number(channels.get(3)?.level ?? defaults[3].level);
-    const expectedGain = ch3Level <= 0 ? 0 : browserLevelFromChannel3(ch3Level);
-    if (expectedGain > 0 && browserSourceLevel < expectedGain * 0.5) {
-      browserSourceLevel = expectedGain;
-    }
-
     browserInputGain.gain.cancelScheduledValues(now);
     browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
 
@@ -2881,7 +2875,9 @@
       return true;
     });
 
-    if (browserPcmNextTime > now + browserPcmJitterTarget + 0.6) {
+    // Cegah penumpukan antrean terlalu jauh ke depan
+    const maxLeadSec = Math.max(0.25, browserPcmJitterTarget * 2.5);
+    if (browserPcmNextTime > now + maxLeadSec) {
       browserPcmSources.forEach(stopBrowserSourceItem);
       browserPcmSources = [];
       browserPcmNextTime = now + browserPcmJitterTarget;
@@ -2931,7 +2927,7 @@
         window.BrowserAudioController.onStreamUnderrun();
       }
 
-      scheduledStart = now + browserPcmJitterTarget;
+      scheduledStart = now + Math.min(0.12, browserPcmJitterTarget);
     } else {
       scheduledStart = browserPcmNextTime;
     }
@@ -2958,6 +2954,7 @@
 
     return true;
   }
+
 
   window.pushBrowserPcm = function (
     pcmData,
@@ -3024,7 +3021,7 @@
     return scheduleDecodedPcm(int16Samples, rate, chCount);
   };
 
-  window.stopBrowserPcm = function () {
+    window.stopBrowserPcm = function () {
     pendingBrowserPcmQueue.length = 0;
     browserPcmSources.forEach(stopBrowserSourceItem);
     browserPcmSources = [];
@@ -3035,6 +3032,9 @@
   };
 
   window.softStopBrowserPcm = function () {
+    pendingBrowserPcmQueue.length = 0;
+    browserPcmSources.forEach(stopBrowserSourceItem);
+    browserPcmSources = [];
     browserPcmNextTime = 0;
     browserPcmActive = false;
     return true;
@@ -3046,9 +3046,10 @@
       window.syncChannel3FromBrowserVolume(stateInfo.volume);
     }
     if (stateInfo.isOpen === false) {
-      window.softStopBrowserPcm();
+      window.stopBrowserPcm();
     }
   };
+
 
   // --------------------------------------------------
   // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
