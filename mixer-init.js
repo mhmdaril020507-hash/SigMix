@@ -88,8 +88,16 @@
       return;
     }
 
-    if (!core.getContext?.()) await safeStartAudio();
-    else ensurePlayerConnected?.();
+    if (!core.getContext?.()) {
+      await safeStartAudio();
+    } else {
+      ensurePlayerConnected?.();
+    }
+
+    const context = core.getContext?.();
+    if (context?.state === 'suspended') {
+      await context.resume().catch(() => {});
+    }
 
     try {
       const playerState = $('#playerState');
@@ -261,26 +269,29 @@
       if (button.dataset.mixBound === '1') return;
       button.dataset.mixBound = '1';
 
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
+        if (!core.getContext?.()) await safeStartAudio();
+
         const n = Number(button.dataset.channel);
+        const toggleType = button.dataset.toggle;
         button.classList.toggle('active');
         const isNowActive = button.classList.contains('active');
         setPressed?.(button, isNowActive);
 
         if (n === 5) {
           masterOutputGain?.();
-          window.MixerAudioGraph?.setChannelToggle?.(n, button.dataset.toggle, isNowActive);
+          window.MixerAudioGraph?.setChannelToggle?.(n, toggleType, isNowActive);
           hooks?.syncShortcutPanelState?.();
           return;
         }
 
         const graph = channels?.get?.(n);
         if (graph) {
-          if (button.dataset.toggle === 'mute') graph.mute = isNowActive;
-          else graph.solo = isNowActive;
+          if (toggleType === 'mute') graph.mute = isNowActive;
+          else if (toggleType === 'solo') graph.solo = isNowActive;
           refreshChannelGains?.();
         }
-        window.MixerAudioGraph?.setChannelToggle?.(n, button.dataset.toggle, isNowActive);
+        window.MixerAudioGraph?.setChannelToggle?.(n, toggleType, isNowActive);
         hooks?.syncShortcutPanelState?.();
       });
     });
@@ -350,6 +361,7 @@
     const usbState = hooks?.getUsbState?.();
     stopPadPlayback?.();
     handleStopPlayer();
+    window.softStopBrowserPcm?.();
     setMixerHiddenAndSync(false);
     hooks?.resetShortcutKeyOffset?.();
 
@@ -377,6 +389,7 @@
         strip.querySelectorAll('.mix-toggle').forEach((button) => {
           button.classList.remove('active');
           setPressed?.(button, false);
+          window.MixerAudioGraph?.setChannelToggle?.(n, button.dataset.toggle, false);
         });
       }
 
@@ -612,6 +625,8 @@
       }
       if (elapsed < duration) {
         core.setPadRafId?.(requestAnimationFrame(tickProgress));
+      } else {
+        core.setPadRafId?.(null);
       }
     };
     core.setPadRafId?.(requestAnimationFrame(tickProgress));
@@ -673,7 +688,10 @@
 
   window.addEventListener('pagehide', () => {
     const usbState = hooks?.getUsbState?.();
-    if (usbState?.refreshTimer) clearTimeout(usbState.refreshTimer);
+    if (usbState?.refreshTimer) {
+      clearTimeout(usbState.refreshTimer);
+      usbState.refreshTimer = null;
+    }
     hooks?.closeBottomLabelEditor?.();
     window.softStopBrowserPcm?.();
     window.stopBrowserPcm?.();
