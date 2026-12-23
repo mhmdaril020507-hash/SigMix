@@ -14,6 +14,7 @@
 
   let browserPcmQueue = [];
   let browserPcmTimer = null;
+  let browserNextPlayTime = 0;
 
   const channels = new Map();
   const streamSourcesByChannel = new Map();
@@ -184,38 +185,51 @@
     const ch3 = channels.get(3);
     if (!audioCtx || !ch3 || ch3.muted || ch3.faderValue <= 0) {
       browserPcmQueue = [];
+      browserNextPlayTime = 0;
       return;
     }
 
-    const item = browserPcmQueue.shift();
-    if (!item) return;
-
-    const raw = atob(item.base64);
-    const lenSamples = Math.floor(raw.length / 2);
-    if (lenSamples <= 0) return;
-
-    const int16 = new Int16Array(lenSamples);
-    const view = new DataView(int16.buffer);
-    for (let i = 0; i < lenSamples; i++) {
-      view.setInt16(i * 2, (raw.charCodeAt(i * 2 + 1) << 8) | raw.charCodeAt(i * 2), true);
+    const now = audioCtx.currentTime;
+    if (browserNextPlayTime < now) {
+      browserNextPlayTime = now + 0.02;
     }
 
-    const numCh = item.channels === 2 ? 2 : 1;
-    const frames = Math.floor(lenSamples / numCh);
-    if (frames <= 0) return;
+    let drained = 0;
+    while (browserPcmQueue.length > 0 && drained < 3) {
+      const item = browserPcmQueue.shift();
+      if (!item) break;
 
-    const audioBuf = audioCtx.createBuffer(numCh, frames, item.sampleRate || 48000);
-    for (let c = 0; c < numCh; c++) {
-      const outData = audioBuf.getChannelData(c);
-      for (let f = 0; f < frames; f++) {
-        outData[f] = int16[f * numCh + c] / 32768;
+      const raw = atob(item.base64);
+      const lenSamples = Math.floor(raw.length / 2);
+      if (lenSamples <= 0) continue;
+
+      const int16 = new Int16Array(lenSamples);
+      const view = new DataView(int16.buffer);
+      for (let i = 0; i < lenSamples; i++) {
+        view.setInt16(i * 2, (raw.charCodeAt(i * 2 + 1) << 8) | raw.charCodeAt(i * 2), true);
       }
-    }
 
-    const src = audioCtx.createBufferSource();
-    src.buffer = audioBuf;
-    src.connect(ch3.inputGain);
-    src.start();
+      const numCh = item.channels === 2 ? 2 : 1;
+      const frames = Math.floor(lenSamples / numCh);
+      if (frames <= 0) continue;
+
+      const rate = item.sampleRate || 48000;
+      const audioBuf = audioCtx.createBuffer(numCh, frames, rate);
+      for (let c = 0; c < numCh; c++) {
+        const outData = audioBuf.getChannelData(c);
+        for (let f = 0; f < frames; f++) {
+          outData[f] = int16[f * numCh + c] / 32768;
+        }
+      }
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(ch3.inputGain);
+      src.start(browserNextPlayTime);
+
+      browserNextPlayTime += audioBuf.duration;
+      drained += 1;
+    }
   }
 
   window.pushBrowserPcm = function pushBrowserPcm(base64Audio, sampleRate = 48000, channelsCount = 1) {
@@ -250,6 +264,7 @@
 
   window.softStopBrowserPcm = function softStopBrowserPcm() {
     browserPcmQueue = [];
+    browserNextPlayTime = 0;
     if (browserPcmTimer) {
       clearInterval(browserPcmTimer);
       browserPcmTimer = null;
