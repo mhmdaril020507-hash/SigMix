@@ -296,6 +296,29 @@
     }
   }
 
+  window.onNativeBrowserVolume = window.syncChannel3FromBrowserVolume = function (vol) {
+    const clamped = clampNumber(vol, 0, 0, 1);
+    const sliderVal = Math.round(clamped * 78);
+    const browserSlider = $('#audioBrowserVolumeSlider');
+    const browserDbReadout = $('#audioBrowserVolumeReadout');
+    const ch3Fader = $('#faderCh3') || $('.channel-fader[data-channel="3"]');
+    const core = getPadOrCore();
+
+    isSyncingBrowserVol = true;
+    try {
+      if (browserSlider) browserSlider.value = String(sliderVal);
+      if (browserDbReadout) browserDbReadout.textContent = formatBrowserSliderDb(sliderVal);
+      if (ch3Fader) {
+        ch3Fader.value = String(sliderVal);
+        ch3Fader.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (core?.applyLevel) {
+        core.applyLevel(3, sliderVal);
+      }
+    } finally {
+      isSyncingBrowserVol = false;
+    }
+  };
+
   function syncControlsFromState() {
     const setActiveInGroup = (selector, attrName, currentValue) => {
       $$(selector).forEach(btn => {
@@ -482,6 +505,10 @@
       }
 
       const outputTarget = ctx.destination;
+      const probeGain = ctx.createGain();
+      probeGain.gain.setValueAtTime(0.002, ctx.currentTime);
+      probeGain.connect(outputTarget);
+
       const pulseCount = 4;
       const stepSec = 0.14;
       const pulseDurSec = 0.03;
@@ -499,11 +526,11 @@
         const tOff = tOn + pulseDurSec;
 
         gain.gain.setValueAtTime(0.0001, tOn);
-        gain.gain.exponentialRampToValueAtTime(0.06, tOn + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.05, tOn + 0.004);
         gain.gain.exponentialRampToValueAtTime(0.0001, tOff);
 
         osc.connect(gain);
-        gain.connect(outputTarget);
+        gain.connect(probeGain);
 
         osc.start(tOn);
         osc.stop(tOff + 0.01);
@@ -511,6 +538,10 @@
 
       const totalScheduleMs = (pulseCount - 1) * stepSec * 1000 + pulseDurSec * 1000;
       await new Promise(resolve => setTimeout(resolve, Math.round(totalScheduleMs + 140)));
+
+      try {
+        probeGain.disconnect();
+      } catch (_) {}
 
       const elapsedMs = performance.now() - perfStart;
       const baseLatMs = Math.max(0, (ctx.baseLatency || 0) * 1000);
