@@ -190,7 +190,7 @@
     }
 
     const now = audioCtx.currentTime;
-    if (browserNextPlayTime < now) {
+    if (browserNextPlayTime < now || browserNextPlayTime - now > 0.6) {
       browserNextPlayTime = now + 0.02;
     }
 
@@ -199,7 +199,13 @@
       const item = browserPcmQueue.shift();
       if (!item) break;
 
-      const raw = atob(item.base64);
+      let raw = '';
+      try {
+        raw = atob(item.base64);
+      } catch (_) {
+        continue;
+      }
+
       const lenSamples = Math.floor(raw.length / 2);
       if (lenSamples <= 0) continue;
 
@@ -270,6 +276,8 @@
       browserPcmTimer = null;
     }
   };
+
+  window.stopBrowserPcm = window.softStopBrowserPcm;
 
   window.resumeAudioEngine = async function resumeAudioEngine() {
     const ctx = ensureContext();
