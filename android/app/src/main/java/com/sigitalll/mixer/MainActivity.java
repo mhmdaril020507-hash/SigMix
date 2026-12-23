@@ -289,10 +289,18 @@ public class MainActivity extends BridgeActivity {
             "function forceSilenceDirect(el){" +
                 "if(!el)return;" +
                 "try{" +
-                    "el.muted=true;" +
+                    "if(!el.muted)el.muted=true;" +
                     "el.defaultMuted=true;" +
-                    "el.volume=0;" +
+                    "if(el.volume!==0)el.volume=0;" +
+                    "if(el.audioTracks&&el.audioTracks.length){" +
+                        "for(let t=0;t<el.audioTracks.length;t++){" +
+                            "el.audioTracks[t].enabled=false;" +
+                        "}" +
+                    "}" +
                 "}catch(_){}" +
+            "}" +
+            "function enforceSilenceAll(){" +
+                "document.querySelectorAll('audio,video').forEach(forceSilenceDirect);" +
             "}" +
             "function ensureCtx(){" +
                 "if(!AudioCtx)return null;" +
@@ -375,6 +383,7 @@ public class MainActivity extends BridgeActivity {
             "}" +
             "scanMedia();" +
             "setInterval(scanMedia,400);" +
+            "setInterval(enforceSilenceAll,250);" +
             "new MutationObserver((muts)=>{" +
                 "for(const m of muts){" +
                     "for(const n of m.addedNodes){" +
