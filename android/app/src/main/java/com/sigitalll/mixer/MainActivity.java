@@ -280,7 +280,11 @@ public class MainActivity extends BridgeActivity {
             "let ringIdx=0;" +
             "function forceSilenceDirect(el){" +
                 "if(!el)return;" +
-                "try{el.muted=true;el.volume=0;}catch(_){}" +
+                "try{" +
+                    "el.muted=true;" +
+                    "el.defaultMuted=true;" +
+                    "el.volume=0;" +
+                "}catch(_){}" +
             "}" +
             "function ensureCtx(){" +
                 "if(!AudioCtx)return null;" +
@@ -329,7 +333,7 @@ public class MainActivity extends BridgeActivity {
             "}" +
             "function bindSilenceEvents(el){" +
                 "if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
-                "['play','playing','volumechange','loadedmetadata'].forEach(evt=>{" +
+                "['play','playing','canplay','timeupdate','volumechange','loadedmetadata'].forEach(evt=>{" +
                     "el.addEventListener(evt,()=>forceSilenceDirect(el),true);" +
                 "});" +
                 "el.addEventListener('pause',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
@@ -362,7 +366,7 @@ public class MainActivity extends BridgeActivity {
                 "document.querySelectorAll('audio,video').forEach(attachMedia);" +
             "}" +
             "scanMedia();" +
-            "setInterval(scanMedia,500);" +
+            "setInterval(scanMedia,400);" +
             "new MutationObserver((muts)=>{" +
                 "for(const m of muts){" +
                     "for(const n of m.addedNodes){" +
