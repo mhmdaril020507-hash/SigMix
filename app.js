@@ -441,13 +441,14 @@
           browserState.maxJitterSec
         );
       }
+      runtimeJitterBoostSec = 0;
       syncBrowserControlsFromState();
       applyBrowserConfigToEngine(false);
       return this.getConfig();
     },
     onStreamUnderrun() {
-      const increment = browserState.growAfterDropout ? 0.06 : 0.015;
-      runtimeJitterBoostSec = Math.min(0.4, Number((runtimeJitterBoostSec + increment).toFixed(3)));
+      const increment = browserState.growAfterDropout ? 0.03 : 0.008;
+      runtimeJitterBoostSec = Math.min(0.25, Number((runtimeJitterBoostSec + increment).toFixed(3)));
       const nextEffective = computeEffectiveJitterSec();
       browserPcmJitterTarget = nextEffective;
       writeSavedMixerSettings({ jitterPreset: nextEffective });
@@ -1179,7 +1180,7 @@
           floatVal = nextVal;
 
           const rounded = Math.round(nextVal * 2) / 2;
-          applyLevel(number, rounded);
+          applyLevel(number, rounded, true);
           syncVisualCap(strip, control, slider, cap);
         };
 
@@ -1202,13 +1203,13 @@
       });
 
       slider.addEventListener('input', () => {
-        applyLevel(number, slider.value);
+        applyLevel(number, slider.value, true);
         syncVisualCap(strip, control, slider, cap);
       });
 
       slider.addEventListener('change', () => {
         const rounded = Math.round(Number(slider.value || 0) * 2) / 2;
-        applyLevel(number, rounded);
+        applyLevel(number, rounded, true);
         syncVisualCap(strip, control, slider, cap);
       });
     });
@@ -1218,7 +1219,7 @@
     if (dialogSlider && ch3Slider && dialogSlider.dataset.ch3DialogBound !== '1') {
       dialogSlider.dataset.ch3DialogBound = '1';
       dialogSlider.addEventListener('input', () => {
-        applyLevel(3, dialogSlider.value);
+        applyLevel(3, dialogSlider.value, true);
         const strip3 = $('.channel-strip[data-channel="3"]');
         const ctrl3 = strip3 ? $('.fader-control', strip3) : null;
         const cap3 = strip3 ? $('.fader-cap', strip3) : null;
@@ -2516,7 +2517,7 @@
     return Math.round(Math.min(100, v * 100));
   }
 
-  function pushChannel3ToBrowser(channelLevel) {
+  function pushChannel3ToBrowser(channelLevel, notifyNative = true) {
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
@@ -2529,14 +2530,16 @@
         browserInputGain.gain.setTargetAtTime(busGain, context.currentTime, 0.004);
       }
 
-      const norm01 = safeLevel / 100;
-      callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], norm01);
+      if (notifyNative) {
+        const norm01 = safeLevel / 100;
+        callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], norm01);
+      }
     } finally {
       isSyncingCh3Browser = false;
     }
   }
 
-  function applyLevel(number, value) {
+  function applyLevel(number, value, notifyNative = true) {
     const numVal = Number(value);
     const graph = channels.get(number);
 
@@ -2545,7 +2548,7 @@
     }
 
     if (number === 3) {
-      pushChannel3ToBrowser(numVal);
+      pushChannel3ToBrowser(numVal, notifyNative);
     }
 
     if (number === 5) {
@@ -2567,8 +2570,8 @@
       if (fader) {
         fader.value = String(nextLevel);
       }
+      const busGain = nextLevel <= 0 ? 0 : Math.max(0.05, Math.min(1.5, clamped01 * 1.5));
       if (typeof window.setBrowserSourceLevel === 'function') {
-        const busGain = nextLevel <= 0 ? 0 : Math.max(0.05, Math.min(1.5, clamped01 * 1.5));
         window.setBrowserSourceLevel(busGain);
       }
       const graph = channels.get(3);
@@ -2875,8 +2878,7 @@
       return true;
     });
 
-    // Cegah penumpukan antrean terlalu jauh ke depan
-    const maxLeadSec = Math.max(0.25, browserPcmJitterTarget * 2.5);
+    const maxLeadSec = Math.max(0.22, browserPcmJitterTarget * 2.2);
     if (browserPcmNextTime > now + maxLeadSec) {
       browserPcmSources.forEach(stopBrowserSourceItem);
       browserPcmSources = [];
@@ -2919,7 +2921,7 @@
       const streamWasFlowing =
         browserPcmNextTime > 0 &&
         (now - lastBrowserPcmPushAt) < 0.25 &&
-        (now - lastUnderrunBoostAt) > 1.5;
+        (now - lastUnderrunBoostAt) > 2.5;
 
       if (streamWasFlowing) {
         usbState.dropouts += 1;
@@ -2954,7 +2956,6 @@
 
     return true;
   }
-
 
   window.pushBrowserPcm = function (
     pcmData,
@@ -3021,7 +3022,7 @@
     return scheduleDecodedPcm(int16Samples, rate, chCount);
   };
 
-    window.stopBrowserPcm = function () {
+  window.stopBrowserPcm = function () {
     pendingBrowserPcmQueue.length = 0;
     browserPcmSources.forEach(stopBrowserSourceItem);
     browserPcmSources = [];
@@ -3049,7 +3050,6 @@
       window.stopBrowserPcm();
     }
   };
-
 
   // --------------------------------------------------
   // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
@@ -4060,17 +4060,13 @@
     } else {
       syncAudioDialogUI();
     }
-    if (document.visibilityState === 'visible' && mixerAutoResumeEnabled) {
-      window.refreshAudioOutputRoute().catch(() => {});
+    if (document.visibilityState === 'visible' && mixerAutoResumeEnabled && context?.state === 'suspended') {
+      context.resume().then(flushPendingBrowserPcm).catch(() => {});
     }
   });
 
   function resumeContextIfSuspended() {
-    if (!context || context.state === 'closed') {
-      startAudio().catch(() => {});
-      return;
-    }
-    if (context.state === 'suspended') {
+    if (context && context.state === 'suspended') {
       context.resume().then(flushPendingBrowserPcm).catch(() => {});
     }
   }
@@ -4149,7 +4145,7 @@
         if (typeof cfg.level === 'number') {
           const fader = $(`.channel-fader[data-channel="${n}"]`);
           if (fader) fader.value = String(cfg.level);
-          applyLevel(n, cfg.level);
+          applyLevel(n, cfg.level, false);
         }
 
         if (typeof cfg.pan === 'number') {
@@ -4235,7 +4231,7 @@
 
       if (strip && fader) {
         fader.value = defaults[n].level;
-        applyLevel(n, fader.value);
+        applyLevel(n, fader.value, false);
         strip.querySelectorAll('.mix-toggle').forEach(button => {
           button.classList.remove('active');
         });
@@ -4284,7 +4280,7 @@
 
     currentDuckDepth = 0;
     wireUsbSplitterToChannels();
-    pushChannel3ToBrowser(defaults[3].level);
+    pushChannel3ToBrowser(defaults[3].level, true);
     refreshChannelGains();
     masterOutputGain();
     syncShortcutPanelState();
@@ -4614,9 +4610,6 @@
     if (document.visibilityState === 'visible') {
       if (context && context.state === 'suspended') {
         context.resume().then(flushPendingBrowserPcm).catch(() => {});
-      }
-      if (mixerAutoResumeEnabled) {
-        window.refreshAudioOutputRoute().catch(() => {});
       }
     } else if (keepBrowserAlive) {
       callAndroidBridge('keepBrowserMediaAlive', true);
