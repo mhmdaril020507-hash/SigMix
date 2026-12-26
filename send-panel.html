@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Send Panel — Mixer FX</title>
+  <link rel="stylesheet" href="send-panel.css" />
+  <style>
+    body {
+      background: #1a1d21;
+      color: #e6e9ef;
+      font-family: system-ui, -apple-system, sans-serif;
+      margin: 0;
+      padding: 16px;
+    }
+
+    .mixer-channels-grid {
+      display: flex;
+      flex-wrap: nowrap;
+      gap: 12px;
+      overflow-x: auto;
+      padding-bottom: 16px;
+    }
+
+    .channel-strip {
+      flex: 0 0 210px;
+      background: #23272d;
+      border: 1px solid #323842;
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .channel-header {
+      font: 700 13px/1.2 monospace;
+      color: #ffffff;
+      border-bottom: 1px solid #323842;
+      padding-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .demo-channel-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 0;
+    }
+
+    .demo-hint {
+      font: 600 11px/1.3 monospace;
+      color: #aeb6c1;
+    }
+
+    .demo-fx-list {
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <!-- Wadah seluruh channel (Master dikecualikan) -->
+  <main id="mixerChannels" class="mixer-channels-grid" aria-label="Daftar Channel Mixer"></main>
+
+  <script>
+    (() => {
+      // Daftar semua channel di mixer selain Master
+      const CHANNELS = [
+        { id: 1, name: 'In 1' },
+        { id: 2, name: 'In 2' },
+        { id: 3, name: 'GUEST' },
+        { id: 4, name: 'BROWSER' },
+        { id: 5, name: 'PLAYER' },
+        { id: 6, name: 'PAD' },
+        { id: 7, name: 'AUX 1' },
+        { id: 8, name: 'AUX 2' },
+        { id: 9, name: 'AUX 3' },
+        { id: 10, name: 'AUX 4' },
+      ];
+
+      const container = document.getElementById('mixerChannels');
+      if (!container) return;
+
+      CHANNELS.forEach((ch) => {
+        const strip = document.createElement('div');
+        strip.className = 'channel-strip';
+        strip.dataset.channel = String(ch.id);
+
+        strip.innerHTML = `
+          <div class="channel-header">
+            <span>${ch.name}</span>
+            <span>CH ${ch.id}</span>
+          </div>
+
+          <!-- Knob Send Utama -->
+          <div class="demo-channel-bar">
+            <div
+              class="rotary-knob channel-send-knob"
+              data-channel="${ch.id}"
+              data-send-slot="1"
+              data-fx="echo"
+              data-send-fx="echo"
+              data-min="0"
+              data-max="12"
+              data-value="0"
+              data-unit=""
+              tabindex="0"
+              role="slider"
+              aria-label="Level Send ${ch.name}"
+              aria-valuemin="0"
+              aria-valuemax="12"
+              aria-valuenow="0"
+            >
+              <div class="knob-cap"><span class="knob-indicator"></span></div>
+            </div>
+            <span class="demo-hint">${ch.name} — Tekan lalu geser knob Send</span>
+          </div>
+
+          <!-- Daftar Slot FX dengan FX Picker -->
+          <section class="fx-section demo-fx-list" aria-label="Slot FX ${ch.name}">
+            <div class="section-title">
+              <span>FX SENDS ${ch.name}</span>
+            </div>
+            <div class="knob-row" data-sends-channel="${ch.id}">
+              <div class="knob-control" data-channel="${ch.id}" data-send-slot="2" data-fx="chorus">
+                <button type="button" class="knob-name">Chorus</button>
+                <div class="knob"><i></i></div>
+                <output>0</output>
+                <input type="range" min="0" max="12" value="0" data-fx="chorus" data-channel="${ch.id}" />
+              </div>
+              <div class="knob-control" data-channel="${ch.id}" data-send-slot="3" data-fx="echo">
+                <button type="button" class="knob-name">Delay</button>
+                <div class="knob"><i></i></div>
+                <output>0</output>
+                <input type="range" min="0" max="12" value="0" data-fx="echo" data-channel="${ch.id}" />
+              </div>
+              <div class="knob-control" data-channel="${ch.id}" data-send-slot="4" data-fx="reverb">
+                <button type="button" class="knob-name">Reverb</button>
+                <div class="knob"><i></i></div>
+                <output>0</output>
+                <input type="range" min="0" max="12" value="0" data-fx="reverb" data-channel="${ch.id}" />
+              </div>
+            </div>
+          </section>
+        `;
+
+        container.appendChild(strip);
+      });
+    })();
+  </script>
+
+  <!-- Pastikan send-panel.js dimuat SETELAH elemen channel selesai dibuat -->
+  <script src="send-panel.js"></script>
+</body>
+</html>
