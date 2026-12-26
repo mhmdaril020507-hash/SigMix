@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="labels-dock.css">
   <link rel="stylesheet" href="audio-dialog.css">
   <link rel="stylesheet" href="pad-panel.css">
-  <link rel="stylesheet" href="echo-detail.css">
+  <link rel="stylesheet" href="send-panel.css">
   <link rel="stylesheet" href="record-player.css">
 </head>
 
@@ -23,23 +23,7 @@
   <!-- SHELL MIXER UTAMA                                                      -->
   <!-- ====================================================================== -->
   <main class="app-shell" id="mixerAppShell">
-    <!-- KOTAK DI PALING ATAS (BAR TAB) -->
-    <nav class="top-tab-bar" aria-label="Tampilan Konsol">
-      <button type="button" class="top-tab active" data-tab="scene">Scene</button>
-      <button type="button" class="top-tab" id="openSettingsButton" data-tab="settings">Settings</button>
-      <button type="button" class="top-tab" data-tab="audio">Audio</button>
-      <button type="button" class="top-tab" data-tab="record">Record</button>
-      <button type="button" class="top-tab" data-tab="player">Player</button>
-      <button type="button" class="reset-button" id="resetButton"><span>↺</span> RESET MIX</button>
-      <div class="topbar-right">
-        <div class="engine-status">
-          <span class="status-light" id="engineLight" aria-hidden="true"></span>
-          <span id="engineStatus">ENGINE OFFLINE</span>
-        </div>
-        <button type="button" class="icon-button help-button" id="helpButton" aria-label="Bantuan" title="Bantuan">?</button>
-      </div>
-    </nav>
-
+    
     <!-- PANEL RECORD -->
     <section class="record-panel" id="recordPanel" aria-label="Perekam Audio Mixer" aria-hidden="true" hidden>
       <div class="panel-bar">
@@ -76,7 +60,7 @@
         <div class="card-input-target">
           <div class="input-select-wrap">
             <select class="input-target-select" data-channel="1" data-input-target-for="1" aria-label="Target input Channel 1">
-              <option value="1">In 1</option>
+              <option value="1" selected>In 1</option>
               <option value="2">In 2</option>
               <option value="1+2">In 1+2</option>
             </select>
@@ -100,30 +84,42 @@
           <div class="source-control">
             <input class="mic-device" data-channel="1" type="file" accept="audio/*" hidden>
           </div>
-          <div class="knob-row">
-            <div class="knob-control">
-              <span class="knob-name">ECHO</span>
-              <input type="range" min="0" max="100" value="12" data-fx="echo" data-channel="1" aria-label="Mic 1 echo" tabindex="-1">
-              <span class="knob" style="--knob-angle:-102.6deg; --knob-pct:12;"><i></i></span>
-              <output>12%</output>
-            </div>
-            <div class="knob-control">
-              <span class="knob-name">REVERB</span>
-              <input type="range" min="0" max="100" value="8" data-fx="reverb" data-channel="1" aria-label="Mic 1 reverb" tabindex="-1">
-              <span class="knob" style="--knob-angle:-113.4deg; --knob-pct:8;"><i></i></span>
-              <output>08%</output>
-            </div>
-            <div class="knob-control">
-              <span class="knob-name">HARM</span>
-              <input type="range" min="0" max="100" value="0" data-fx="harm" data-channel="1" aria-label="Mic 1 harmonizer" tabindex="-1">
+          <div class="knob-row" data-sends-channel="1">
+            <div class="knob-control" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 1" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
-              <output>00%</output>
+              <output>0</output>
             </div>
-            <div class="knob-control">
-              <span class="knob-name">CHORUS</span>
-              <input type="range" min="0" max="100" value="0" data-fx="chorus" data-channel="1" aria-label="Mic 1 chorus" tabindex="-1">
+            <div class="knob-control" data-send-slot="2" data-fx="chorus">
+              <button type="button" class="knob-name">Chorus</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="chorus" data-channel="1" aria-label="Mic 1 chorus" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
-              <output>00%</output>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-send-slot="3" data-fx="echo">
+              <button type="button" class="knob-name">Delay</button>
+              <input type="range" min="0" max="12" step="1" value="12" data-fx="echo" data-channel="1" aria-label="Mic 1 delay" tabindex="-1">
+              <span class="knob" style="--knob-angle:135deg; --knob-pct:100;"><i></i></span>
+              <output>12</output>
+            </div>
+            <div class="knob-control" data-send-slot="4" data-fx="reverb">
+              <button type="button" class="knob-name">Reverb</button>
+              <input type="range" min="0" max="12" step="1" value="8" data-fx="reverb" data-channel="1" aria-label="Mic 1 reverb" tabindex="-1">
+              <span class="knob" style="--knob-angle:45deg; --knob-pct:67;"><i></i></span>
+              <output>8</output>
+            </div>
+            <div class="knob-control" data-send-slot="5" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
           </div>
         </section>
@@ -165,7 +161,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">MIC 1</div>
+        <button type="button" class="channel-bottom-label">MIC 1</button>
       </article>
 
       <!-- CHANNEL 2: MIC 2 -->
@@ -197,30 +193,42 @@
           <div class="source-control">
             <input class="mic-device" data-channel="2" type="file" accept="audio/*" hidden>
           </div>
-          <div class="knob-row">
-            <div class="knob-control">
-              <span class="knob-name">ECHO</span>
-              <input type="range" min="0" max="100" value="12" data-fx="echo" data-channel="2" aria-label="Mic 2 echo" tabindex="-1">
-              <span class="knob" style="--knob-angle:-102.6deg; --knob-pct:12;"><i></i></span>
-              <output>12%</output>
-            </div>
-            <div class="knob-control">
-              <span class="knob-name">REVERB</span>
-              <input type="range" min="0" max="100" value="8" data-fx="reverb" data-channel="2" aria-label="Mic 2 reverb" tabindex="-1">
-              <span class="knob" style="--knob-angle:-113.4deg; --knob-pct:8;"><i></i></span>
-              <output>08%</output>
-            </div>
-            <div class="knob-control">
-              <span class="knob-name">HARM</span>
-              <input type="range" min="0" max="100" value="0" data-fx="harm" data-channel="2" aria-label="Mic 2 harmonizer" tabindex="-1">
+          <div class="knob-row" data-sends-channel="2">
+            <div class="knob-control" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 1" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
-              <output>00%</output>
+              <output>0</output>
             </div>
-            <div class="knob-control">
-              <span class="knob-name">CHORUS</span>
-              <input type="range" min="0" max="100" value="0" data-fx="chorus" data-channel="2" aria-label="Mic 2 chorus" tabindex="-1">
+            <div class="knob-control" data-send-slot="2" data-fx="chorus">
+              <button type="button" class="knob-name">Chorus</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="chorus" data-channel="2" aria-label="Mic 2 chorus" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
-              <output>00%</output>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-send-slot="3" data-fx="echo">
+              <button type="button" class="knob-name">Delay</button>
+              <input type="range" min="0" max="12" step="1" value="12" data-fx="echo" data-channel="2" aria-label="Mic 2 delay" tabindex="-1">
+              <span class="knob" style="--knob-angle:135deg; --knob-pct:100;"><i></i></span>
+              <output>12</output>
+            </div>
+            <div class="knob-control" data-send-slot="4" data-fx="reverb">
+              <button type="button" class="knob-name">Reverb</button>
+              <input type="range" min="0" max="12" step="1" value="8" data-fx="reverb" data-channel="2" aria-label="Mic 2 reverb" tabindex="-1">
+              <span class="knob" style="--knob-angle:45deg; --knob-pct:67;"><i></i></span>
+              <output>8</output>
+            </div>
+            <div class="knob-control" data-send-slot="5" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
           </div>
         </section>
@@ -262,7 +270,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">MIC 2</div>
+        <button type="button" class="channel-bottom-label">MIC 2</button>
       </article>
 
       <!-- CHANNEL GUEST (ID INTERNAL 11) -->
@@ -280,9 +288,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="11">
+            <div class="knob-control" data-channel="11" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="11" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="11" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="11" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="11" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="11" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="11" aria-label="Guest send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -322,7 +367,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Guest</div>
+        <button type="button" class="channel-bottom-label">Guest</button>
       </article>
 
       <!-- CHANNEL 3: SPLIT BROWSER ANDROID / STREAM -->
@@ -341,9 +386,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="3">
+            <div class="knob-control" data-channel="3" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="3" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="3" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="3" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="3" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="3" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="3" aria-label="Browser send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -383,7 +465,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Browser</div>
+        <button type="button" class="channel-bottom-label">Browser</button>
       </article>
 
       <!-- CHANNEL 4: PLAYER -->
@@ -402,9 +484,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="4">
+            <div class="knob-control" data-channel="4" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="4" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="4" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="4" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="4" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="4" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="4" aria-label="Player send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -444,7 +563,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Player</div>
+        <button type="button" class="channel-bottom-label">Player</button>
       </article>
 
       <!-- CHANNEL 6: PAD / SOUNDBOARD -->
@@ -460,9 +579,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="6">
+            <div class="knob-control" data-channel="6" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="6" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="6" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="6" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="6" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="6" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="6" aria-label="Pad send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -502,7 +658,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Pad</div>
+        <button type="button" class="channel-bottom-label">Pad</button>
       </article>
 
       <!-- CHANNEL 7: AUX 1 (ECHO) -->
@@ -518,9 +674,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="7">
+            <div class="knob-control" data-channel="7" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="7" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="7" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="7" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="7" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="7" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="7" aria-label="Aux 1 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -560,7 +753,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Aux 1</div>
+        <button type="button" class="channel-bottom-label">Aux 1</button>
       </article>
 
       <!-- CHANNEL 8: AUX 2 (REVERB) -->
@@ -576,9 +769,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="8">
+            <div class="knob-control" data-channel="8" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="8" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="8" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="8" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="8" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="8" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="8" aria-label="Aux 2 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -618,7 +848,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Aux 2</div>
+        <button type="button" class="channel-bottom-label">Aux 2</button>
       </article>
 
       <!-- CHANNEL 9: AUX 3 (HARM) -->
@@ -634,9 +864,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="9">
+            <div class="knob-control" data-channel="9" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="9" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="9" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="9" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="9" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="9" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="9" aria-label="Aux 3 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -676,7 +943,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Aux 3</div>
+        <button type="button" class="channel-bottom-label">Aux 3</button>
       </article>
 
       <!-- CHANNEL 10: AUX 4 (CHORUS) -->
@@ -692,9 +959,46 @@
           </div>
         </section>
 
-        <section class="card-sends">
+        <section class="card-sends fx-section">
           <div class="section-title"><span>SENDS</span></div>
-          <div class="empty-send-box">Tidak ada send</div>
+          <div class="knob-row" data-sends-channel="10">
+            <div class="knob-control" data-channel="10" data-send-slot="1" data-fx="none">
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 1" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="10" data-send-slot="2" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 2" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="10" data-send-slot="3" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 3" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="10" data-send-slot="4" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 4" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="10" data-send-slot="5" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 5" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+            <div class="knob-control" data-channel="10" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+              <button type="button" class="knob-name">None</button>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="10" aria-label="Aux 4 send 6" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
+            </div>
+          </div>
         </section>
 
         <section class="card-bottom">
@@ -734,7 +1038,7 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Aux 4</div>
+        <button type="button" class="channel-bottom-label">Aux 4</button>
       </article>
 
       <!-- MASTER CHANNEL (CHANNEL 5 DI ENGINE) -->
@@ -790,96 +1094,9 @@
           </div>
         </section>
 
-        <div class="channel-bottom-label">Master</div>
+        <button type="button" class="channel-bottom-label">Master</button>
       </article>
     </div>
-
-    <!-- PANEL DETAIL ECHO -->
-    <section class="echo-detail-panel" id="echoDetailPanel" aria-label="Pengaturan Detail Echo" aria-hidden="true" hidden>
-      <header class="echo-panel-header">
-        <div class="echo-title-group">
-          <span class="echo-led active" id="echoPowerLed" aria-hidden="true"></span>
-          <h3 id="echoPanelTitle">FX 1 — STEREO DIGITAL ECHO</h3>
-        </div>
-        <div class="echo-header-actions">
-          <button type="button" class="echo-pill-btn active" id="echoBypassBtn">ON</button>
-          <button type="button" class="echo-pill-btn" id="echoPingPongBtn">PING-PONG</button>
-          <button type="button" class="echo-close-btn" id="echoCloseBtn" aria-label="Tutup panel echo">✕</button>
-        </div>
-      </header>
-
-      <div class="echo-preset-bar">
-        <button type="button" class="echo-preset-btn" data-preset="slapback">SLAPBACK</button>
-        <button type="button" class="echo-preset-btn active" data-preset="vocal">VOCAL HALL</button>
-        <button type="button" class="echo-preset-btn" data-preset="dub">DUB DELAY</button>
-        <button type="button" class="echo-preset-btn" data-preset="ambient">AMBIENT</button>
-      </div>
-
-      <div class="echo-rack-grid">
-        <div class="echo-rack-frame">
-          <div class="frame-label">TIMING</div>
-          <div class="knob-row">
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="delayTime" data-min="20" data-max="1000" data-value="320" data-unit="ms" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">TIME</span>
-              <span class="knob-readout" id="val-delayTime">320 ms</span>
-            </div>
-
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="stereoSpread" data-min="0" data-max="50" data-value="18" data-unit="ms" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">OFFSET R</span>
-              <span class="knob-readout" id="val-stereoSpread">18 ms</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="echo-rack-frame">
-          <div class="frame-label">REGENERATION &amp; TONE</div>
-          <div class="knob-row">
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="feedback" data-min="0" data-max="88" data-value="42" data-unit="%" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">FEEDBACK</span>
-              <span class="knob-readout" id="val-feedback">42 %</span>
-            </div>
-
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="damping" data-min="400" data-max="12000" data-value="3600" data-unit="Hz" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">DAMP LPF</span>
-              <span class="knob-readout" id="val-damping">3600 Hz</span>
-            </div>
-          </div>
-        </div>
-
-        <div class="echo-rack-frame">
-          <div class="frame-label">OUTPUT &amp; MIX</div>
-          <div class="knob-row">
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="highPass" data-min="40" data-max="1000" data-value="180" data-unit="Hz" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">LOW CUT</span>
-              <span class="knob-readout" id="val-highPass">180 Hz</span>
-            </div>
-
-            <div class="rotary-unit">
-              <div class="rotary-knob echo-param-knob" data-param="wetMix" data-min="0" data-max="100" data-value="35" data-unit="%" tabindex="0">
-                <div class="knob-cap"><span class="knob-indicator"></span></div>
-              </div>
-              <span class="knob-title">WET MIX</span>
-              <span class="knob-readout" id="val-wetMix">35 %</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
 
     <!-- PANEL DETAIL PAD / SOUNDBOARD -->
     <section class="pad-detail-panel" id="padDetailPanel" aria-label="Soundboard Pad" aria-hidden="true" hidden>
@@ -917,13 +1134,11 @@
   <!-- ====================================================================== -->
   <!-- DI LUAR .app-shell: PANEL HIDE / SHORTCUT                              -->
   <!-- ====================================================================== -->
-  <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true" hidden>
-    <!-- GARIS PUTIH 2: BUKA / TUTUP & TARIK PANEL SHORTCUT -->
+  <section class="quick-shortcut-panel" id="quickShortcutPanel" aria-label="Pintasan Kontrol Cepat" aria-hidden="true">
     <div class="hide-sheet-handle" id="hideSheetGrip" role="button" tabindex="0" aria-label="Tarik untuk buka atau tutup panel shortcut">
       <span class="mixer-resize-grip"></span>
     </div>
 
-    <!-- Mode Pintasan Cepat -->
     <div class="shortcut-grid" id="shortcutQuickGrid">
       <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="1">Mic 1</button>
       <button type="button" class="shortcut-btn" data-shortcut-toggle-mute="2">Mic 2</button>
@@ -938,7 +1153,7 @@
       <button type="button" class="shortcut-btn" data-shortcut-insert="1:trem">Send Phaser</button>
       <button type="button" class="shortcut-btn" id="shortcutAllSends">Semua send</button>
       <button type="button" class="shortcut-btn" data-shortcut-route-insert="mega">Megaphone Mic 1</button>
-      <button type="button" class="shortcut-btn" data-shortcut-insert="1:tune">Unyson Mic 1</button>
+      <button type="button" class="shortcut-btn" data-shortcut-insert="1:tune">Unison Mic 1</button>
 
       <button type="button" class="shortcut-btn" id="shortcutKeyDown">Key -1<small>-1</small></button>
       <button type="button" class="shortcut-btn" id="shortcutKeyUp">Key +1<small>+1</small></button>
@@ -946,7 +1161,6 @@
       <button type="button" class="shortcut-btn" id="shortcutClearFx">Semua efek</button>
     </div>
 
-    <!-- Mode Pad 1-16 -->
     <div class="shortcut-pad-view" id="shortcutPadView" hidden>
       <div class="shortcut-kit-bar">
         <button type="button" class="shortcut-kit-btn" id="shortcutKitBtn">Kit ▾</button>
@@ -956,20 +1170,87 @@
   </section>
 
   <!-- ====================================================================== -->
-  <!-- DI LUAR .app-shell: BAR UTAMA BAWAH APK (TANPA TOMBOL HIDE)            -->
+  <!-- DI LUAR .app-shell: BAR UTAMA BAWAH APK (IKON PUTIH)                   -->
   <!-- ====================================================================== -->
   <nav class="channel-bottom-dock" id="channelBottomDock" aria-label="Navigasi Mixer Bawah">
-    <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']">
-      <span class="dock-tab-label">Kontrol</span>
+    <button type="button" class="top-tab" id="openSettingsButton" data-tab="settings" aria-label="Settings" title="Settings">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.66.08 1.25.52 1.46 1.15.05.16.08.33.08.51V12c0 .66-.44 1.25-1.08 1.46-.16.05-.33.08-.51.08z"></path>
+      </svg>
     </button>
-    <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']">
-      <span class="dock-tab-label">Pad</span>
+
+    <button type="button" class="dock-tab-btn active" data-dock-tab="kontrol" data-scroll-target=".channel-strip[data-channel='1']" aria-label="Kontrol" title="Kontrol">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <line x1="4" y1="21" x2="4" y2="14"></line>
+        <line x1="4" y1="10" x2="4" y2="3"></line>
+        <line x1="12" y1="21" x2="12" y2="12"></line>
+        <line x1="12" y1="8" x2="12" y2="3"></line>
+        <line x1="20" y1="21" x2="20" y2="16"></line>
+        <line x1="20" y1="12" x2="20" y2="3"></line>
+        <line x1="1" y1="14" x2="7" y2="14"></line>
+        <line x1="9" y1="8" x2="15" y2="8"></line>
+        <line x1="17" y1="16" x2="23" y2="16"></line>
+      </svg>
     </button>
-    <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']">
-      <span class="dock-tab-label">SG Link</span>
+
+    <button type="button" class="dock-tab-btn" data-dock-tab="pad" data-scroll-target=".channel-strip[data-channel='6']" aria-label="Pad" title="Pad">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+        <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+        <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+      </svg>
     </button>
-    <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton">
-      <span class="dock-tab-label">Account</span>
+
+    <button type="button" class="dock-tab-btn" data-dock-tab="sglink" data-scroll-target=".channel-strip[data-channel='3']" aria-label="SG Link" title="SG Link">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+      </svg>
+    </button>
+
+    <button type="button" class="top-tab" id="dockUndoBtn" data-action="undo-mix" aria-label="Kembalikan perubahan terakhir" title="Return (1x)">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 14L4 9l5-5"></path>
+        <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+      </svg>
+    </button>
+
+    <button type="button" class="top-tab" id="dockRedoBtn" data-action="redo-mix" aria-label="Maju kembali ke perubahan berikutnya" title="Maju (1x)">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M15 14l5-5-5-5"></path>
+        <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path>
+      </svg>
+    </button>
+
+    <button type="button" class="top-tab" data-tab="audio" aria-label="Audio" title="Audio">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+    </button>
+
+    <button type="button" class="top-tab" data-tab="record" aria-label="Record" title="Record">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="8"></circle>
+        <circle cx="12" cy="12" r="3" fill="currentColor"></circle>
+      </svg>
+    </button>
+
+    <button type="button" class="top-tab" data-tab="player" aria-label="Player" title="Player">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <polygon points="10 8 16 12 10 16 10 8" fill="currentColor"></polygon>
+      </svg>
+    </button>
+
+    <button type="button" class="dock-tab-btn" data-dock-tab="account" data-scroll-target="#openSettingsButton" aria-label="Account" title="Account">
+      <svg class="dock-svg-icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+        <circle cx="12" cy="7" r="4"></circle>
+      </svg>
     </button>
   </nav>
 
@@ -1380,9 +1661,10 @@
   <script src="mixer-init.js"></script>
   <script src="settings.js"></script>
   <script src="record-player.js"></script>
-  <script src="echo-detail.js"></script>
+  <script src="send-panel.js"></script>
   <script src="pad-panel.js"></script>
   <script src="scene-presets.js"></script>
+  <script src="mix-history.js"></script>
 </body>
 
 </html>
