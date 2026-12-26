@@ -129,6 +129,7 @@
   let activeSendDrag = null;
   let lastClickedChannel = 1;
   let lastClickedSlot = 1;
+  let isNormalizingBars = false;
 
   function normalizeFxKey(fxKey) {
     const key = String(fxKey || 'none').trim().toLowerCase();
@@ -167,6 +168,19 @@
 
   function getSlotKey(channelNum = state.activeChannel, slotNum = state.activeSlot) {
     return `ch${Number(channelNum) || 1}:slot${Number(slotNum) || 1}`;
+  }
+
+  function resolveSlotNumber(slotEl) {
+    if (!slotEl) return 1;
+    if (slotEl.dataset?.sendSlot) {
+      return Number(slotEl.dataset.sendSlot) || 1;
+    }
+    const rowEl = slotEl.closest?.('.knob-row');
+    if (rowEl) {
+      const idx = [...rowEl.querySelectorAll('.knob-control')].indexOf(slotEl);
+      if (idx >= 0) return idx + 1;
+    }
+    return 1;
   }
 
   function getChannelIndexForRow(rowEl) {
@@ -262,7 +276,7 @@
       </div>
       <span class="floating-fader-label" id="floatingFaderLabel">SEND</span>
     `;
-    document.body.appendChild(el);
+    (document.body || document.documentElement).appendChild(el);
     floatingFaderEl = el;
     return el;
   }
@@ -433,8 +447,6 @@
     }
   }
 
-  // [PERBAIKAN] Sinkronkan status DOM (teks tombol .knob-name) ke slotStates agar saat dipilih 'None'
-  // dari luar pun terbaca akurat sebagai 'none'
   function getEffectiveSlotFx(ch, ctrl, idx) {
     const sl = Number(ctrl.dataset.sendSlot) || idx + 1;
     const btnText = (ctrl.querySelector('.knob-name')?.textContent || '').trim().toLowerCase();
@@ -460,32 +472,35 @@
     const controls = [...rowEl.querySelectorAll('.knob-control')];
     if (controls.length === 0) return;
 
-    const fxList = controls.map((ctrl, idx) => getEffectiveSlotFx(ch, ctrl, idx));
-    const allNone = fxList.every((fx) => fx === 'none');
+    isNormalizingBars = true;
+    try {
+      const fxList = controls.map((ctrl, idx) => getEffectiveSlotFx(ch, ctrl, idx));
+      const allNone = fxList.every((fx) => fx === 'none');
 
-    // Jika di-none semua, yang tersisa cukup satu saja (bar paling atas)
-    if (allNone) {
-      controls.forEach((ctrl, idx) => {
-        setBarVisibility(ctrl, idx === 0);
-      });
-      return;
-    }
-
-    // Jika ada slot berfitur: slot berfitur tampil, dan slot 'none' cukup disisakan 1 saja
-    let keptOneNone = false;
-    controls.forEach((ctrl, idx) => {
-      const sFx = fxList[idx];
-      if (sFx === 'none') {
-        if (!keptOneNone) {
-          keptOneNone = true;
-          setBarVisibility(ctrl, true);
-        } else {
-          setBarVisibility(ctrl, false);
-        }
-      } else {
-        setBarVisibility(ctrl, true);
+      if (allNone) {
+        controls.forEach((ctrl, idx) => {
+          setBarVisibility(ctrl, idx === 0);
+        });
+        return;
       }
-    });
+
+      let keptOneNone = false;
+      controls.forEach((ctrl, idx) => {
+        const sFx = fxList[idx];
+        if (sFx === 'none') {
+          if (!keptOneNone) {
+            keptOneNone = true;
+            setBarVisibility(ctrl, true);
+          } else {
+            setBarVisibility(ctrl, false);
+          }
+        } else {
+          setBarVisibility(ctrl, true);
+        }
+      });
+    } finally {
+      isNormalizingBars = false;
+    }
   }
 
   function appendOneNoneBarBelow(channelNum, afterSlotNum) {
@@ -678,47 +693,52 @@
       : clampedVal;
     const pct = isNone ? 0 : (smoothSource / MAX_SEND) * 100;
 
-    if (slotEl) {
-      slotEl.dataset.fx = sState.fx;
+    isNormalizingBars = true;
+    try {
+      if (slotEl) {
+        slotEl.dataset.fx = sState.fx;
 
-      if (slotEl.classList.contains('channel-send-knob')) {
-        slotEl.dataset.value = String(clampedVal);
-        slotEl.setAttribute('aria-valuenow', String(clampedVal));
-        slotEl.setAttribute('aria-valuemax', String(MAX_SEND));
-        slotEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
-        slotEl.style.setProperty('--angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
-      } else {
-        const nameEl = slotEl.querySelector('.knob-name');
-        if (nameEl) {
-          nameEl.textContent = sState.label;
-          nameEl.dataset.sendPickerBound = '1';
-        }
+        if (slotEl.classList.contains('channel-send-knob')) {
+          slotEl.dataset.value = String(clampedVal);
+          slotEl.setAttribute('aria-valuenow', String(clampedVal));
+          slotEl.setAttribute('aria-valuemax', String(MAX_SEND));
+          slotEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+          slotEl.style.setProperty('--angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
+        } else {
+          const nameEl = slotEl.querySelector('.knob-name');
+          if (nameEl) {
+            nameEl.textContent = sState.label;
+            nameEl.dataset.sendPickerBound = '1';
+          }
 
-        const rangeInput = slotEl.querySelector('input[type="range"]');
-        const knobEl = slotEl.querySelector('.knob');
-        const outputEl = slotEl.querySelector('output');
+          const rangeInput = slotEl.querySelector('input[type="range"]');
+          const knobEl = slotEl.querySelector('.knob');
+          const outputEl = slotEl.querySelector('output');
 
-        if (rangeInput) {
-          rangeInput.dataset.fx = sState.fx;
-          rangeInput.min = '0';
-          rangeInput.max = String(MAX_SEND);
-          rangeInput.value = String(clampedVal);
-          rangeInput.dataset.prevFxVal = String(clampedVal);
-        }
+          if (rangeInput) {
+            rangeInput.dataset.fx = sState.fx;
+            rangeInput.min = '0';
+            rangeInput.max = String(MAX_SEND);
+            rangeInput.value = String(clampedVal);
+            rangeInput.dataset.prevFxVal = String(clampedVal);
+          }
 
-        if (knobEl) {
-          knobEl.style.setProperty('--knob-angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
-          knobEl.style.setProperty('--knob-pct', String(Math.round(pct)));
-        }
+          if (knobEl) {
+            knobEl.style.setProperty('--knob-angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
+            knobEl.style.setProperty('--knob-pct', String(Math.round(pct)));
+          }
 
-        const active = !isNone && clampedVal > 0;
-        slotEl.classList.toggle('is-active', active);
-        nameEl?.classList.toggle('active', active);
+          const active = !isNone && clampedVal > 0;
+          slotEl.classList.toggle('is-active', active);
+          nameEl?.classList.toggle('active', active);
 
-        if (outputEl) {
-          outputEl.textContent = decreaseMarker && !isNone ? '-' : `${clampedVal}`;
+          if (outputEl) {
+            outputEl.textContent = decreaseMarker && !isNone ? '-' : `${clampedVal}`;
+          }
         }
       }
+    } finally {
+      isNormalizingBars = false;
     }
 
     applyChannelAudioGraph(channelNum);
@@ -736,7 +756,7 @@
         state.activeChannel ||
         1
     );
-    const slotNum = Number(slotEl?.dataset?.sendSlot || state.activeSlot || 1);
+    const slotNum = Number(slotEl?.dataset?.sendSlot || resolveSlotNumber(slotEl) || state.activeSlot || 1);
     const fxKey = normalizeFxKey(slotEl?.dataset?.fx || input.dataset.fx);
 
     if (fxKey === 'none') {
@@ -803,7 +823,7 @@
           if (inp) {
             applyEffect(inp, fxKey === 'none' ? 0 : value);
           } else {
-            const slNum = Number(slotEl.dataset.sendSlot || 1);
+            const slNum = resolveSlotNumber(slotEl);
             if (fxKey === 'none') {
               clearSlotFeature(targetCh, slNum);
             } else {
@@ -906,7 +926,7 @@
     closeFxPicker();
 
     const chNum = resolveChannelFromSlotEl(slotEl);
-    const slotNum = Number(slotEl.dataset.sendSlot || 1);
+    const slotNum = resolveSlotNumber(slotEl);
     const currentFx = normalizeFxKey(getSlotState(chNum, slotNum).fx);
     const usedFx = getUsedFxInChannel(chNum, slotNum);
 
@@ -940,7 +960,7 @@
     });
 
     const hostDialog = slotEl.closest('dialog[open]');
-    const hostContainer = hostDialog || document.body;
+    const hostContainer = hostDialog || document.body || document.documentElement;
     hostContainer.appendChild(menu);
     pickerEl = menu;
     pickerTriggerEl = triggerBtn;
@@ -996,7 +1016,7 @@
     knobEl.style.touchAction = 'none';
 
     const chNum = resolveChannelFromSlotEl(controlEl);
-    const slotNum = Number(controlEl.dataset.sendSlot || 1);
+    const slotNum = resolveSlotNumber(controlEl);
 
     if (!controlEl.dataset.channel) {
       controlEl.dataset.channel = String(chNum);
@@ -1090,7 +1110,9 @@
       return;
     }
 
-    e.preventDefault();
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     const deltaY = activeSendDrag.startY - e.clientY;
     const rawTarget = clamp(
       activeSendDrag.startVal + (deltaY / DRAG_DISTANCE_PX) * MAX_SEND,
@@ -1139,7 +1161,11 @@
 
   window.addEventListener('blur', () => {
     if (activeSendDrag) {
+      const session = activeSendDrag;
       activeSendDrag = null;
+      try {
+        session.captureEl?.releasePointerCapture?.(session.pointerId);
+      } catch (_) {}
       hideFloatingFader();
     }
   });
@@ -1175,7 +1201,7 @@
       const slotEl = nameBtn.closest('.knob-control');
       if (!slotEl) return;
       lastClickedChannel = resolveChannelFromSlotEl(slotEl);
-      lastClickedSlot = Number(slotEl.dataset.sendSlot || 1);
+      lastClickedSlot = resolveSlotNumber(slotEl);
     },
     true
   );
@@ -1205,42 +1231,20 @@
     normalizeNoneBars(ch);
   });
 
-  // [PERBAIKAN] Pantau perubahan teks/atribut slot agar normalizeNoneBars tetap sinkron
-  let isNormalizingBars = false;
   const rowSyncObserver = new MutationObserver((mutations) => {
     if (isNormalizingBars) return;
     const affectedChannels = new Set();
     mutations.forEach((mut) => {
       const targetEl = mut.target?.nodeType === 1 ? mut.target : mut.target?.parentElement;
-      const rowEl = targetEl?.closest?.('.knob-row');
+      if (!targetEl) return;
+      if (targetEl.closest?.('.floating-fader-popup, .send-fx-picker')) return;
+      const rowEl = targetEl.closest?.('.knob-row');
       if (rowEl) {
         affectedChannels.add(getChannelIndexForRow(rowEl));
       }
     });
     if (affectedChannels.size > 0) {
-      isNormalizingBars = true;
-      try {
-        affectedChannels.forEach((ch) => normalizeNoneBars(ch));
-      } finally {
-        isNormalizingBars = false;
-      }
-    }
-  });
-
-  if (document.body) {
-    rowSyncObserver.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['data-fx'],
-    });
-  }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeFxPicker();
-      hideFloatingFader();
+      affectedChannels.forEach((ch) => normalizeNoneBars(ch));
     }
   });
 
@@ -1257,9 +1261,31 @@
     }
   });
 
-  if (document.body) {
-    pickerObserver.observe(document.body, { childList: true, subtree: true });
+  function attachObservers() {
+    const root = document.body;
+    if (!root) return;
+    rowSyncObserver.observe(root, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['data-fx'],
+    });
+    pickerObserver.observe(root, { childList: true, subtree: true });
   }
+
+  if (document.body) {
+    attachObservers();
+  } else {
+    document.addEventListener('DOMContentLoaded', attachObservers, { once: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeFxPicker();
+      hideFloatingFader();
+    }
+  });
 
   window.SigitalllSendPanel = {
     open: () => {},
