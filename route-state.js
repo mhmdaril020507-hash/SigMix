@@ -47,14 +47,6 @@
     }, 3000);
   }
 
-  function syncMixerVisibilityToNative(visible) {
-    try {
-      if (window.AndroidBridge && typeof window.AndroidBridge.setMixerVisible === 'function') {
-        window.AndroidBridge.setMixerVisible(Boolean(visible));
-      }
-    } catch (_) {}
-  }
-
   function normalizeInputRoute(val) {
     const clean = String(val ?? '').trim().toLowerCase();
     if (clean === '2' || clean === 'in 2' || clean === 'ch2') return '2';
@@ -185,8 +177,8 @@
       const fxKey = String(btn.dataset.shortcutRouteFx || '').trim();
       if (!fxKey) return;
       const isFxOn = routeTargets.some(ch => {
-        const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
-        return inp ? Number(inp.value) > 0 : false;
+        const fxInput = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
+        return fxInput ? Number(fxInput.value) > 0 : false;
       });
       btn.classList.toggle('active', isFxOn);
     });
@@ -203,89 +195,29 @@
     dock.style.opacity = '1';
   }
 
-  function setShortcutPanelOpen(open) {
-    const isOpen = Boolean(open);
-    const panel = $('#quickShortcutPanel');
-    const toggleBtn = $('#dockHideToggleBtn');
-    const hideIcon = $('#dockHideIcon');
-    const hideLabel = $('#dockHideLabel');
-
-    if (isOpen) {
-      setPadPanelOpen(false);
-    }
-
-    if (panel) {
-      panel.hidden = !isOpen;
-      panel.setAttribute('aria-hidden', String(!isOpen));
-      panel.style.display = isOpen ? 'block' : 'none';
-    }
-    if (toggleBtn) {
-      toggleBtn.setAttribute('aria-expanded', String(isOpen));
-      toggleBtn.classList.toggle('active', isOpen);
-    }
-    if (hideIcon) {
-      hideIcon.textContent = isOpen ? '▼' : '▲';
-    }
-    if (hideLabel) {
-      hideLabel.textContent = isOpen ? 'Hide' : 'Show';
-    }
-    if (isOpen) {
-      syncShortcutPanelState();
-    }
-  }
-
-  function setPadPanelOpen(open) {
-    const isOpen = Boolean(open);
-    const padPanel = $('#padDetailPanel');
-    const padBtn = $('[data-dock-tab="pad"]');
-
-    if (isOpen) {
-      setShortcutPanelOpen(false);
-    }
-
-    if (padPanel) {
-      padPanel.hidden = !isOpen;
-      padPanel.classList.toggle('is-open', isOpen);
-      padPanel.setAttribute('aria-hidden', String(!isOpen));
-      padPanel.style.display = isOpen ? 'block' : 'none';
-    }
-    if (padBtn) {
-      padBtn.classList.toggle('active', isOpen);
-      padBtn.setAttribute('aria-pressed', String(isOpen));
-    }
-  }
-
-  function setMixerHiddenState(hidden) {
-    mixerPageHidden = Boolean(hidden);
-    const show = !mixerPageHidden;
-    const shell = $('.app-shell');
-
-    if (shell) {
-      shell.classList.toggle('mixer-hidden', mixerPageHidden);
-      shell.classList.toggle('is-hidden', mixerPageHidden);
-      if (show) {
-        shell.removeAttribute('hidden');
-      }
-    }
-
-    const controlBtn = $('[data-dock-tab="kontrol"]');
-    if (controlBtn) {
-      controlBtn.classList.toggle('active', show);
-      controlBtn.setAttribute('aria-pressed', String(show));
-    }
-
-    if (mixerPageHidden) {
-      closeBottomLabelEditor();
-      setShortcutPanelOpen(false);
-      setPadPanelOpen(false);
-    }
-
-    syncMixerVisibilityToNative(show);
-    ensureDockPermanent();
-  }
-
   function getDockKey(btn, index = 0) {
     return btn?.dataset?.dockTab || btn?.id || `dock-${index}`;
+  }
+
+  function getDockContentTarget(btn) {
+    const tabKey = btn?.dataset?.dockTab || '';
+    if (tabKey === 'hide-toggle' || btn?.id === 'dockHideToggleBtn' || tabKey === 'show') {
+      return $('#quickShortcutPanel');
+    }
+    if (tabKey === 'pad') {
+      return $('#padDetailPanel');
+    }
+    if (tabKey === 'kontrol') {
+      return $('.channel-grid');
+    }
+    if (tabKey === 'sglink') {
+      return $('.channel-strip[data-channel="3"]');
+    }
+    if (tabKey === 'account') {
+      return $('#settingsDialog') || $('#openSettingsButton');
+    }
+    const selector = btn?.dataset?.scrollTarget;
+    return selector ? $(selector) : null;
   }
 
   function applyDockContentVisibility(btn, index = 0) {
@@ -294,26 +226,47 @@
     const isContentHidden = hiddenDockBarContents.has(key);
     btn.classList.toggle('bar-content-hidden', isContentHidden);
 
+if (btn.id === 'dockHideToggleBtn' || btn?.dataset?.dockTab === 'hide-toggle') {
+  const panel = $('#quickShortcutPanel');
+  const hideIcon = $('#dockHideIcon');
+  const hideLabel = $('#dockHideLabel');
+  const shell = $('.app-shell');
+
+  if (shell) {
+    shell.classList.remove('mixer-hidden');
+  }
+
+  if (panel) {
+    panel.hidden = isContentHidden;
+  }
+  btn.setAttribute('aria-expanded', String(!isContentHidden));
+  if (hideIcon) {
+    hideIcon.textContent = isContentHidden ? '▲' : '▼';
+  }
+  if (hideLabel) {
+    hideLabel.textContent = isContentHidden ? 'Show' : 'Hide';
+  }
+  if (!isContentHidden) {
+    syncShortcutPanelState();
+  }
+  ensureDockPermanent();
+  return;
+}
+
+
     const tabKey = btn?.dataset?.dockTab || '';
-    if (btn.id === 'dockHideToggleBtn' || tabKey === 'hide-toggle' || tabKey === 'show') {
-      setShortcutPanelOpen(!isContentHidden);
-      ensureDockPermanent();
-      return;
-    }
-
     if (tabKey === 'pad') {
-      setPadPanelOpen(!isContentHidden);
+      const padPanel = $('#padDetailPanel');
+      if (padPanel) {
+        padPanel.hidden = isContentHidden;
+        padPanel.classList.toggle('is-open', !isContentHidden);
+        padPanel.setAttribute('aria-hidden', String(isContentHidden));
+      }
       ensureDockPermanent();
       return;
     }
 
-    if (tabKey === 'kontrol') {
-      setMixerHiddenState(isContentHidden);
-      return;
-    }
-
-    const selector = btn?.dataset?.scrollTarget;
-    const target = selector ? $(selector) : null;
+    const target = getDockContentTarget(btn);
     if (target && target.tagName !== 'DIALOG') {
       target.hidden = isContentHidden;
       target.style.display = isContentHidden ? 'none' : '';
@@ -328,9 +281,7 @@
 
     allButtons.forEach((b, idx) => {
       const bKey = getDockKey(b, idx);
-      if (bKey !== 'kontrol' && bKey !== 'pad' && b.id !== 'dockHideToggleBtn') {
-        b.classList.toggle('active', bKey === activeDockKey);
-      }
+      b.classList.toggle('active', bKey === activeDockKey);
     });
   }
 
@@ -348,12 +299,42 @@
     }
 
     applyDockContentVisibility(btn, index);
-    const btnTitle = btn.textContent.trim() || key;
     notify(
       nextHidden
-        ? `Halaman bar "${btnTitle}" disembunyikan (2x klik untuk menampilkan).`
-        : `Halaman bar "${btnTitle}" ditampilkan.`
+        ? `Halaman bar "${btn.textContent.trim()}" disembunyikan (2x klik untuk menampilkan).`
+        : `Halaman bar "${btn.textContent.trim()}" ditampilkan.`
     );
+  }
+
+  function setMixerHiddenState(hidden) {
+    mixerPageHidden = Boolean(hidden);
+    const shell = $('.app-shell');
+    if (shell) {
+      shell.classList.toggle('mixer-hidden', mixerPageHidden);
+    }
+
+    const panel = $('#quickShortcutPanel');
+    const hideBtn = $('#dockHideToggleBtn');
+    const hideIcon = $('#dockHideIcon');
+    const hideLabel = $('#dockHideLabel');
+
+    if (panel) {
+      panel.hidden = mixerPageHidden;
+    }
+    if (hideBtn) {
+      hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
+    }
+    if (hideIcon) {
+      hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
+    }
+    if (hideLabel) {
+      hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
+    }
+    if (!mixerPageHidden) {
+      syncShortcutPanelState();
+    }
+
+    ensureDockPermanent();
   }
 
   function getEditableLabelKey(el, index) {
@@ -531,14 +512,11 @@
     const rect = el.getBoundingClientRect();
     const edRect = editor.getBoundingClientRect();
     const pad = 8;
-    const dockHeight = $('#channelBottomDock')?.getBoundingClientRect().height || 44;
-    const maxBottom = window.innerHeight - dockHeight - pad;
     const left = Math.max(
       pad,
       Math.min(window.innerWidth - edRect.width - pad, rect.left + rect.width / 2 - edRect.width / 2)
     );
-    const preferredTop = rect.top - edRect.height - 8;
-    const top = Math.max(pad, Math.min(maxBottom - edRect.height, preferredTop));
+    const top = Math.max(pad, rect.top - edRect.height - 8);
     editor.style.left = `${Math.round(left)}px`;
     editor.style.top = `${Math.round(top)}px`;
 
@@ -632,87 +610,45 @@
 
     dockButtons.forEach((btn, idx) => {
       const key = getDockKey(btn, idx);
-      const tabKey = btn.dataset.dockTab || '';
-
-      if (tabKey !== 'kontrol' && tabKey !== 'pad' && btn.id !== 'dockHideToggleBtn') {
-        btn.classList.toggle('active', key === activeDockKey);
-      }
+      btn.classList.toggle('active', key === activeDockKey);
       applyDockContentVisibility(btn, idx);
 
       if (btn.dataset.dockBound === '1') return;
       btn.dataset.dockBound = '1';
 
-      let clickTimer = null;
+      let singleClickTimer = null;
 
       btn.addEventListener('click', e => {
-        if (btn.id === 'dockHideToggleBtn' || tabKey === 'hide-toggle' || tabKey === 'kontrol' || tabKey === 'pad') {
+        if (btn.id === 'dockHideToggleBtn') {
           e.preventDefault();
         }
-
-        clearTimeout(clickTimer);
-        clickTimer = setTimeout(() => {
-          clickTimer = null;
-
-          if (btn.id === 'dockHideToggleBtn' || tabKey === 'hide-toggle') {
-            const panel = $('#quickShortcutPanel');
-            const nextOpen = panel ? panel.hidden : true;
-            setShortcutPanelOpen(nextOpen);
-            ensureDockPermanent();
-            return;
-          }
-
-          if (tabKey === 'kontrol') {
-            setMixerHiddenState(!mixerPageHidden);
-            return;
-          }
-
-          if (tabKey === 'pad') {
-            const padPanel = $('#padDetailPanel');
-            const isOpen = padPanel ? padPanel.classList.contains('is-open') && !padPanel.hidden : false;
-            setPadPanelOpen(!isOpen);
-            ensureDockPermanent();
-            return;
-          }
-
-          if (btn.dataset.scrollTarget === '#openSettingsButton') {
-            const settingsBtn = $('#openSettingsButton');
-            const settingsDialog = $('#settingsDialog');
-            if (settingsBtn) {
-              settingsBtn.click();
-            } else if (settingsDialog && typeof settingsDialog.showModal === 'function') {
-              settingsDialog.showModal();
-            }
-            return;
-          }
-
-          setMixerHiddenState(false);
+        clearTimeout(singleClickTimer);
+        singleClickTimer = setTimeout(() => {
           setActiveDockBar(btn, dockButtons, idx);
+
+          if (btn.id === 'dockHideToggleBtn') {
+            const nextHidden = !hiddenDockBarContents.has(key);
+            if (nextHidden) hiddenDockBarContents.add(key);
+            else hiddenDockBarContents.delete(key);
+            applyDockContentVisibility(btn, idx);
+            return;
+          }
 
           const selector = btn.dataset.scrollTarget;
           if (selector) {
-            $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+            $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
           }
-        }, 120);
+        }, 180);
       });
 
       btn.addEventListener('dblclick', e => {
         e.preventDefault();
         e.stopPropagation();
-        clearTimeout(clickTimer);
-        clickTimer = null;
+        clearTimeout(singleClickTimer);
         setActiveDockBar(btn, dockButtons, idx);
         toggleDockBarContent(btn, idx);
       });
     });
-
-    const padCloseBtn = $('#padCloseBtn');
-    if (padCloseBtn && padCloseBtn.dataset.bound !== '1') {
-      padCloseBtn.dataset.bound = '1';
-      padCloseBtn.addEventListener('click', () => {
-        setPadPanelOpen(false);
-        ensureDockPermanent();
-      });
-    }
 
     const editableTargets = $$('.channel-bottom-label');
     const saved = readSavedBottomLabels();
@@ -756,7 +692,6 @@
           const graph = core.channels.get(ch);
           graph.mute = !graph.mute;
           core.refreshChannelGains?.();
-          window.MixerAudioGraph?.setChannelToggle?.(ch, 'mute', graph.mute);
         }
         syncShortcutPanelState();
       });
@@ -813,7 +748,6 @@
         if (!input) return;
         const nextVal = Number(input.value) > 0 ? 0 : 45;
         core?.applyEffect?.(input, nextVal);
-        window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, nextVal);
         syncShortcutPanelState();
       });
     });
@@ -832,11 +766,7 @@
           const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
           return inp ? Number(inp.value) > 0 : false;
         });
-        const nextVal = isAnyOn ? 0 : 45;
-        core?.applyFxToRoute?.(fxKey, nextVal, null);
-        routeTargets.forEach(ch => {
-          window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, nextVal);
-        });
+        core?.applyFxToRoute?.(fxKey, isAnyOn ? 0 : 45, null);
       });
     });
 
@@ -874,14 +804,7 @@
     if (clearFxBtn && clearFxBtn.dataset.bound !== '1') {
       clearFxBtn.dataset.bound = '1';
       clearFxBtn.addEventListener('click', () => {
-        $$('[data-fx]').forEach(input => {
-          core?.applyEffect?.(input, 0);
-          const ch = Number(input.dataset.channel);
-          const fxKey = input.dataset.fx;
-          if (ch && fxKey) {
-            window.MixerAudioGraph?.setChannelSend?.(ch, fxKey, 0);
-          }
-        });
+        $$('[data-fx]').forEach(input => core?.applyEffect?.(input, 0));
         syncShortcutPanelState();
         notify('Semua efek dimatikan.');
       });
@@ -898,19 +821,11 @@
     dockButtons.forEach((btn, idx) => {
       const key = getDockKey(btn, idx);
       applyDockContentVisibility(btn, idx);
-      const tabKey = btn.dataset.dockTab || '';
-      if (tabKey !== 'kontrol' && tabKey !== 'pad' && btn.id !== 'dockHideToggleBtn') {
-        btn.classList.toggle('active', key === activeDockKey);
-      }
+      btn.classList.toggle('active', key === activeDockKey);
     });
-    channelRoutes[1] = '1';
-    channelRoutes[2] = '1';
-    activeInputRoute = '1';
     setMixerHiddenState(false);
-    setShortcutPanelOpen(false);
-    setPadPanelOpen(false);
     shortcutKeyOffset = 0;
-    syncRouteSelectsUI();
+    setInputRoute('1', true);
     syncShortcutPanelState();
     ensureDockPermanent();
   }
@@ -932,8 +847,6 @@
     syncRouteSelectsUI,
     setMixerHiddenState,
     isMixerHidden: () => mixerPageHidden,
-    setShortcutPanelOpen,
-    setPadPanelOpen,
     getShortcutKeyOffset: () => shortcutKeyOffset,
     getActiveDockBars: () => (activeDockKey ? [activeDockKey] : []),
     toggleDockBarContent,
