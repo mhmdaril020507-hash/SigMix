@@ -19,8 +19,10 @@
     5: { level: 82 }
   };
 
+
   const SETTINGS_STORAGE_KEY = 'sigitalll_mixer_settings_v1';
   const BROWSER_CONFIG_STORAGE_KEY = 'sigitalll_browser_audio_config_v1';
+  const BOTTOM_LABEL_STORAGE_KEY = 'sigitalll_channel_bottom_labels_v1';
   const VALID_MIC_QUEUES = ['auto', '0.25', '0.5', '1/4', '1/2', '1', '2', '4'];
   const VALID_BUFFER_MODES = ['stable', 'balanced', 'fast', 'fastest'];
   const MIXER_HIDDEN_CLASS = 'mixer-hidden';
@@ -62,7 +64,7 @@
       '1': 1,
       '2': 2,
       '4': 4,
-      'auto': 1
+      auto: 1
     };
     return map[normalized] ?? 1;
   }
@@ -131,7 +133,9 @@
 
   const browserState = loadBrowserConfig();
   let runtimeJitterBoostSec = 0;
+
   let mixerVisible = true;
+  let mixerPageHidden = false;
   let keepBrowserAlive = false;
 
   function computeEffectiveJitterSec() {
@@ -233,6 +237,7 @@
   let lastUnderrunBoostAt = 0;
 
   let isSyncingCh3Browser = false;
+  let shortcutKeyOffset = 0;
 
   let browserPcmJitterTarget = Math.max(
     0.04,
@@ -264,10 +269,6 @@
   const meterScratchBuffer = new Float32Array(256);
   const gateScratchBuffer = new Float32Array(256);
 
-  // --------------------------------------------------
-  // HELPER BRIDGE SPLIT BROWSER ANDROID (MAINACTIVITY)
-  // --------------------------------------------------
-
   function getAndroidBridge() {
     return window.AndroidBridge || null;
   }
@@ -295,16 +296,53 @@
     );
   }
 
-  function notifyAndroidSplitBrowserState(active, url = '') {
-    if (active) {
-      if (url) {
-        callAndroidBridge(['openBrowser', 'openSplitBrowser', 'setSplitBrowserUrl'], url);
-      } else {
-        callAndroidBridge(['showSplitBrowser', 'openSplitBrowser', 'openBrowser']);
-      }
-    } else {
-      callAndroidBridge(['closeSplitBrowser', 'hideSplitBrowser']);
+  function notifyAndroidKeepBrowserAlive(keepAlive) {
+    callAndroidBridge('keepBrowserMediaAlive', Boolean(keepAlive));
+  }
+
+  function applyMixerVisibilityState(nextVisible, { syncNative = true } = {}) {
+    const isVisible = Boolean(nextVisible);
+    mixerVisible = isVisible;
+    mixerPageHidden = !isVisible;
+
+    const shell = $('.app-shell') || document.body;
+    const panel = $('#quickShortcutPanel');
+    const hideBtn = $('#dockHideToggleBtn');
+    const hideIcon = $('#dockHideIcon');
+    const hideLabel = $('#dockHideLabel');
+
+    if (shell) {
+      shell.classList.toggle(MIXER_HIDDEN_CLASS, mixerPageHidden);
     }
+
+    if (panel) {
+      panel.hidden = !mixerPageHidden;
+    }
+
+    if (hideBtn) {
+      hideBtn.setAttribute('aria-expanded', String(mixerVisible));
+    }
+
+    if (hideIcon) {
+      hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
+    }
+
+    if (hideLabel) {
+      hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
+    }
+
+    if (syncNative) {
+      notifyAndroidMixerVisibility(mixerVisible);
+      notifyAndroidKeepBrowserAlive(keepBrowserAlive || mixerPageHidden);
+    }
+
+    if (mixerPageHidden) {
+      syncShortcutPanelState();
+    }
+  }
+
+  function setMixerHiddenState(hidden) {
+    applyMixerVisibilityState(!Boolean(hidden), { syncNative: true });
   }
 
   function updateBrowserDialogReadouts(effectiveSec = computeEffectiveJitterSec()) {
@@ -342,8 +380,7 @@
   function syncBrowserControlsFromState() {
     const setActiveInGroup = (selector, attrName, currentValue) => {
       $$(selector).forEach(btn => {
-        const val = btn.dataset[attrName];
-        btn.classList.toggle('active', String(val) === String(currentValue));
+        btn.classList.toggle('active', String(btn.dataset[attrName]) === String(currentValue));
       });
     };
 
@@ -389,17 +426,6 @@
     }
   }
 
-  function syncNativeMixerVisibility(visible) {
-    mixerVisible = Boolean(visible);
-    const shell = $('.app-shell') || document.body;
-    if (shell) {
-      shell.classList.toggle(MIXER_HIDDEN_CLASS, !mixerVisible);
-    }
-
-    callAndroidBridge('setMixerVisible', mixerVisible);
-    callAndroidBridge('keepBrowserMediaAlive', keepBrowserAlive || !mixerVisible);
-  }
-
   window.BrowserAudioController = {
     getConfig() {
       return {
@@ -418,11 +444,11 @@
     },
     setKeepBrowserAlive(enabled) {
       keepBrowserAlive = Boolean(enabled);
-      callAndroidBridge('keepBrowserMediaAlive', keepBrowserAlive);
+      notifyAndroidKeepBrowserAlive(keepBrowserAlive || mixerPageHidden);
       return keepBrowserAlive;
     },
     setMixerVisible(visible) {
-      syncNativeMixerVisibility(visible);
+      applyMixerVisibilityState(Boolean(visible), { syncNative: true });
       return mixerVisible;
     },
     configure(nextCfg = {}) {
@@ -468,75 +494,43 @@
     syncBrowserControlsFromState();
     applyBrowserConfigToEngine(false);
 
-    $$('#audioTransferLengthGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        const parsed = Number(btn.dataset.transferMs);
-        if (!Number.isFinite(parsed) || parsed <= 0) return;
-        browserState.transferMs = parsed;
-        runtimeJitterBoostSec = 0;
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(false);
+    const bindGroup = (selector, attr, onSelect) => {
+      $$(selector).forEach(btn => {
+        if (btn.dataset.ctrlBound === '1') return;
+        btn.dataset.ctrlBound = '1';
+        btn.addEventListener('click', () => {
+          onSelect(btn.dataset[attr]);
+          runtimeJitterBoostSec = 0;
+          syncBrowserControlsFromState();
+          applyBrowserConfigToEngine(attr === 'outputPath');
+        });
       });
+    };
+
+    bindGroup('#audioTransferLengthGroup .seg-btn', 'transferMs', val => {
+      const parsed = Number(val);
+      if (Number.isFinite(parsed) && parsed > 0) browserState.transferMs = parsed;
     });
 
-    $$('#audioQueueGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        const parsed = Math.round(Number(btn.dataset.queue));
-        if (!Number.isFinite(parsed) || parsed <= 0) return;
-        browserState.queueCount = parsed;
-        runtimeJitterBoostSec = 0;
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(false);
-      });
+    bindGroup('#audioQueueGroup .seg-btn', 'queue', val => {
+      const parsed = Math.round(Number(val));
+      if (Number.isFinite(parsed) && parsed > 0) browserState.queueCount = parsed;
     });
 
-    $$('#audioCpuPriorityGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        if (!btn.dataset.cpuPriority) return;
-        browserState.cpuPriority = btn.dataset.cpuPriority;
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(false);
-      });
+    bindGroup('#audioCpuPriorityGroup .seg-btn', 'cpuPriority', val => {
+      if (val) browserState.cpuPriority = val;
     });
 
-    $$('#audioBufferModeGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        if (!btn.dataset.bufferMode) return;
-        browserState.bufferMode = btn.dataset.bufferMode;
-        runtimeJitterBoostSec = 0;
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(false);
-      });
+    bindGroup('#audioBufferModeGroup .seg-btn', 'bufferMode', val => {
+      if (val) browserState.bufferMode = val;
     });
 
-    $$('#audioMicQueueGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        if (!btn.dataset.micQueue) return;
-        browserState.micQueue = normalizeMicQueue(btn.dataset.micQueue);
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(false);
-      });
+    bindGroup('#audioMicQueueGroup .seg-btn', 'micQueue', val => {
+      if (val) browserState.micQueue = normalizeMicQueue(val);
     });
 
-    $$('#audioOutputPathGroup .seg-btn').forEach(btn => {
-      if (btn.dataset.ctrlBound === '1') return;
-      btn.dataset.ctrlBound = '1';
-      btn.addEventListener('click', () => {
-        if (!btn.dataset.outputPath) return;
-        browserState.outputPath = btn.dataset.outputPath;
-        syncBrowserControlsFromState();
-        applyBrowserConfigToEngine(true);
-      });
+    bindGroup('#audioOutputPathGroup .seg-btn', 'outputPath', val => {
+      if (val) browserState.outputPath = val;
     });
 
     const growToggle = $('#audioGrowAfterDropoutToggle');
@@ -551,10 +545,6 @@
       });
     }
   }
-
-  // --------------------------------------------------
-  // RUTE INPUT TERPISAH PER CHANNEL (CH 1 & CH 2)
-  // --------------------------------------------------
 
   const channelRoutes = {
     1: '1',
@@ -625,9 +615,70 @@
     }
   }
 
-  // --------------------------------------------------
-  // MODUL TERPISAH UNTUK CHANNEL 1 & 2 (USB SPLIT, GATE & FX)
-  // --------------------------------------------------
+  function buildMicInputChain(ctx, inputNode, initialGateGain) {
+    const humCut = ctx.createBiquadFilter();
+    humCut.type = 'highpass';
+    humCut.frequency.value = 80;
+    humCut.Q.value = 0.707;
+
+    const hissCut = ctx.createBiquadFilter();
+    hissCut.type = 'lowpass';
+    hissCut.frequency.value = 14500;
+    hissCut.Q.value = 0.707;
+
+    const micGuardComp = ctx.createDynamicsCompressor();
+    micGuardComp.threshold.value = -14;
+    micGuardComp.knee.value = 8;
+    micGuardComp.ratio.value = 4;
+    micGuardComp.attack.value = 0.003;
+    micGuardComp.release.value = 0.12;
+
+    const gateGain = ctx.createGain();
+    gateGain.gain.value = initialGateGain;
+
+    const gateAnalyser = ctx.createAnalyser();
+    gateAnalyser.fftSize = 256;
+    gateAnalyser.smoothingTimeConstant = 0.2;
+
+    inputNode.connect(humCut);
+    humCut.connect(hissCut);
+    hissCut.connect(micGuardComp);
+    micGuardComp.connect(gateAnalyser);
+    micGuardComp.connect(gateGain);
+
+    return { gateGain, gateAnalyser };
+  }
+
+  function evaluateGateRms(graph, dtSec, openThreshold = 0.004, closeThreshold = 0.002, holdMs = 240, releaseTc = 0.08) {
+    if (!context || !graph?.gateGain || !graph?.gateAnalyser) return;
+
+    const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
+      ? gateScratchBuffer
+      : new Float32Array(graph.gateAnalyser.fftSize);
+    graph.gateAnalyser.getFloatTimeDomainData(data);
+
+    let sum = 0;
+    for (let i = 0; i < data.length; i++) {
+      sum += data[i] * data[i];
+    }
+    const rms = Math.sqrt(sum / data.length);
+    const now = performance.now();
+
+    if (rms >= openThreshold) {
+      graph.gateOpen = true;
+      graph.gateHoldUntil = now + holdMs;
+    } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
+      graph.gateOpen = false;
+    }
+
+    const target = graph.gateOpen ? 1.0 : 0.0;
+    const tc = graph.gateOpen ? 0.003 : releaseTc;
+    const current = graph.gateGain.gain.value;
+    const alpha = 1 - Math.exp(-dtSec / tc);
+    const next = current + (target - current) * alpha;
+
+    graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.003);
+  }
 
   const ch12Module = {
     ids: [1, 2],
@@ -636,8 +687,7 @@
       if (sourceCh === 1 || sourceCh === 2) {
         return getTargetsForChannel(sourceCh);
       }
-      const merged = new Set([...getTargetsForChannel(1), ...getTargetsForChannel(2)]);
-      return [...merged];
+      return [...new Set([...getTargetsForChannel(1), ...getTargetsForChannel(2)])];
     },
 
     wireUsbSplitter(ctx, sourceNode, splitterNode) {
@@ -667,38 +717,9 @@
       return splitter;
     },
 
-    buildGraph(ctx, number, sum) {
+    buildGraph(ctx, _number, sum) {
       const input = ctx.createGain();
-
-      const humCut = ctx.createBiquadFilter();
-      humCut.type = 'highpass';
-      humCut.frequency.value = 80;
-      humCut.Q.value = 0.707;
-
-      const hissCut = ctx.createBiquadFilter();
-      hissCut.type = 'lowpass';
-      hissCut.frequency.value = 14500;
-      hissCut.Q.value = 0.707;
-
-      const micGuardComp = ctx.createDynamicsCompressor();
-      micGuardComp.threshold.value = -14;
-      micGuardComp.knee.value = 8;
-      micGuardComp.ratio.value = 4;
-      micGuardComp.attack.value = 0.003;
-      micGuardComp.release.value = 0.12;
-
-      const gateGain = ctx.createGain();
-      gateGain.gain.value = 1.0;
-
-      const gateAnalyser = ctx.createAnalyser();
-      gateAnalyser.fftSize = 256;
-      gateAnalyser.smoothingTimeConstant = 0.2;
-
-      input.connect(humCut);
-      humCut.connect(hissCut);
-      hissCut.connect(micGuardComp);
-      micGuardComp.connect(gateAnalyser);
-      micGuardComp.connect(gateGain);
+      const { gateGain, gateAnalyser } = buildMicInputChain(ctx, input, 1.0);
 
       const insertOut = ctx.createGain();
 
@@ -857,6 +878,7 @@
         gateAnalyser,
         gateOpen: true,
         inserts,
+        oscillators: [tremLfo, panLfo, lfo],
         effects: {
           echo,
           reverb: reverbWet,
@@ -878,35 +900,7 @@
         return;
       }
 
-      const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
-        ? gateScratchBuffer
-        : new Float32Array(graph.gateAnalyser.fftSize);
-      graph.gateAnalyser.getFloatTimeDomainData(data);
-
-      let sum = 0;
-      for (let i = 0; i < data.length; i++) {
-        sum += data[i] * data[i];
-      }
-      const rms = Math.sqrt(sum / data.length);
-
-      const openThreshold = 0.004;
-      const closeThreshold = 0.002;
-      const now = performance.now();
-
-      if (rms >= openThreshold) {
-        graph.gateOpen = true;
-        graph.gateHoldUntil = now + 240;
-      } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
-        graph.gateOpen = false;
-      }
-
-      const target = graph.gateOpen ? 1.0 : 0.0;
-      const tc = graph.gateOpen ? 0.003 : 0.08;
-      const current = graph.gateGain.gain.value;
-      const alpha = 1 - Math.exp(-dtSec / tc);
-      const next = current + (target - current) * alpha;
-
-      graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.003);
+      evaluateGateRms(graph, dtSec, 0.004, 0.002, 240, 0.08);
     },
 
     updateVisualState() {
@@ -969,6 +963,21 @@
     }
   };
 
+  function cleanupChannelOscillators() {
+    channels.forEach(graph => {
+      if (!Array.isArray(graph?.oscillators)) return;
+      graph.oscillators.forEach(osc => {
+        try {
+          osc.stop();
+        } catch (_) {}
+        try {
+          osc.disconnect();
+        } catch (_) {}
+      });
+      graph.oscillators = [];
+    });
+  }
+
   function getRouteMicTargets() {
     const rawTargets = typeof ch12Module?.getTargets === 'function'
       ? ch12Module.getTargets(null)
@@ -978,51 +987,43 @@
     return targets.length > 0 ? targets : [validIds[0]];
   }
 
-  // --------------------------------------------------
-  // NOTIFICATION
-  // --------------------------------------------------
-
   function notify(message) {
     if (!toast) return;
-
     toast.textContent = message;
     toast.classList.add('show');
-
     clearTimeout(toastTimer);
-
     toastTimer = setTimeout(() => {
       toast.classList.remove('show');
     }, 3000);
   }
 
-  // --------------------------------------------------
-  // GAIN DAN DECIBEL
-  // --------------------------------------------------
-
   function dbFor(value) {
     const n = Number(value);
-
-    if (n <= 0) return '-∞';
-
+    if (!Number.isFinite(n) || n <= 0) return '-∞';
     if (n <= 78) {
-      const norm = n / 78;
-      const curved = norm ** 0.72;
+      const curved = (n / 78) ** 0.72;
       return (-36 + curved * 36).toFixed(1);
     }
-
     return `+${(((n - 78) / 22) * 6).toFixed(1)}`;
   }
 
   function gainFor(value) {
     const n = Number(value);
-
-    if (n <= 0) return 0;
-
+    if (!Number.isFinite(n) || n <= 0) return 0;
     const db = n <= 78
       ? -36 + ((n / 78) ** 0.72) * 36
       : ((n - 78) / 22) * 6;
-
     return 10 ** (db / 20);
+  }
+
+  function computeCapTopPx(control, cap, ratio) {
+    const trackH = control.clientHeight || control.getBoundingClientRect().height || 0;
+    const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 34;
+    const halfCap = capH / 2;
+    const maxTop = Math.max(0, trackH - halfCap);
+    const minTop = Math.min(maxTop, halfCap);
+    const clampedRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
+    return maxTop - clampedRatio * Math.max(0, maxTop - minTop);
   }
 
   function setFader(number, value) {
@@ -1036,15 +1037,18 @@
 
     const min = faderInput ? Number(faderInput.min ?? 0) : 0;
     const max = faderInput ? Number(faderInput.max ?? 100) : 100;
-    const step = faderInput ? Number(faderInput.step ?? 1) : 1;
+    const step = faderInput ? Number(faderInput.step ?? 0.5) : 0.5;
 
-    const clamped = Math.min(max, Math.max(min, Number(value)));
+    const rawNum = Number(value);
+    const safeNum = Number.isFinite(rawNum) ? rawNum : min;
+    const clamped = Math.min(max, Math.max(min, safeNum));
     const stepped =
       step > 0
         ? Number((Math.round((clamped - min) / step) * step + min).toFixed(4))
         : clamped;
     const finalVal = Math.min(max, Math.max(min, stepped));
-    const ratio = (finalVal - min) / (max - min || 1);
+    const span = max - min || 1;
+    const ratio = (finalVal - min) / span;
     const pct = ratio * 100;
 
     if (faderInput) {
@@ -1058,14 +1062,8 @@
 
     if (cap) {
       cap.style.setProperty('--fader', String(pct));
-
       if (faderControl) {
-        const trackH = faderControl.clientHeight || faderControl.getBoundingClientRect().height || 0;
-        const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 37;
-        const travel = Math.max(0, trackH - capH);
-        const topPx = (1 - ratio) * travel;
-
-        cap.style.top = `${topPx}px`;
+        cap.style.top = `${computeCapTopPx(faderControl, cap, ratio)}px`;
         cap.style.bottom = 'auto';
       }
     }
@@ -1096,7 +1094,7 @@
   function initCapOnlyFaders() {
     const getTravelPx = (control, cap) => {
       const trackH = control.clientHeight || control.getBoundingClientRect().height || 0;
-      const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 37;
+      const capH = cap.offsetHeight || cap.getBoundingClientRect().height || 34;
       return Math.max(1, trackH - capH);
     };
 
@@ -1104,12 +1102,12 @@
       const min = Number(slider.min ?? 0);
       const max = Number(slider.max ?? 100);
       const span = max - min || 100;
-      const val = Math.max(min, Math.min(max, Number(slider.value ?? defaults[Number(strip.dataset.channel)]?.level ?? 0)));
+      const fallback = defaults[Number(strip.dataset.channel)]?.level ?? 0;
+      const rawVal = Number(slider.value);
+      const val = Math.max(min, Math.min(max, Number.isFinite(rawVal) ? rawVal : fallback));
       const ratio = (val - min) / span;
-      const travel = getTravelPx(control, cap);
-      const topPx = (1 - ratio) * travel;
 
-      cap.style.top = `${topPx}px`;
+      cap.style.top = `${computeCapTopPx(control, cap, ratio)}px`;
       cap.style.bottom = 'auto';
     };
 
@@ -1133,14 +1131,10 @@
       const control = $('.fader-control', strip);
       const slider = $('.channel-fader', strip);
       const cap = $('.fader-cap', strip);
-      if (!control || !slider || !cap) return;
-
-      if (control.dataset.capBound === '1') return;
+      if (!control || !slider || !cap || control.dataset.capBound === '1') return;
       control.dataset.capBound = '1';
 
-      if (resizeObserver) {
-        resizeObserver.observe(control);
-      }
+      if (resizeObserver) resizeObserver.observe(control);
 
       const min = Number(slider.min ?? 0);
       const max = Number(slider.max ?? 100);
@@ -1166,20 +1160,19 @@
         } catch (_) {}
 
         let lastY = e.clientY;
+        const startRaw = Number(slider.value);
         let floatVal = Math.max(
           min,
-          Math.min(max, Number(slider.value ?? defaults[number]?.level ?? 0))
+          Math.min(max, Number.isFinite(startRaw) ? startRaw : (defaults[number]?.level ?? 0))
         );
 
         const onPointerMove = moveEvent => {
           const dy = lastY - moveEvent.clientY;
           lastY = moveEvent.clientY;
-
           const travel = getTravelPx(control, cap);
-          const nextVal = Math.max(min, Math.min(max, floatVal + (dy / travel) * span));
-          floatVal = nextVal;
-
-          const rounded = Math.round(nextVal * 2) / 2;
+          floatVal = Math.max(min, Math.min(max, floatVal + (dy / travel) * span));
+          const rounded = Math.round(floatVal * 2) / 2;
+          slider.value = String(rounded);
           applyLevel(number, rounded, true);
           syncVisualCap(strip, control, slider, cap);
         };
@@ -1202,16 +1195,18 @@
         cap.addEventListener('pointercancel', onPointerUp);
       });
 
+      const onSliderUpdate = () => {
+        const rounded = Math.round(Number(slider.value || 0) * 2) / 2;
+        slider.value = String(rounded);
+        applyLevel(number, rounded, true);
+        syncVisualCap(strip, control, slider, cap);
+      };
+
       slider.addEventListener('input', () => {
         applyLevel(number, slider.value, true);
         syncVisualCap(strip, control, slider, cap);
       });
-
-      slider.addEventListener('change', () => {
-        const rounded = Math.round(Number(slider.value || 0) * 2) / 2;
-        applyLevel(number, rounded, true);
-        syncVisualCap(strip, control, slider, cap);
-      });
+      slider.addEventListener('change', onSliderUpdate);
     });
 
     const dialogSlider = $('#audioBrowserVolumeSlider');
@@ -1219,6 +1214,7 @@
     if (dialogSlider && ch3Slider && dialogSlider.dataset.ch3DialogBound !== '1') {
       dialogSlider.dataset.ch3DialogBound = '1';
       dialogSlider.addEventListener('input', () => {
+        ch3Slider.value = String(dialogSlider.value);
         applyLevel(3, dialogSlider.value, true);
         const strip3 = $('.channel-strip[data-channel="3"]');
         const ctrl3 = strip3 ? $('.fader-control', strip3) : null;
@@ -1230,34 +1226,15 @@
     }
   }
 
-  // --------------------------------------------------
-  // BOTTOM DOCK BAR + DBLCLICK GANTI NAMA & WARNA BG (CHANNEL ONLY)
-  // --------------------------------------------------
-
-  const BOTTOM_LABEL_STORAGE_KEY = 'sigitalll_channel_bottom_labels_v1';
   const defaultBottomLabels = new WeakMap();
   let activeBottomLabelEditor = null;
   let cleanupBottomLabelEditor = null;
 
-  const presetBgColors = [
-    '#2b2f36',
-    '#32363b',
-    '#3a86ff',
-    '#27321d',
-    '#3b3118',
-    '#4a2222'
-  ];
+  const presetBgColors = ['#2b2f36', '#32363b', '#3a86ff', '#27321d', '#3b3118', '#4a2222'];
 
   function getEditableLabelKey(el, index) {
     const strip = el.closest('.channel-strip[data-channel]');
-    if (strip?.dataset.channel) {
-      return `ch-${strip.dataset.channel}`;
-    }
-    return `idx-${index}`;
-  }
-
-  function getLabelTextTarget(el) {
-    return el;
+    return strip?.dataset.channel ? `ch-${strip.dataset.channel}` : `idx-${index}`;
   }
 
   function readSavedBottomLabels() {
@@ -1285,19 +1262,128 @@
     return luminance > 0.42 ? '#14171b' : '#f3f5f7';
   }
 
+  const MAX_SEND_SCALE = 12;
+
+function zeroAllChannelEffects(chNum) {
+  const chEffects = channels.get(chNum)?.effects;
+  if (!chEffects || !context || context.state === 'closed') return;
+  Object.values(chEffects).forEach(fxNode => {
+    if (fxNode?.gain) {
+      fxNode.gain.cancelScheduledValues(context.currentTime);
+      fxNode.gain.setTargetAtTime(0, context.currentTime, 0.003);
+    }
+  });
+}
+
+function applyEffect(input, explicitValue = null) {
+  if (!input) return;
+
+  const control = input.closest('.knob-control') || input.parentElement;
+  const rawFx = control?.dataset?.fx || input.dataset.fx || 'none';
+  const fxKey = String(rawFx).trim().toLowerCase();
+  const prevFxKey = String(input.dataset.activeFxKey || '').trim().toLowerCase();
+  const fxSwitched = Boolean(prevFxKey && prevFxKey !== fxKey);
+
+  if (control) control.dataset.fx = fxKey;
+  input.dataset.fx = fxKey;
+
+  const panelApply = window.__sigitalllSendPanel?.applyEffect;
+  if (typeof panelApply === 'function' && panelApply !== applyEffect) {
+    return panelApply(input, fxSwitched ? 0 : explicitValue);
+  }
+
+  const n = Number(input.dataset.channel || control?.dataset?.channel);
+  if (!ch12Module.ids.includes(n)) return;
+
+  if (fxSwitched) {
+    zeroAllChannelEffects(n);
+    input.value = '0';
+    delete input.dataset.prevFxVal;
+  }
+
+  const min = Number(input.min ?? 0);
+  const max = Number(input.max ?? MAX_SEND_SCALE);
+  const span = max - min || MAX_SEND_SCALE;
+  const hasPrev = input.dataset.prevFxVal !== undefined && input.dataset.prevFxVal !== '';
+  const prevVal = hasPrev ? Number(input.dataset.prevFxVal) : 0;
+
+  const raw = fxSwitched
+    ? 0
+    : explicitValue !== null
+      ? Number(explicitValue)
+      : Number(input.value);
+
+  const clamped =
+    fxKey === 'none'
+      ? 0
+      : Math.max(min, Math.min(max, Math.round(Number.isFinite(raw) ? raw : 0)));
+
+  input.value = String(clamped);
+  input.dataset.activeFxKey = fxKey;
+
+  const ratio = fxKey === 'none' ? 0 : Math.max(0, Math.min(1, (clamped - min) / span));
+  const pct = Math.round(ratio * 100);
+  if (!control) {
+    input.dataset.prevFxVal = String(clamped);
+    return;
+  }
+
+  const knob = $('.knob', control);
+  const output = $('output', control);
+  const nameEl = $('.knob-name', control);
+
+  if (knob) {
+    knob.style.setProperty('--knob-angle', `${-135 + ratio * 270}deg`);
+    knob.style.setProperty('--knob-pct', String(pct));
+  }
+
+  const isActive = fxKey !== 'none' && clamped > 0;
+  control.classList.toggle('is-active', isActive);
+  nameEl?.classList.toggle('active', isActive);
+
+  if (output) {
+    if (fxSwitched || clamped === 0 || fxKey === 'none') {
+      output.textContent = '0';
+    } else {
+      const isDecreasing = Number.isFinite(prevVal) && clamped < prevVal;
+      output.textContent = isDecreasing ? '-' : `${clamped}`;
+    }
+  }
+
+  input.dataset.prevFxVal = String(clamped);
+
+  zeroAllChannelEffects(n);
+  if (fxKey !== 'none') {
+    const node = channels.get(n)?.effects?.[fxKey];
+    if (node?.gain && context && context.state !== 'closed') {
+      const maximum = { echo: 0.42, reverb: 0.45, chorus: 0.45, harm: 0.5 };
+      const targetGain = ratio <= 0 ? 0 : ratio * (maximum[fxKey] ?? 0.42);
+      node.gain.cancelScheduledValues(context.currentTime);
+      node.gain.setTargetAtTime(targetGain, context.currentTime, 0.003);
+    }
+  }
+
+  syncShortcutPanelState();
+}
+
   function applyFxToRoute(fxName, value, sourceCh = null) {
     if (!fxName) return;
 
+    const panelApplyRoute = window.__sigitalllSendPanel?.applyFxToRoute;
+    if (typeof panelApplyRoute === 'function' && panelApplyRoute !== applyFxToRoute) {
+      return panelApplyRoute(fxName, value, sourceCh);
+    }
+
+    const cleanFx = String(fxName).trim().toLowerCase();
+    const effectiveVal = cleanFx === 'none' ? 0 : value;
     const chNum = Number(sourceCh);
     const validIds = Array.isArray(ch12Module?.ids) ? ch12Module.ids : [1, 2];
 
     if (validIds.includes(chNum)) {
       const ownInput =
-        $(`input[type="range"][data-channel="${chNum}"][data-fx="${fxName}"]`) ||
-        $(`.channel-strip[data-channel="${chNum}"] [data-fx="${fxName}"]`);
-      if (ownInput) {
-        applyEffect(ownInput, value);
-      }
+        $(`input[type="range"][data-channel="${chNum}"][data-fx="${cleanFx}"]`) ||
+        $(`.channel-strip[data-channel="${chNum}"] [data-fx="${cleanFx}"]`);
+      if (ownInput) applyEffect(ownInput, effectiveVal);
     }
 
     const targets = validIds.includes(chNum)
@@ -1306,11 +1392,9 @@
 
     for (const targetCh of targets) {
       const targetInput =
-        $(`input[type="range"][data-channel="${targetCh}"][data-fx="${fxName}"]`) ||
-        $(`.channel-strip[data-channel="${targetCh}"] [data-fx="${fxName}"]`);
-      if (targetInput) {
-        applyEffect(targetInput, value);
-      }
+        $(`input[type="range"][data-channel="${targetCh}"][data-fx="${cleanFx}"]`) ||
+        $(`.channel-strip[data-channel="${targetCh}"] [data-fx="${cleanFx}"]`);
+      if (targetInput) applyEffect(targetInput, effectiveVal);
     }
 
     syncShortcutPanelState();
@@ -1318,9 +1402,7 @@
 
   async function toggleInsertOnRoute(insertKey, forceState = null, sourceCh = null) {
     if (!insertKey) return;
-    if (!context) {
-      await startAudio();
-    }
+    if (!context) await startAudio();
 
     const targets = ch12Module.getTargets(sourceCh);
     for (const ch of targets) {
@@ -1333,9 +1415,7 @@
             ? !slotBtn.classList.contains('active')
             : !Boolean(graph?.inserts?.state?.[insertKey]);
 
-      if (slotBtn) {
-        slotBtn.classList.toggle('active', nextState);
-      }
+      slotBtn?.classList.toggle('active', nextState);
 
       if (graph?.inserts && insertKey in graph.inserts.state) {
         graph.inserts.state[insertKey] = nextState;
@@ -1368,8 +1448,7 @@
         const target = e.target;
         if (target && target.matches('.input-target-select')) {
           const all = $$('.input-target-select');
-          const idx = all.indexOf(target);
-          const ch = getSelectChannelNumber(target, idx);
+          const ch = getSelectChannelNumber(target, all.indexOf(target));
           setChannelInputRoute(ch, target.value, false);
         }
       });
@@ -1381,14 +1460,11 @@
   function applyBottomLabelStyle(el, nameText, bgColor) {
     if (!el) return;
     const base = defaultBottomLabels.get(el);
-    const textTarget = getLabelTextTarget(el);
-    const currentText = textTarget.textContent.trim();
-    const finalText =
+    const currentText = el.textContent.trim();
+    el.textContent =
       typeof nameText === 'string' && nameText.trim().length > 0
         ? nameText.trim()
         : (base?.text ?? currentText);
-
-    textTarget.textContent = finalText;
 
     if (bgColor && bgColor !== 'default') {
       el.style.backgroundColor = bgColor;
@@ -1415,9 +1491,8 @@
   function openBottomLabelEditor(el, key) {
     closeBottomLabelEditor();
 
-    const textTarget = getLabelTextTarget(el);
     const base = defaultBottomLabels.get(el) || {
-      text: textTarget.textContent.trim(),
+      text: el.textContent.trim(),
       bg: 'default'
     };
     const currentBg = el.dataset.customBg || 'default';
@@ -1451,12 +1526,10 @@
     const resetBtn = $('.reset-label-btn', editor);
     const saveBtn = $('.save-btn', editor);
 
-    nameInput.value = textTarget.textContent.trim();
+    nameInput.value = el.textContent.trim();
     let selectedBg = currentBg;
 
-    const preview = () => {
-      applyBottomLabelStyle(el, nameInput.value, selectedBg);
-    };
+    const preview = () => applyBottomLabelStyle(el, nameInput.value, selectedBg);
 
     presetBgColors.forEach(hex => {
       const sw = document.createElement('button');
@@ -1540,9 +1613,7 @@
     };
 
     const onKeyDown = e => {
-      if (e.key === 'Escape') {
-        closeBottomLabelEditor();
-      }
+      if (e.key === 'Escape') closeBottomLabelEditor();
     };
 
     const attachTimer = setTimeout(() => {
@@ -1582,10 +1653,8 @@
       btn.addEventListener('click', () => {
         dockButtons.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-
-        const selector = btn.dataset.scrollTarget;
-        if (selector) {
-          $(selector)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+        if (btn.dataset.scrollTarget) {
+          $(btn.dataset.scrollTarget)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
         }
       });
     });
@@ -1595,18 +1664,12 @@
 
     editableTargets.forEach((el, index) => {
       const key = getEditableLabelKey(el, index);
-      const textTarget = getLabelTextTarget(el);
       if (!defaultBottomLabels.has(el)) {
-        defaultBottomLabels.set(el, {
-          text: textTarget.textContent.trim(),
-          bg: 'default'
-        });
+        defaultBottomLabels.set(el, { text: el.textContent.trim(), bg: 'default' });
       }
-
       if (saved[key]) {
         applyBottomLabelStyle(el, saved[key].text, saved[key].bg);
       }
-
       if (el.dataset.labelBound === '1') return;
       el.dataset.labelBound = '1';
       el.addEventListener('dblclick', e => {
@@ -1617,17 +1680,11 @@
     });
   }
 
-  // --------------------------------------------------
-  // TOGGLE HIDE / SHOW MIXER + SINKRON SPLIT BROWSER ANDROID
-  // --------------------------------------------------
-
-  let mixerPageHidden = false;
-  let shortcutKeyOffset = 0;
-
   function updateKeyResetLabel() {
     const resetBtn = $('#shortcutKeyReset');
-    if (!resetBtn) return;
-    resetBtn.innerHTML = `Reset<br><small>${shortcutKeyOffset}</small>`;
+    if (resetBtn) {
+      resetBtn.innerHTML = `Reset<br><small>${shortcutKeyOffset}</small>`;
+    }
   }
 
   function syncShortcutPanelState() {
@@ -1641,21 +1698,20 @@
     $$('[data-shortcut-toggle-mute]').forEach(btn => {
       const ch = Number(btn.dataset.shortcutToggleMute);
       const muteToggle = $(`.mix-toggle.mute-toggle[data-channel="${ch}"]`);
-      const isMuted = muteToggle
-        ? muteToggle.classList.contains('active')
-        : Boolean(channels.get(ch)?.mute);
-      btn.classList.toggle('active', isMuted);
+      btn.classList.toggle(
+        'active',
+        muteToggle ? muteToggle.classList.contains('active') : Boolean(channels.get(ch)?.mute)
+      );
     });
 
     $$('[data-shortcut-insert]').forEach(btn => {
       const [chStr, insKey] = String(btn.dataset.shortcutInsert || '').split(':');
       const ch = Number(chStr);
       const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insKey}"]`);
-      const graph = channels.get(ch);
-      const isActive = slotBtn
-        ? slotBtn.classList.contains('active')
-        : Boolean(graph?.inserts?.state?.[insKey]);
-      btn.classList.toggle('active', isActive);
+      btn.classList.toggle(
+        'active',
+        slotBtn ? slotBtn.classList.contains('active') : Boolean(channels.get(ch)?.inserts?.state?.[insKey])
+      );
     });
 
     $$('[data-shortcut-route-insert]').forEach(btn => {
@@ -1663,69 +1719,28 @@
       if (!insKey) return;
       const isActive = routeTargets.some(ch => {
         const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insKey}"]`);
-        const graph = channels.get(ch);
-        return slotBtn
-          ? slotBtn.classList.contains('active')
-          : Boolean(graph?.inserts?.state?.[insKey]);
+        return slotBtn ? slotBtn.classList.contains('active') : Boolean(channels.get(ch)?.inserts?.state?.[insKey]);
       });
       btn.classList.toggle('active', isActive);
     });
 
     $$('[data-shortcut-fx]').forEach(btn => {
       const [chStr, fxKey] = String(btn.dataset.shortcutFx || '').split(':');
-      const ch = Number(chStr);
-      const fxInput = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
-      const isFxOn = fxInput ? Number(fxInput.value) > 0 : false;
-      btn.classList.toggle('active', isFxOn);
+      const fxInput = $(`input[type="range"][data-channel="${Number(chStr)}"][data-fx="${fxKey}"]`);
+      btn.classList.toggle('active', fxInput ? Number(fxInput.value) > 0 : false);
     });
 
     $$('[data-shortcut-route-fx]').forEach(btn => {
       const fxKey = String(btn.dataset.shortcutRouteFx || '').trim();
       if (!fxKey) return;
       const isFxOn = routeTargets.some(ch => {
-        const fxInput = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
-        return fxInput ? Number(fxInput.value) > 0 : false;
+        const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
+        return inp ? Number(inp.value) > 0 : false;
       });
       btn.classList.toggle('active', isFxOn);
     });
 
     updateKeyResetLabel();
-  }
-
-  function setMixerHiddenState(hidden) {
-    mixerPageHidden = Boolean(hidden);
-
-    const shell = $('.app-shell');
-    const panel = $('#quickShortcutPanel');
-    const hideBtn = $('#dockHideToggleBtn');
-    const hideIcon = $('#dockHideIcon');
-    const hideLabel = $('#dockHideLabel');
-
-    if (shell) {
-      shell.classList.toggle('mixer-hidden', mixerPageHidden);
-    }
-
-    if (panel) {
-      panel.hidden = !mixerPageHidden;
-    }
-
-    if (hideBtn) {
-      hideBtn.setAttribute('aria-expanded', String(!mixerPageHidden));
-    }
-
-    if (hideIcon) {
-      hideIcon.textContent = mixerPageHidden ? '▲' : '▼';
-    }
-
-    if (hideLabel) {
-      hideLabel.textContent = mixerPageHidden ? 'Show' : 'Hide';
-    }
-
-    notifyAndroidMixerVisibility(!mixerPageHidden);
-
-    if (mixerPageHidden) {
-      syncShortcutPanelState();
-    }
   }
 
   function initBottomHideToggle() {
@@ -1746,12 +1761,9 @@
         const targetMute = $(`.mix-toggle.mute-toggle[data-channel="${ch}"]`);
         if (targetMute) {
           targetMute.click();
-        } else {
-          const graph = channels.get(ch);
-          if (graph) {
-            graph.mute = !graph.mute;
-            refreshChannelGains();
-          }
+        } else if (channels.get(ch)) {
+          channels.get(ch).mute = !channels.get(ch).mute;
+          refreshChannelGains();
         }
         syncShortcutPanelState();
       });
@@ -1767,9 +1779,7 @@
         if (targetSlot) {
           targetSlot.click();
         } else {
-          if (!context) {
-            await startAudio();
-          }
+          if (!context) await startAudio();
           const graph = channels.get(ch);
           if (graph?.inserts && insKey in graph.inserts.state) {
             graph.inserts.state[insKey] = !graph.inserts.state[insKey];
@@ -1786,14 +1796,11 @@
       const insKey = String(btn.dataset.shortcutRouteInsert || '').trim();
       btn.addEventListener('click', async () => {
         if (!insKey) return;
-        const routeTargets = getRouteMicTargets();
-        const primaryCh = routeTargets[0];
+        const primaryCh = getRouteMicTargets()[0];
         const refSlot = $(`.insert-slot[data-channel="${primaryCh}"][data-insert="${insKey}"]`);
-        const refGraph = channels.get(primaryCh);
         const currentlyActive = refSlot
           ? refSlot.classList.contains('active')
-          : Boolean(refGraph?.inserts?.state?.[insKey]);
-
+          : Boolean(channels.get(primaryCh)?.inserts?.state?.[insKey]);
         await toggleInsertOnRoute(insKey, !currentlyActive, primaryCh);
       });
     });
@@ -1802,13 +1809,10 @@
       if (btn.dataset.shortcutBound === '1') return;
       btn.dataset.shortcutBound = '1';
       const [chStr, fxKey] = String(btn.dataset.shortcutFx || '').split(':');
-      const ch = Number(chStr);
       btn.addEventListener('click', () => {
-        const input = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
+        const input = $(`input[type="range"][data-channel="${Number(chStr)}"][data-fx="${fxKey}"]`);
         if (!input) return;
-        const isCurrentlyOn = Number(input.value) > 0;
-        const nextVal = isCurrentlyOn ? 0 : 45;
-        applyEffect(input, nextVal);
+        applyEffect(input, Number(input.value) > 0 ? 0 : 45);
         syncShortcutPanelState();
       });
     });
@@ -1819,16 +1823,12 @@
       const fxKey = String(btn.dataset.shortcutRouteFx || '').trim();
       btn.addEventListener('click', async () => {
         if (!fxKey) return;
-        if (!context) {
-          await startAudio();
-        }
-        const routeTargets = getRouteMicTargets();
-        const isAnyOn = routeTargets.some(ch => {
+        if (!context) await startAudio();
+        const isAnyOn = getRouteMicTargets().some(ch => {
           const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
           return inp ? Number(inp.value) > 0 : false;
         });
-        const nextVal = isAnyOn ? 0 : 45;
-        applyFxToRoute(fxKey, nextVal, null);
+        applyFxToRoute(fxKey, isAnyOn ? 0 : 45, null);
       });
     });
 
@@ -1875,55 +1875,31 @@
     syncShortcutPanelState();
   }
 
-  // --------------------------------------------------
-  // MASTER OUTPUT (CHANNEL 5)
-  // --------------------------------------------------
-
   function masterOutputGain() {
     if (!context || !masterGain) return;
 
     const strip = $('.channel-strip[data-channel="5"]');
     const graph5 = channels.get(5);
-
-    const muted = strip
-      ? $('.mute-toggle', strip)?.classList.contains('active')
-      : Boolean(graph5?.mute);
-    const dimmed = strip
-      ? $('.solo-toggle', strip)?.classList.contains('active')
-      : Boolean(graph5?.solo);
-    const fader = $('.channel-fader[data-channel="5"]');
-    const level = Number(fader?.value ?? graph5?.level ?? defaults[5].level);
-
-    const gain = muted
-      ? 0
-      : gainFor(level) * (dimmed ? 0.25 : 1);
+    const muted = strip ? $('.mute-toggle', strip)?.classList.contains('active') : Boolean(graph5?.mute);
+    const dimmed = strip ? $('.solo-toggle', strip)?.classList.contains('active') : Boolean(graph5?.solo);
+    const level = Number($('.channel-fader[data-channel="5"]')?.value ?? graph5?.level ?? defaults[5].level);
+    const gain = muted ? 0 : gainFor(level) * (dimmed ? 0.25 : 1);
 
     masterGain.gain.cancelScheduledValues(context.currentTime);
     masterGain.gain.setTargetAtTime(gain, context.currentTime, 0.004);
   }
 
-  // --------------------------------------------------
-  // REVERB IMPULSE
-  // --------------------------------------------------
-
   function makeImpulse() {
     const length = Math.floor(context.sampleRate * 1.4);
     const buffer = context.createBuffer(2, length, context.sampleRate);
-
     for (let c = 0; c < 2; c++) {
       const data = buffer.getChannelData(c);
-
       for (let i = 0; i < length; i++) {
         data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 2.4;
       }
     }
-
     return buffer;
   }
-
-  // --------------------------------------------------
-  // CHANNEL GRAPH (TERISOLASI PER CHANNEL 1-4, 6 & 11)
-  // --------------------------------------------------
 
   function attachBrowserBusToCh3() {
     const ch3 = channels.get(3);
@@ -1940,7 +1916,6 @@
     const sum = context.createGain();
     const panner = context.createStereoPanner();
     const splitter = context.createChannelSplitter(2);
-
     const left = context.createAnalyser();
     const right = context.createAnalyser();
 
@@ -1950,7 +1925,13 @@
 
     if (number === 1 || number === 2) {
       const ch12 = ch12Module.buildGraph(context, number, sum);
-      const graph = {
+      sum.connect(panner);
+      panner.connect(splitter);
+      splitter.connect(left, 0);
+      splitter.connect(right, 1);
+      panner.connect(masterGain);
+
+      return {
         number,
         input: ch12.input,
         sum,
@@ -1966,15 +1947,9 @@
         gateAnalyser: ch12.gateAnalyser,
         gateOpen: ch12.gateOpen,
         inserts: ch12.inserts,
+        oscillators: ch12.oscillators,
         effects: ch12.effects
       };
-
-      sum.connect(panner);
-      panner.connect(splitter);
-      splitter.connect(left, 0);
-      splitter.connect(right, 1);
-      panner.connect(masterGain);
-      return graph;
     }
 
     const input = context.createGain();
@@ -1996,41 +1971,11 @@
     };
 
     if (micChannelIds.includes(number)) {
-      const humCut = context.createBiquadFilter();
-      humCut.type = 'highpass';
-      humCut.frequency.value = 80;
-      humCut.Q.value = 0.707;
-
-      const hissCut = context.createBiquadFilter();
-      hissCut.type = 'lowpass';
-      hissCut.frequency.value = 14500;
-      hissCut.Q.value = 0.707;
-
-      const micGuardComp = context.createDynamicsCompressor();
-      micGuardComp.threshold.value = -14;
-      micGuardComp.knee.value = 8;
-      micGuardComp.ratio.value = 4;
-      micGuardComp.attack.value = 0.003;
-      micGuardComp.release.value = 0.12;
-
-      const gateGain = context.createGain();
-      gateGain.gain.value = 0.0;
-
-      const gateAnalyser = context.createAnalyser();
-      gateAnalyser.fftSize = 256;
-      gateAnalyser.smoothingTimeConstant = 0.2;
-
+      const { gateGain, gateAnalyser } = buildMicInputChain(context, input, 0.0);
       try {
         input.disconnect(sum);
       } catch (_) {}
-
-      input.connect(humCut);
-      humCut.connect(hissCut);
-      hissCut.connect(micGuardComp);
-      micGuardComp.connect(gateAnalyser);
-      micGuardComp.connect(gateGain);
       gateGain.connect(sum);
-
       graph.gateGain = gateGain;
       graph.gateAnalyser = gateAnalyser;
       graph.gateOpen = false;
@@ -2119,8 +2064,7 @@
           wireWide();
 
           let cursor = input;
-          const order = ['trans', 'eq', 'wide', 'duck'];
-          for (const key of order) {
+          for (const key of ['trans', 'eq', 'wide', 'duck']) {
             if (this.state[key]) {
               cursor.connect(this.nodes[key].in);
               cursor = this.nodes[key].out;
@@ -2196,12 +2140,8 @@
   function reconnectChannelGraph() {
     if (!context || context.state === 'closed') return;
 
-    if (!masterGain) {
-      masterGain = context.createGain();
-    }
-    if (!masterSplitter) {
-      masterSplitter = context.createChannelSplitter(2);
-    }
+    if (!masterGain) masterGain = context.createGain();
+    if (!masterSplitter) masterSplitter = context.createChannelSplitter(2);
     if (!masterL) {
       masterL = context.createAnalyser();
       masterL.fftSize = 256;
@@ -2240,62 +2180,6 @@
     ensurePlayerConnected();
   }
 
-  // --------------------------------------------------
-  // EFFECT CONTROL (TUNGGAL UNTUK CHANNEL 1 & 2)
-  // --------------------------------------------------
-
-  function applyEffect(input, explicitValue = null) {
-    if (!input) return;
-
-    const n = Number(input.dataset.channel);
-    if (!ch12Module.ids.includes(n)) return;
-
-    const min = Number(input.min || 0);
-    const max = Number(input.max || 100);
-    const raw = explicitValue !== null ? Number(explicitValue) : Number(input.value);
-    const clamped = Math.max(min, Math.min(max, Math.round(Number.isFinite(raw) ? raw : 0)));
-
-    input.value = String(clamped);
-
-    const amount = Math.round(((clamped - min) / (max - min || 1)) * 100);
-    const control = input.closest('.knob-control') || input.parentElement;
-    if (!control) return;
-
-    const knob = $('.knob', control);
-    const output = $('output', control);
-
-    if (knob) {
-      knob.style.setProperty('--knob-angle', `${-135 + amount * 2.7}deg`);
-      knob.style.setProperty('--knob-pct', String(amount));
-    }
-
-    if (output) {
-      output.textContent = `${String(amount).padStart(2, '0')}%`;
-    }
-
-    const effect = input.dataset.fx;
-    const node = channels.get(n)?.effects?.[effect];
-
-    if (node && context) {
-      const maximum = {
-        echo: 0.42,
-        reverb: 0.45,
-        chorus: 0.45,
-        harm: 0.5
-      };
-
-      const targetGain = amount <= 0 ? 0 : (amount / 100) * (maximum[effect] ?? 0.42);
-      node.gain.cancelScheduledValues(context.currentTime);
-      node.gain.setTargetAtTime(targetGain, context.currentTime, 0.003);
-    }
-
-    syncShortcutPanelState();
-  }
-
-  // --------------------------------------------------
-  // START AUDIO ENGINE
-  // --------------------------------------------------
-
   let startAudioPromise = null;
 
   function resolveLatencyHintFromBuffer() {
@@ -2305,9 +2189,7 @@
   }
 
   async function startAudio() {
-    if (startAudioPromise) {
-      return startAudioPromise;
-    }
+    if (startAudioPromise) return startAudioPromise;
 
     startAudioPromise = (async () => {
       if (context && context.state !== 'closed') {
@@ -2323,19 +2205,14 @@
         return;
       }
 
-      const AudioContextClass =
-        window.AudioContext ||
-        window.webkitAudioContext;
-
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) {
         notify('Browser belum mendukung Web Audio.');
         return;
       }
 
       try {
-        const ctxOptions = {
-          latencyHint: resolveLatencyHintFromBuffer()
-        };
+        const ctxOptions = { latencyHint: resolveLatencyHintFromBuffer() };
         if (usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000') {
           ctxOptions.sampleRate = Number(usbState.sampleRateOverride);
         }
@@ -2361,6 +2238,7 @@
         masterL.smoothingTimeConstant = 0.12;
         masterR.smoothingTimeConstant = 0.12;
 
+        cleanupChannelOscillators();
         channels.clear();
         for (const n of activeChannelIds) {
           channels.set(n, makeChannel(n));
@@ -2381,24 +2259,13 @@
           const faderInput = $(`.channel-fader[data-channel="${n}"]`);
           const panInput = $(`.channel-strip[data-channel="${n}"] [data-pan], [data-pan="${n}"]`);
 
-          if (graph && faderInput) {
-            graph.level = Number(faderInput.value);
-          }
-
-          if (graph && panInput) {
-            graph.panner.pan.value = Number(panInput.value) / 100;
-          }
-
-          if (graph) {
-            graph.sum.gain.value = gainFor(graph.level);
-          }
+          if (graph && faderInput) graph.level = Number(faderInput.value);
+          if (graph && panInput) graph.panner.pan.value = Number(panInput.value) / 100;
+          if (graph) graph.sum.gain.value = gainFor(graph.level);
         }
 
-        for (const input of $$('[data-fx]')) {
-          const ch = Number(input.dataset.channel);
-          const fx = input.dataset.fx;
-          applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
-        }
+        
+
 
         $$('.insert-slot[data-channel][data-insert]').forEach(btn => {
           const chNum = Number(btn.dataset.channel);
@@ -2413,9 +2280,7 @@
         }
 
         reconnectChannelGraph();
-        if (usbState.sourceNode) {
-          wireUsbSplitterToChannels();
-        }
+        if (usbState.sourceNode) wireUsbSplitterToChannels();
         refreshChannelGains();
         masterOutputGain();
         syncShortcutPanelState();
@@ -2430,11 +2295,8 @@
         flushPendingBrowserPcm();
       } catch (error) {
         console.error(error);
-
-        if (context) {
-          context.close().catch(() => {});
-        }
-
+        cleanupChannelOscillators();
+        if (context) context.close().catch(() => {});
         context = null;
         masterGain = null;
         browserInputGain = null;
@@ -2468,53 +2330,35 @@
     flushPendingBrowserPcm();
   };
 
-  // --------------------------------------------------
-  // ENGINE STATUS
-  // --------------------------------------------------
-
   function updateEngine() {
     const active = context?.state === 'running';
-
     const engineLight = $('#engineLight');
     const engineStatus = $('#engineStatus');
     const audioStart = $('#audioStart');
     const powerLabel = $('#powerLabel');
 
-    if (engineLight) {
-      engineLight.classList.toggle('active', Boolean(active || usbState.connected));
-    }
-
+    engineLight?.classList.toggle('active', Boolean(active || usbState.connected));
     if (engineStatus) {
-      if (usbState.connected) {
-        engineStatus.textContent = `USB READY · ${usbState.label.toUpperCase()}`;
-      } else {
-        engineStatus.textContent = active ? 'ENGINE ONLINE' : 'ENGINE OFFLINE';
-      }
+      engineStatus.textContent = usbState.connected
+        ? `USB READY · ${usbState.label.toUpperCase()}`
+        : active
+          ? 'ENGINE ONLINE'
+          : 'ENGINE OFFLINE';
     }
-
-    if (audioStart) {
-      audioStart.classList.toggle('running', Boolean(active));
-    }
-
+    audioStart?.classList.toggle('running', Boolean(active));
     if (powerLabel) {
       powerLabel.textContent = active ? 'AUDIO ACTIVE' : 'START AUDIO';
     }
   }
 
-  // --------------------------------------------------
-  // CHANNEL 3 FADER <-> SPLIT BROWSER ANDROID VOLUME SYNC
-  // --------------------------------------------------
-
   function browserLevelFromChannel3(channelLevel) {
     const pct = Math.max(0, Math.min(100, Number(channelLevel) || 0));
-    if (pct <= 0) return 0;
-    return Number(((pct / 100) * 1.5).toFixed(4));
+    return pct <= 0 ? 0 : Number(((pct / 100) * 1.5).toFixed(4));
   }
 
   function channelLevelFromBrowser01(vol01) {
     const v = Math.max(0, Math.min(1, Number(vol01) || 0));
-    if (v <= 0) return 0;
-    return Math.round(Math.min(100, v * 100));
+    return v <= 0 ? 0 : Math.round(Math.min(100, v * 100));
   }
 
   function pushChannel3ToBrowser(channelLevel, notifyNative = true) {
@@ -2529,10 +2373,8 @@
         browserInputGain.gain.cancelScheduledValues(context.currentTime);
         browserInputGain.gain.setTargetAtTime(busGain, context.currentTime, 0.004);
       }
-
       if (notifyNative) {
-        const norm01 = safeLevel / 100;
-        callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], norm01);
+        callAndroidBridge(['setBrowserVolume', 'setSplitBrowserVolume'], safeLevel / 100);
       }
     } finally {
       isSyncingCh3Browser = false;
@@ -2543,14 +2385,8 @@
     const numVal = Number(value);
     const graph = channels.get(number);
 
-    if (graph) {
-      graph.level = numVal;
-    }
-
-    if (number === 3) {
-      pushChannel3ToBrowser(numVal, notifyNative);
-    }
-
+    if (graph) graph.level = numVal;
+    if (number === 3) pushChannel3ToBrowser(numVal, notifyNative);
     if (number === 5) {
       masterOutputGain();
     } else if (graph && context) {
@@ -2567,20 +2403,15 @@
       const clamped01 = Math.max(0, Math.min(1, Number(vol01) || 0));
       const nextLevel = channelLevelFromBrowser01(clamped01);
       const fader = $('.channel-fader[data-channel="3"]');
-      if (fader) {
-        fader.value = String(nextLevel);
-      }
+      if (fader) fader.value = String(nextLevel);
+
       const busGain = nextLevel <= 0 ? 0 : Math.max(0.05, Math.min(1.5, clamped01 * 1.5));
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(busGain);
       }
       const graph = channels.get(3);
-      if (graph) {
-        graph.level = nextLevel;
-      }
-      if (context) {
-        refreshChannelGains();
-      }
+      if (graph) graph.level = nextLevel;
+      if (context) refreshChannelGains();
       setFader(3, nextLevel);
     } finally {
       isSyncingCh3Browser = false;
@@ -2591,19 +2422,13 @@
     window.syncChannel3FromBrowserVolume(vol01);
   };
 
-  // --------------------------------------------------
-  // MUTE / SOLO ROUTING
-  // --------------------------------------------------
-
   function refreshChannelGains() {
     if (!context) return;
-
     const soloActive = activeChannelIds.some(n => channels.get(n)?.solo);
 
     for (const n of activeChannelIds) {
       const graph = channels.get(n);
       const strip = $(`.channel-strip[data-channel="${n}"]`);
-
       if (!graph || !strip) continue;
 
       const suppressed = soloActive && !graph.solo;
@@ -2614,10 +2439,6 @@
       strip.classList.toggle('solo-suppressed', suppressed);
     }
   }
-
-  // --------------------------------------------------
-  // MICROPHONE INPUT (CHANNEL 1, 2 & 11 GUEST)
-  // --------------------------------------------------
 
   function disconnectChannelMic(number) {
     const graph = channels.get(number);
@@ -2643,11 +2464,7 @@
     if (!micChannelIds.includes(number)) return;
 
     callAndroidBridge('requestMicPermission');
-
-    if (!context) {
-      await startAudio();
-    }
-
+    if (!context) await startAudio();
     if (!context) return;
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -2658,7 +2475,6 @@
     const graph = channels.get(number);
     const button = $(`.source-button[data-channel="${number}"]`);
     const state = $(`#micState${number}`);
-
     if (!graph) return;
 
     if (graph.sources.some(item => item.kind === 'mic')) {
@@ -2670,12 +2486,8 @@
     }
 
     disconnectChannelMic(number);
-
     if (button) button.disabled = true;
-
-    if (state) {
-      state.textContent = 'Meminta izin mic…';
-    }
+    if (state) state.textContent = 'Meminta izin mic…';
 
     try {
       const micPreset = browserState.micPreset || 'unprocessed';
@@ -2687,26 +2499,10 @@
       );
 
       const presetConstraintsMap = {
-        unprocessed: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false
-        },
-        voice: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        generic: {
-          echoCancellation: false,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        camcorder: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: true
-        }
+        unprocessed: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        voice: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        generic: { echoCancellation: false, noiseSuppression: true, autoGainControl: true },
+        camcorder: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
       };
 
       const audioConstraints = {
@@ -2716,11 +2512,9 @@
 
       let stream;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraints
-        });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
       } catch (_) {
-        const { latency, ...dspOnlyConstraints } = audioConstraints || {};
+        const { latency, ...dspOnlyConstraints } = audioConstraints;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: Object.keys(dspOnlyConstraints).length > 0 ? dspOnlyConstraints : true
@@ -2732,26 +2526,15 @@
 
       const source = context.createMediaStreamSource(stream);
       source.connect(graph.input);
-
-      graph.sources.push({
-        source,
-        stream,
-        kind: 'mic'
-      });
+      graph.sources.push({ source, stream, kind: 'mic' });
 
       const track = stream.getAudioTracks()[0];
-
-      if (state) {
-        state.textContent = track?.label || 'Microphone connected';
-      }
-
+      if (state) state.textContent = track?.label || 'Microphone connected';
       button?.classList.add('connected');
 
       track?.addEventListener('ended', () => {
         disconnectChannelMic(number);
-        if (state) {
-          state.textContent = 'Microphone disconnected';
-        }
+        if (state) state.textContent = 'Microphone disconnected';
         button?.classList.remove('connected');
       });
 
@@ -2759,27 +2542,14 @@
     } catch (error) {
       console.error(error);
       disconnectChannelMic(number);
-
       if (state) {
-        state.textContent =
-          error.name === 'NotAllowedError'
-            ? 'Permission denied'
-            : 'No device connected';
+        state.textContent = error.name === 'NotAllowedError' ? 'Permission denied' : 'No device connected';
       }
-
-      notify(
-        error.name === 'NotAllowedError'
-          ? 'Izin microphone ditolak.'
-          : 'Microphone tidak dapat diakses.'
-      );
+      notify(error.name === 'NotAllowedError' ? 'Izin microphone ditolak.' : 'Microphone tidak dapat diakses.');
     } finally {
       if (button) button.disabled = false;
     }
   }
-
-  // --------------------------------------------------
-  // SPLIT BROWSER ANDROID SOURCE LEVEL & PCM RECEIVER (CHANNEL 3)
-  // --------------------------------------------------
 
   window.setBrowserSourceLevel = function (value01) {
     const raw = Number(value01);
@@ -2788,11 +2558,7 @@
 
     if (browserInputGain && context && context.state !== 'closed') {
       browserInputGain.gain.cancelScheduledValues(context.currentTime);
-      browserInputGain.gain.setTargetAtTime(
-        safeLevel,
-        context.currentTime,
-        0.004
-      );
+      browserInputGain.gain.setTargetAtTime(safeLevel, context.currentTime, 0.004);
     }
   };
 
@@ -2822,8 +2588,7 @@
       const srcPos = i * ratio;
       const idx0 = Math.min(maxIdx, Math.floor(srcPos));
       const idx1 = Math.min(maxIdx, idx0 + 1);
-      const frac = srcPos - idx0;
-      out[i] = channelSamples[idx0] + (channelSamples[idx1] - channelSamples[idx0]) * frac;
+      out[i] = channelSamples[idx0] + (channelSamples[idx1] - channelSamples[idx0]) * (srcPos - idx0);
     }
 
     return out;
@@ -2848,25 +2613,16 @@
   }
 
   function scheduleDecodedPcm(int16Samples, rate, chCount) {
-    if (!context || context.state !== 'running') {
-      return false;
-    }
-
+    if (!context || context.state !== 'running') return false;
     const ch3 = channels.get(3);
     if (!ch3) return false;
-
-    if (!browserInputGain) {
-      ensureBrowserBusConnected(true);
-    }
+    if (!browserInputGain) ensureBrowserBusConnected(true);
     if (!browserInputGain) return false;
 
     const frameCount = Math.floor(int16Samples.length / chCount);
-    if (frameCount <= 0) {
-      return false;
-    }
+    if (frameCount <= 0) return false;
 
     const now = context.currentTime;
-
     browserInputGain.gain.cancelScheduledValues(now);
     browserInputGain.gain.setTargetAtTime(browserSourceLevel, now, 0.004);
 
@@ -2886,8 +2642,7 @@
     }
 
     while (browserPcmSources.length > 24) {
-      const oldest = browserPcmSources.shift();
-      stopBrowserSourceItem(oldest);
+      stopBrowserSourceItem(browserPcmSources.shift());
     }
 
     const targetRate = context.sampleRate;
@@ -2897,13 +2652,10 @@
     for (let ch = 0; ch < chCount; ch++) {
       const raw = new Float32Array(frameCount);
       for (let i = 0; i < frameCount; i++) {
-        const val = int16Samples[i * chCount + ch] || 0;
-        raw[i] = Math.max(-1, Math.min(1, val / 32768));
+        raw[i] = Math.max(-1, Math.min(1, (int16Samples[i * chCount + ch] || 0) / 32768));
       }
       const resampled = resampleChannelLinear(raw, rate, targetRate, sharedOutFrames);
-      if (sharedOutFrames === null) {
-        sharedOutFrames = resampled.length;
-      }
+      if (sharedOutFrames === null) sharedOutFrames = resampled.length;
       rawChannels.push(resampled);
     }
 
@@ -2928,21 +2680,18 @@
         lastUnderrunBoostAt = now;
         window.BrowserAudioController.onStreamUnderrun();
       }
-
       scheduledStart = now + Math.min(0.12, browserPcmJitterTarget);
     } else {
       scheduledStart = browserPcmNextTime;
     }
 
     lastBrowserPcmPushAt = now;
-
     source.start(scheduledStart);
     const endTime = scheduledStart + audioBuffer.duration;
     browserPcmNextTime = endTime;
     browserPcmActive = true;
 
-    const entry = { source, startTime: scheduledStart, endTime };
-    browserPcmSources.push(entry);
+    browserPcmSources.push({ source, startTime: scheduledStart, endTime });
 
     source.onended = () => {
       try {
@@ -2957,17 +2706,11 @@
     return true;
   }
 
-  window.pushBrowserPcm = function (
-    pcmData,
-    sampleRate = 48000,
-    channelCount = 2
-  ) {
+  window.pushBrowserPcm = function (pcmData, sampleRate = 48000, channelCount = 2) {
     if (!pcmData) return false;
 
     const rate = Number(sampleRate);
-    if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) {
-      return false;
-    }
+    if (!Number.isFinite(rate) || rate < 8000 || rate > 192000) return false;
 
     const chCount = Math.max(1, Math.min(2, Number(channelCount) || 1));
     let int16Samples = null;
@@ -2986,9 +2729,7 @@
       return false;
     }
 
-    if (!int16Samples || int16Samples.length <= 0) {
-      return false;
-    }
+    if (!int16Samples || int16Samples.length <= 0) return false;
 
     browserPcmPushCount += 1;
     lastBrowserPcmInfo = {
@@ -3015,10 +2756,7 @@
       return true;
     }
 
-    if (pendingBrowserPcmQueue.length > 0) {
-      flushPendingBrowserPcm();
-    }
-
+    if (pendingBrowserPcmQueue.length > 0) flushPendingBrowserPcm();
     return scheduleDecodedPcm(int16Samples, rate, chCount);
   };
 
@@ -3033,12 +2771,7 @@
   };
 
   window.softStopBrowserPcm = function () {
-    pendingBrowserPcmQueue.length = 0;
-    browserPcmSources.forEach(stopBrowserSourceItem);
-    browserPcmSources = [];
-    browserPcmNextTime = 0;
-    browserPcmActive = false;
-    return true;
+    return window.stopBrowserPcm();
   };
 
   window.onNativeSplitBrowserChanged = function (stateInfo) {
@@ -3050,10 +2783,6 @@
       window.stopBrowserPcm();
     }
   };
-
-  // --------------------------------------------------
-  // CHANNEL & MASTER METERS + CLIP LIGHTS + NOISE GATE + AUTO-DUCK
-  // --------------------------------------------------
 
   const meterDisplayState = new Map();
   const clipHoldUntil = new Map();
@@ -3069,12 +2798,9 @@
     let sum = 0;
     let peak = 0;
     for (let i = 0; i < data.length; i++) {
-      const sample = data[i];
-      const absSample = Math.abs(sample);
-      if (absSample > peak) {
-        peak = absSample;
-      }
-      sum += sample * sample;
+      const absSample = Math.abs(data[i]);
+      if (absSample > peak) peak = absSample;
+      sum += data[i] * data[i];
     }
 
     const rms = Math.sqrt(sum / data.length);
@@ -3083,10 +2809,7 @@
     const db = 20 * Math.log10(Math.min(1, rms));
     const normalized = Math.max(0, Math.min(1, (db + 62) / 62));
 
-    return {
-      level: (normalized ** 1.05) * 100,
-      peak
-    };
+    return { level: (normalized ** 1.05) * 100, peak };
   }
 
   function updateNoiseGate(graph, dtSec) {
@@ -3097,43 +2820,13 @@
       return;
     }
 
-    const hasMic = graph.sources.some(item => item.kind === 'mic');
-
-    if (!hasMic) {
+    if (!graph.sources.some(item => item.kind === 'mic')) {
       graph.gateOpen = false;
       graph.gateGain.gain.setTargetAtTime(0, context.currentTime, 0.006);
       return;
     }
 
-    const data = graph.gateAnalyser.fftSize === gateScratchBuffer.length
-      ? gateScratchBuffer
-      : new Float32Array(graph.gateAnalyser.fftSize);
-    graph.gateAnalyser.getFloatTimeDomainData(data);
-
-    let sum = 0;
-    for (let i = 0; i < data.length; i++) {
-      sum += data[i] * data[i];
-    }
-    const rms = Math.sqrt(sum / data.length);
-
-    const openThreshold = 0.004;
-    const closeThreshold = 0.002;
-    const now = performance.now();
-
-    if (rms >= openThreshold) {
-      graph.gateOpen = true;
-      graph.gateHoldUntil = now + 220;
-    } else if (rms < closeThreshold && (graph.gateHoldUntil ?? 0) <= now) {
-      graph.gateOpen = false;
-    }
-
-    const target = graph.gateOpen ? 1.0 : 0.0;
-    const tc = graph.gateOpen ? 0.004 : 0.09;
-    const current = graph.gateGain.gain.value;
-    const alpha = 1 - Math.exp(-dtSec / tc);
-    const next = current + (target - current) * alpha;
-
-    graph.gateGain.gain.setTargetAtTime(next < 0.001 ? 0 : next, context.currentTime, 0.004);
+    evaluateGateRms(graph, dtSec, 0.004, 0.002, 220, 0.09);
   }
 
   function stepMeterBallistics(id, targetValue, dtSec) {
@@ -3158,7 +2851,6 @@
   function meter(id, value, dtSec = 0.016) {
     const node = document.getElementById(id);
     if (!node) return 0;
-
     const smoothed = stepMeterBallistics(id, value, dtSec);
     node.style.height = `${smoothed.toFixed(2)}%`;
     return smoothed;
@@ -3166,24 +2858,16 @@
 
   function setClipState(clipEl, key, isClippingNow, nowMs) {
     if (!clipEl) return;
-
-    const holdMs = 240;
-    if (isClippingNow) {
-      clipHoldUntil.set(key, nowMs + holdMs);
-    }
-
-    const active = (clipHoldUntil.get(key) ?? 0) > nowMs;
-    clipEl.classList.toggle('clipping', active);
+    if (isClippingNow) clipHoldUntil.set(key, nowMs + 240);
+    clipEl.classList.toggle('clipping', (clipHoldUntil.get(key) ?? 0) > nowMs);
   }
 
   function updateChannelSideClip(channelNumber, side, isClippingNow, nowMs) {
     const strip = $(`.channel-strip[data-channel="${channelNumber}"]`);
     if (!strip) return;
-
     const tracks = $$('.meter-track', strip);
     const track = side === 'L' ? tracks[0] : tracks[1];
     const clipEl = track ? $('.clip-light', track) : null;
-
     setClipState(clipEl, `ch-${channelNumber}-${side}`, isClippingNow, nowMs);
   }
 
@@ -3196,9 +2880,7 @@
     const tc = activeVoice ? 0.025 : 0.42;
     const alpha = 1 - Math.exp(-dtSec / tc);
     currentDuckDepth += (targetDepth - currentDuckDepth) * alpha;
-    if (!activeVoice && currentDuckDepth < 0.002) {
-      currentDuckDepth = 0;
-    }
+    if (!activeVoice && currentDuckDepth < 0.002) currentDuckDepth = 0;
 
     const targetGain = Math.max(0.65, 1 - currentDuckDepth);
 
@@ -3206,10 +2888,8 @@
       const ch = channels.get(chNum);
       const duckNode = ch?.inserts?.duckGain;
       if (!duckNode) continue;
-
       const enabled = Boolean(ch.inserts.state?.duck);
-      const finalGain = enabled ? targetGain : 1.0;
-      duckNode.gain.setTargetAtTime(finalGain, context.currentTime, 0.008);
+      duckNode.gain.setTargetAtTime(enabled ? targetGain : 1.0, context.currentTime, 0.008);
     }
   }
 
@@ -3233,9 +2913,7 @@
         const graph = channels.get(n);
         if (!graph) continue;
 
-        if (micChannelIds.includes(n)) {
-          updateNoiseGate(graph, dtSec);
-        }
+        if (micChannelIds.includes(n)) updateNoiseGate(graph, dtSec);
 
         const mL = analyzeMeter(graph.left);
         const mR = analyzeMeter(graph.right);
@@ -3276,11 +2954,7 @@
     requestAnimationFrame(frame);
   }
 
-  // --------------------------------------------------
-  // PAN CONTROL (TERHUBUNG KE CHANNEL STRIP)
-  // --------------------------------------------------
-
-  function updatePan(input) {
+   function updatePan(input) {
     if (!input) return;
 
     const strip = input.closest('.channel-strip[data-channel]');
@@ -3297,46 +2971,33 @@
     const thumbEl = $('.pan-thumb', panBox);
 
     const pct = ((value + 100) / 200) * 100;
-    const center = 50;
-    const leftPct = Math.min(center, pct);
-    const widthPct = Math.abs(pct - center);
+    const angleDeg = (value / 100) * 135;
+    const leftPct = Math.min(50, pct);
+    const widthPct = Math.abs(pct - 50);
 
     if (thumbEl) {
       thumbEl.style.setProperty('--pan-pct', String(pct));
+      thumbEl.style.setProperty('--knob-angle', `${angleDeg}deg`);
+      thumbEl.style.setProperty('--pan-angle', `${angleDeg}deg`);
     }
-
-    if (trackEl) {
-      trackEl.style.setProperty('--pan-fill-left', `${leftPct}%`);
-      trackEl.style.setProperty('--pan-fill-width', `${widthPct}%`);
-    }
-
-    if (fillEl) {
-      fillEl.style.setProperty('--pan-fill-left', `${leftPct}%`);
-      fillEl.style.setProperty('--pan-fill-width', `${widthPct}%`);
-    }
+    [trackEl, fillEl].forEach(el => {
+      if (!el) return;
+      el.style.setProperty('--pan-fill-left', `${leftPct}%`);
+      el.style.setProperty('--pan-fill-width', `${widthPct}%`);
+    });
 
     if (outputEl) {
       outputEl.textContent =
-        value === 0
-          ? 'C'
-          : value < 0
-            ? `L${Math.round(Math.abs(value) * 0.64)}`
-            : `R${Math.round(value * 0.64)}`;
+        value === 0 ? 'C' : value < 0 ? `L${Math.round(Math.abs(value) * 0.64)}` : `R${Math.round(value * 0.64)}`;
     }
 
-    if (strip) {
-      strip.dataset.panValue = String(value);
-    }
+    if (strip) strip.dataset.panValue = String(value);
 
     if (graph?.panner && context && context.state !== 'closed') {
       graph.panner.pan.cancelScheduledValues(context.currentTime);
       graph.panner.pan.setTargetAtTime(value / 100, context.currentTime, 0.004);
     }
   }
-
-  // --------------------------------------------------
-  // AUDIO PLAYER (KHUSUS CHANNEL 4)
-  // --------------------------------------------------
 
   const timeText = seconds =>
     Number.isFinite(seconds)
@@ -3345,22 +3006,17 @@
 
   const player = $('#audioPlayer');
 
+
   function stopPlayer() {
     if (!player) return;
-
     player.pause();
     player.currentTime = 0;
 
     const playPlayer = $('#playPlayer');
     const playerState = $('#playerState');
-
     if (playPlayer) playPlayer.textContent = '▶';
     if (playerState) playerState.textContent = 'PLAYER READY';
   }
-
-  // --------------------------------------------------
-  // PAD / SOUNDBOARD (KHUSUS CHANNEL 6)
-  // --------------------------------------------------
 
   function stopPadPlayback() {
     if (padActiveSource) {
@@ -3377,116 +3033,10 @@
     const bar = $('#padProgress');
     const cur = $('#padCurrentTime');
     const state = $('#padState');
-
     if (bar) bar.style.width = '0%';
     if (cur) cur.textContent = '0:00';
     if (state && padBuffer) state.textContent = 'Ready';
   }
-
-  $('#padAudioFile')?.addEventListener('change', async event => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    if (!context) {
-      await startAudio();
-    }
-    if (!context) return;
-
-    stopPadPlayback();
-
-    if (padUrl) {
-      URL.revokeObjectURL(padUrl);
-    }
-    padUrl = URL.createObjectURL(file);
-
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      padBuffer = await context.decodeAudioData(arrayBuffer);
-
-      const nameEl = $('#padFileName');
-      const durEl = $('#padDuration');
-      const stateEl = $('#padState');
-
-      if (nameEl) nameEl.textContent = file.name;
-      if (durEl) durEl.textContent = timeText(padBuffer.duration);
-      if (stateEl) stateEl.textContent = 'Ready';
-
-      notify(`${file.name} siap dipicu di Channel PAD.`);
-    } catch (error) {
-      console.error(error);
-      notify('File audio PAD tidak dapat didekode.');
-    }
-  });
-
-  $('#triggerPad')?.addEventListener('click', async () => {
-    if (!padBuffer) {
-      notify('Pilih file SFX atau jingle terlebih dahulu.');
-      $('#padAudioFile')?.click();
-      return;
-    }
-
-    if (!context) {
-      await startAudio();
-    }
-    if (context?.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-
-    const ch6 = channels.get(6);
-    if (!context || !ch6) return;
-
-    if (padActiveSource) {
-      try {
-        padActiveSource.onended = null;
-        padActiveSource.stop();
-        padActiveSource.disconnect();
-      } catch (_) {}
-    }
-    cancelAnimationFrame(padRafId);
-
-    const src = context.createBufferSource();
-    src.buffer = padBuffer;
-    src.connect(ch6.input);
-
-    const startedAt = context.currentTime;
-    const duration = padBuffer.duration;
-    src.start(startedAt);
-    padActiveSource = src;
-
-    const stateEl = $('#padState');
-    const bar = $('#padProgress');
-    const cur = $('#padCurrentTime');
-
-    if (stateEl) stateEl.textContent = 'Triggered';
-
-    const tickProgress = () => {
-      if (!padActiveSource || padActiveSource !== src || !context) return;
-      const elapsed = Math.max(0, context.currentTime - startedAt);
-      const pct = Math.min(100, (elapsed / Math.max(0.01, duration)) * 100);
-      if (bar) bar.style.width = `${pct}%`;
-      if (cur) cur.textContent = timeText(elapsed);
-      if (elapsed < duration) {
-        padRafId = requestAnimationFrame(tickProgress);
-      }
-    };
-    padRafId = requestAnimationFrame(tickProgress);
-
-    src.onended = () => {
-      if (padActiveSource === src) {
-        padActiveSource = null;
-      }
-      cancelAnimationFrame(padRafId);
-      if (bar) bar.style.width = '0%';
-      if (cur) cur.textContent = '0:00';
-      if (stateEl) stateEl.textContent = 'Ready';
-    };
-  });
-
-  $('#stopPad')?.addEventListener('click', stopPadPlayback);
-
-  // --------------------------------------------------
-  // USB INTERFACE ROUTING + GUEST POWER + PENGATURAN AUDIO TERPUSAT
-  // --------------------------------------------------
 
   function findUsbAudioInput(inputs) {
     if (!Array.isArray(inputs) || inputs.length === 0) return null;
@@ -3530,11 +3080,7 @@
 
   function wireUsbSplitterToChannels() {
     if (!context || !usbState.sourceNode) return;
-    usbState.splitterNode = ch12Module.wireUsbSplitter(
-      context,
-      usbState.sourceNode,
-      usbState.splitterNode
-    );
+    usbState.splitterNode = ch12Module.wireUsbSplitter(context, usbState.sourceNode, usbState.splitterNode);
   }
 
   function populateAudioDeviceSelect() {
@@ -3615,9 +3161,7 @@
         return;
       }
 
-      if (!context) {
-        await startAudio();
-      }
+      if (!context) await startAudio();
       if (!context) return;
 
       disconnectUsbInterfaceGraph();
@@ -3635,11 +3179,7 @@
         audioConstraints.sampleRate = Number(usbState.sampleRateOverride);
       }
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
-        video: false
-      });
-
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
       const track = stream.getAudioTracks()[0];
       const resolvedLabel = track?.label || candidateLabel;
 
@@ -3663,9 +3203,7 @@
     } catch (err) {
       disconnectUsbInterfaceGraph();
       usbState.label =
-        err?.name === 'NotAllowedError'
-          ? 'Izin audio/mikrofon diperlukan'
-          : 'Menunggu interface USB';
+        err?.name === 'NotAllowedError' ? 'Izin audio/mikrofon diperlukan' : 'Menunggu interface USB';
       updateUsbVisualState();
     }
   }
@@ -3683,8 +3221,7 @@
         ? Number(usbState.sampleRateOverride)
         : context?.sampleRate || 48000;
 
-    const effectiveJitter = computeEffectiveJitterSec();
-    browserPcmJitterTarget = Math.max(0.01, Math.min(1.0, effectiveJitter));
+    browserPcmJitterTarget = Math.max(0.01, Math.min(1.0, computeEffectiveJitterSec()));
 
     writeSavedMixerSettings({
       directUsb: usbState.directUsb,
@@ -3697,17 +3234,18 @@
     saveBrowserConfig(browserState);
 
     if (getAndroidBridge()) {
-      const payload = JSON.stringify({
-        directUsb: usbState.directUsb,
-        deviceId: usbState.preferredDeviceId || usbState.deviceId || '',
-        bufferSamples: usbState.bufferSamples,
-        autoBuffer: usbState.autoBuffer,
-        micQueue: browserState.micQueue || 'auto',
-        micQueueMultiplier: getActiveMicQueueMultiplier(),
-        sampleRate: targetRate
-      });
-
-      callAndroidBridge(['applyAudioSettings', 'setAudioConfig'], payload);
+      callAndroidBridge(
+        ['applyAudioSettings', 'setAudioConfig'],
+        JSON.stringify({
+          directUsb: usbState.directUsb,
+          deviceId: usbState.preferredDeviceId || usbState.deviceId || '',
+          bufferSamples: usbState.bufferSamples,
+          autoBuffer: usbState.autoBuffer,
+          micQueue: browserState.micQueue || 'auto',
+          micQueueMultiplier: getActiveMicQueueMultiplier(),
+          sampleRate: targetRate
+        })
+      );
     }
   }
 
@@ -3719,9 +3257,7 @@
       const graph = channels.get(chId);
       heavyInserts.forEach(fxName => {
         const slot = $(`.insert-slot[data-channel="${chId}"][data-insert="${fxName}"]`);
-        if (isLightMode && slot?.classList.contains('active')) {
-          slot.classList.remove('active');
-        }
+        if (isLightMode && slot?.classList.contains('active')) slot.classList.remove('active');
         if (isLightMode && graph?.inserts?.state && fxName in graph.inserts.state) {
           graph.inserts.state[fxName] = false;
         }
@@ -3729,20 +3265,13 @@
 
       if (isLightMode && graph?.effects && context) {
         ['chorus', 'harm'].forEach(sendKey => {
-          const sendNode = graph.effects[sendKey];
-          if (sendNode?.gain) {
-            sendNode.gain.setTargetAtTime(0, context.currentTime, 0.004);
-          }
+          graph.effects[sendKey]?.gain?.setTargetAtTime(0, context.currentTime, 0.004);
           const fxSlider = $(`input[type="range"][data-channel="${chId}"][data-fx="${sendKey}"]`);
-          if (fxSlider && Number(fxSlider.value) > 0) {
-            applyEffect(fxSlider, 0);
-          }
+          if (fxSlider && Number(fxSlider.value) > 0) applyEffect(fxSlider, 0);
         });
       }
 
-      if (isLightMode && graph?.inserts?.rebuild) {
-        graph.inserts.rebuild();
-      }
+      if (isLightMode && graph?.inserts?.rebuild) graph.inserts.rebuild();
     });
 
     if (browserState.liveMode && typeof window.setBrowserJitterPreset === 'function') {
@@ -3758,18 +3287,10 @@
     const usbToggleEl = $('#audioDirectUsbToggle');
     const autoToggleEl = $('#audioAutoBufferToggle');
 
-    if (devSel) {
-      usbState.preferredDeviceId = devSel.value;
-    }
-    if (srSel && ['auto', '44100', '48000'].includes(srSel.value)) {
-      usbState.sampleRateOverride = srSel.value;
-    }
-    if (usbToggleEl) {
-      usbState.directUsb = Boolean(usbToggleEl.checked);
-    }
-    if (typeof options.bufferSamples === 'number') {
-      usbState.bufferSamples = options.bufferSamples;
-    }
+    if (devSel) usbState.preferredDeviceId = devSel.value;
+    if (srSel && ['auto', '44100', '48000'].includes(srSel.value)) usbState.sampleRateOverride = srSel.value;
+    if (usbToggleEl) usbState.directUsb = Boolean(usbToggleEl.checked);
+    if (typeof options.bufferSamples === 'number') usbState.bufferSamples = options.bufferSamples;
     if (typeof options.autoBuffer === 'boolean') {
       usbState.autoBuffer = options.autoBuffer;
     } else if (autoToggleEl) {
@@ -3794,11 +3315,9 @@
 
     if (needsContextRecreate && context && context.state !== 'closed') {
       disconnectUsbInterfaceGraph();
-      browserPcmSources.forEach(stopBrowserSourceItem);
-      browserPcmSources = [];
-      browserPcmNextTime = 0;
-      browserPcmActive = false;
+      window.stopBrowserPcm();
       meterAnimationRunning = false;
+      cleanupChannelOscillators();
 
       try {
         await context.close();
@@ -3841,34 +3360,6 @@
     });
   }
 
-  $$('.guest-power-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const ch = Number(btn.dataset.guestToggle || 11);
-      const wantOn = !btn.classList.contains('active');
-
-      if (wantOn) {
-        if (!context) {
-          await startAudio();
-        }
-        const graph = channels.get(ch);
-        const alreadyConnected = graph?.sources?.some(item => item.kind === 'mic');
-        if (!alreadyConnected) {
-          await connectMic(ch);
-        }
-        const isNowConnected = Boolean(channels.get(ch)?.sources?.some(item => item.kind === 'mic'));
-        setGuestPowerButtonState(ch, isNowConnected);
-      } else {
-        disconnectChannelMic(ch);
-        setGuestPowerButtonState(ch, false);
-        notify('Jalur Guest dimatikan.');
-      }
-    });
-  });
-
-  // --------------------------------------------------
-  // AUDIO DIALOG (TAB "AUDIO" + KONTROL BROWSER TERPADU)
-  // --------------------------------------------------
-
   function syncAudioDialogUI() {
     const specEl = $('#audioDirectUsbSpec');
     const readoutEl = $('#audioBufferReadout');
@@ -3879,17 +3370,9 @@
     const autoToggleEl = $('#audioAutoBufferToggle');
     const srSel = $('#audioSampleRateSelect');
 
-    if (usbToggleEl && usbToggleEl.checked !== usbState.directUsb) {
-      usbToggleEl.checked = usbState.directUsb;
-    }
-
-    if (autoToggleEl && autoToggleEl.checked !== usbState.autoBuffer) {
-      autoToggleEl.checked = usbState.autoBuffer;
-    }
-
-    if (srSel && srSel.value !== usbState.sampleRateOverride) {
-      srSel.value = usbState.sampleRateOverride;
-    }
+    if (usbToggleEl && usbToggleEl.checked !== usbState.directUsb) usbToggleEl.checked = usbState.directUsb;
+    if (autoToggleEl && autoToggleEl.checked !== usbState.autoBuffer) autoToggleEl.checked = usbState.autoBuffer;
+    if (srSel && srSel.value !== usbState.sampleRateOverride) srSel.value = usbState.sampleRateOverride;
 
     const rate =
       usbState.sampleRateOverride === '44100' || usbState.sampleRateOverride === '48000'
@@ -3919,17 +3402,9 @@
 
     updateBrowserDialogReadouts();
 
-    if (srEl) {
-      srEl.textContent = `${(rate / 1000).toFixed(rate % 1000 === 0 ? 0 : 1)} kHz`;
-    }
-
-    if (latEl) {
-      latEl.textContent = `${totalLatencyMs} ms`;
-    }
-
-    if (dropEl) {
-      dropEl.textContent = String(usbState.dropouts);
-    }
+    if (srEl) srEl.textContent = `${(rate / 1000).toFixed(rate % 1000 === 0 ? 0 : 1)} kHz`;
+    if (latEl) latEl.textContent = `${totalLatencyMs} ms`;
+    if (dropEl) dropEl.textContent = String(usbState.dropouts);
   }
 
   window.onNativeUsbAudioChanged = function (info) {
@@ -3939,14 +3414,10 @@
 
     if (info.hasUsb && info.deviceName) {
       usbState.label = info.deviceName;
-      if (specEl) {
-        specEl.textContent = `${info.deviceName} · ${info.sampleRate || 48000} Hz · Native USB`;
-      }
+      if (specEl) specEl.textContent = `${info.deviceName} · ${info.sampleRate || 48000} Hz · Native USB`;
     } else if (info.hasWired && !usbState.connected) {
       usbState.label = 'Wired Headset terdeteksi · Low Latency';
-      if (specEl) {
-        specEl.textContent = usbState.label;
-      }
+      if (specEl) specEl.textContent = usbState.label;
     }
 
     if (srEl && info.sampleRate) {
@@ -3962,118 +3433,12 @@
     }
   };
 
-  const audioTabBtn = $('.top-tab[data-tab="audio"]');
-  const audioDialog = $('#audioDialog');
-
-  audioTabBtn?.addEventListener('click', async () => {
-    $$('.top-tab-bar .top-tab').forEach(t => t.classList.toggle('active', t === audioTabBtn));
-    syncBrowserControlsFromState();
-    applyBrowserConfigToEngine(false);
-    await syncUsbAudioInterface(usbState.directUsb);
-    syncAudioDialogUI();
-    audioDialog?.showModal();
-  });
-
-  $('#closeAudioButton')?.addEventListener('click', () => {
-    audioDialog?.close();
-  });
-
-  $('#applyAudioButton')?.addEventListener('click', async () => {
-    applyBrowserConfigToEngine(false);
-    await applyAudioSettings({ showToast: true });
-    audioDialog?.close();
-  });
-
-  $('#audioDirectUsbToggle')?.addEventListener('change', async e => {
-    usbState.directUsb = Boolean(e.target.checked);
-    await applyAudioSettings({ showToast: false });
-  });
-
-  $('#audioDeviceSelect')?.addEventListener('change', async e => {
-    usbState.preferredDeviceId = e.target.value;
-    await applyAudioSettings({ showToast: false });
-  });
-
-  $('#audioSampleRateSelect')?.addEventListener('change', async e => {
-    usbState.sampleRateOverride = e.target.value;
-    await applyAudioSettings({ recreateContext: true, showToast: false });
-  });
-
-  $$('#audioBufferGroup .buffer-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const nextBuf = Number(btn.dataset.buffer) || 128;
-      await applyAudioSettings({
-        bufferSamples: nextBuf,
-        autoBuffer: false,
-        showToast: false
-      });
-    });
-  });
-
-  $('#audioAutoBufferToggle')?.addEventListener('change', async e => {
-    const autoOn = Boolean(e.target.checked);
-    const nextBuf = autoOn ? (usbState.connected ? 128 : 256) : usbState.bufferSamples;
-    await applyAudioSettings({
-      bufferSamples: nextBuf,
-      autoBuffer: autoOn,
-      showToast: false
-    });
-  });
-
-  $('#runLatencyTestButton')?.addEventListener('click', async () => {
-    if (!context) {
-      await startAudio();
-    }
-    if (context?.state === 'suspended') {
-      await context.resume().catch(() => {});
-    }
-    if (!context || !masterGain) return;
-
-    const statusEl = $('#audioLatencyTestStatus');
-    if (statusEl) statusEl.textContent = 'Mengirim 4 pulsa tick...';
-
-    const t0 = performance.now();
-    for (let i = 0; i < 4; i++) {
-      const osc = context.createOscillator();
-      const g = context.createGain();
-      osc.frequency.value = 1200;
-      g.gain.value = 0.08;
-      osc.connect(g);
-      g.connect(masterGain);
-
-      const startAt = context.currentTime + i * 0.14;
-      osc.start(startAt);
-      osc.stop(startAt + 0.03);
-    }
-
-    setTimeout(() => {
-      const roundTripMs = Math.max(2, Math.round(performance.now() - t0 - 420));
-      const latEl = $('#audioLatencyVal');
-      if (latEl) latEl.textContent = `${roundTripMs} ms`;
-      if (statusEl) statusEl.textContent = `Selesai · Estimasi round-trip: ${roundTripMs} ms`;
-    }, 620);
-  });
-
-  navigator.mediaDevices?.addEventListener?.('devicechange', () => {
-    if (usbState.directUsb) {
-      scheduleUsbSync(true);
-    } else {
-      syncAudioDialogUI();
-    }
-    if (document.visibilityState === 'visible' && mixerAutoResumeEnabled && context?.state === 'suspended') {
-      context.resume().then(flushPendingBrowserPcm).catch(() => {});
-    }
-  });
-
   function resumeContextIfSuspended() {
-    if (context && context.state === 'suspended') {
+    if (!context || context.state === 'closed') return;
+    if (context.state === 'suspended') {
       context.resume().then(flushPendingBrowserPcm).catch(() => {});
     }
   }
-
-  // --------------------------------------------------
-  // EXPORT / IMPORT MIXER STATE
-  // --------------------------------------------------
 
   window.exportMixerState = function () {
     const snapshot = {
@@ -4109,32 +3474,20 @@
     if (!snapshot || typeof snapshot !== 'object') return false;
 
     if (snapshot.channelRoutes && typeof snapshot.channelRoutes === 'object') {
-      if (snapshot.channelRoutes[1]) {
-        channelRoutes[1] = normalizeInputRoute(snapshot.channelRoutes[1]);
-      }
-      if (snapshot.channelRoutes[2]) {
-        channelRoutes[2] = normalizeInputRoute(snapshot.channelRoutes[2]);
-      }
+      if (snapshot.channelRoutes[1]) channelRoutes[1] = normalizeInputRoute(snapshot.channelRoutes[1]);
+      if (snapshot.channelRoutes[2]) channelRoutes[2] = normalizeInputRoute(snapshot.channelRoutes[2]);
       syncRouteSelectsUI();
     } else if (snapshot.inputRoute && ['1', '2', '1+2'].includes(normalizeInputRoute(snapshot.inputRoute))) {
       setInputRoute(snapshot.inputRoute, true);
     }
 
-    if (snapshot.bufferSamples) {
-      usbState.bufferSamples = Number(snapshot.bufferSamples) || 128;
-    }
-    if (typeof snapshot.autoBuffer === 'boolean') {
-      usbState.autoBuffer = snapshot.autoBuffer;
-    }
+    if (snapshot.bufferSamples) usbState.bufferSamples = Number(snapshot.bufferSamples) || 128;
+    if (typeof snapshot.autoBuffer === 'boolean') usbState.autoBuffer = snapshot.autoBuffer;
     if (snapshot.sampleRateOverride && ['auto', '44100', '48000'].includes(String(snapshot.sampleRateOverride))) {
       usbState.sampleRateOverride = String(snapshot.sampleRateOverride);
     }
-    if (typeof snapshot.directUsb === 'boolean') {
-      usbState.directUsb = snapshot.directUsb;
-    }
-    if (snapshot.micQueue) {
-      window.BrowserAudioController.configure({ micQueue: snapshot.micQueue });
-    }
+    if (typeof snapshot.directUsb === 'boolean') usbState.directUsb = snapshot.directUsb;
+    if (snapshot.micQueue) window.BrowserAudioController.configure({ micQueue: snapshot.micQueue });
     pushAudioSettingsToNativeAndController();
 
     if (snapshot.channels && typeof snapshot.channels === 'object') {
@@ -4187,432 +3540,563 @@
     return true;
   };
 
-  function triggerAutoStartAudio() {
-    initBrowserControls();
-    pushAudioSettingsToNativeAndController();
-    applyAudioModesFromController();
-    ch12Module.syncUiOnly();
-    updateEngine();
-  }
+  function bindAllDomEvents() {
+    initCapOnlyFaders();
+    initInputTargetSelects();
+    initBottomDockAndLabels();
+    initBottomHideToggle();
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', triggerAutoStartAudio, { once: true });
-  } else {
-    triggerAutoStartAudio();
-  }
+    const audioTabBtn = $('.top-tab[data-tab="audio"]');
+    const audioDialog = $('#audioDialog');
 
-  document.addEventListener('pointerdown', resumeContextIfSuspended, { passive: true });
-  document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
-
-  $('#audioStart')?.addEventListener('click', startAudio);
-
-  $('#helpButton')?.addEventListener('click', () => {
-    $('#helpDialog')?.showModal();
-  });
-
-  $('#resetButton')?.addEventListener('click', () => {
-    stopPadPlayback();
-    setMixerHiddenState(false);
-    shortcutKeyOffset = 0;
-
-    window.BrowserAudioController.resetToDefaults();
-    applyAudioModesFromController();
-
-    for (const ch of micChannelIds) {
-      disconnectChannelMic(ch);
+    if (audioTabBtn && audioTabBtn.dataset.bound !== '1') {
+      audioTabBtn.dataset.bound = '1';
+      audioTabBtn.addEventListener('click', async () => {
+        $$('.top-tab-bar .top-tab').forEach(t => t.classList.toggle('active', t === audioTabBtn));
+        syncBrowserControlsFromState();
+        applyBrowserConfigToEngine(false);
+        await syncUsbAudioInterface(usbState.directUsb);
+        syncAudioDialogUI();
+        audioDialog?.showModal();
+      });
     }
-    setGuestPowerButtonState(11, false);
 
-    setInputRoute('1', true);
+    const closeAudioBtn = $('#closeAudioButton');
+    if (closeAudioBtn && closeAudioBtn.dataset.bound !== '1') {
+      closeAudioBtn.dataset.bound = '1';
+      closeAudioBtn.addEventListener('click', () => audioDialog?.close());
+    }
 
-    for (const n of [...activeChannelIds, 5]) {
-      const strip = $(`.channel-strip[data-channel="${n}"]`);
-      const fader = $(`.channel-fader[data-channel="${n}"]`);
+    const applyAudioBtn = $('#applyAudioButton');
+    if (applyAudioBtn && applyAudioBtn.dataset.bound !== '1') {
+      applyAudioBtn.dataset.bound = '1';
+      applyAudioBtn.addEventListener('click', async () => {
+        applyBrowserConfigToEngine(false);
+        await applyAudioSettings({ showToast: true });
+        audioDialog?.close();
+      });
+    }
 
-      if (strip && fader) {
-        fader.value = defaults[n].level;
-        applyLevel(n, fader.value, false);
-        strip.querySelectorAll('.mix-toggle').forEach(button => {
-          button.classList.remove('active');
+    const usbToggleEl = $('#audioDirectUsbToggle');
+    if (usbToggleEl && usbToggleEl.dataset.bound !== '1') {
+      usbToggleEl.dataset.bound = '1';
+      usbToggleEl.addEventListener('change', async e => {
+        usbState.directUsb = Boolean(e.target.checked);
+        await applyAudioSettings({ showToast: false });
+      });
+    }
+
+    const devSel = $('#audioDeviceSelect');
+    if (devSel && devSel.dataset.bound !== '1') {
+      devSel.dataset.bound = '1';
+      devSel.addEventListener('change', async e => {
+        usbState.preferredDeviceId = e.target.value;
+        await applyAudioSettings({ showToast: false });
+      });
+    }
+
+    const srSel = $('#audioSampleRateSelect');
+    if (srSel && srSel.dataset.bound !== '1') {
+      srSel.dataset.bound = '1';
+      srSel.addEventListener('change', async e => {
+        usbState.sampleRateOverride = e.target.value;
+        await applyAudioSettings({ recreateContext: true, showToast: false });
+      });
+    }
+
+    $$('#audioBufferGroup .buffer-btn').forEach(btn => {
+      if (btn.dataset.bound === '1') return;
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', async () => {
+        await applyAudioSettings({
+          bufferSamples: Number(btn.dataset.buffer) || 128,
+          autoBuffer: false,
+          showToast: false
         });
-      }
+      });
+    });
 
-      const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
-      if (pan) {
-        pan.value = 0;
-        updatePan(pan);
-      }
+    const autoToggleEl = $('#audioAutoBufferToggle');
+    if (autoToggleEl && autoToggleEl.dataset.bound !== '1') {
+      autoToggleEl.dataset.bound = '1';
+      autoToggleEl.addEventListener('change', async e => {
+        const autoOn = Boolean(e.target.checked);
+        await applyAudioSettings({
+          bufferSamples: autoOn ? (usbState.connected ? 128 : 256) : usbState.bufferSamples,
+          autoBuffer: autoOn,
+          showToast: false
+        });
+      });
+    }
 
-      const graph = channels.get(n);
-      if (graph) {
-        graph.mute = false;
-        graph.solo = false;
-      }
+    const latencyTestBtn = $('#runLatencyTestButton');
+    if (latencyTestBtn && latencyTestBtn.dataset.bound !== '1') {
+      latencyTestBtn.dataset.bound = '1';
+      latencyTestBtn.addEventListener('click', async () => {
+        if (!context) await startAudio();
+        if (context?.state === 'suspended') await context.resume().catch(() => {});
+        if (!context || !masterGain) return;
 
-      if (ch12Module.ids.includes(n)) {
-        for (const [effect, value] of Object.entries(defaults[n].effects)) {
-          const control = $(`[data-fx="${effect}"][data-channel="${n}"]`);
-          if (control) {
-            applyEffect(control, value);
+        const statusEl = $('#audioLatencyTestStatus');
+        if (statusEl) statusEl.textContent = 'Mengirim 4 pulsa tick...';
+
+        const t0 = performance.now();
+        for (let i = 0; i < 4; i++) {
+          const osc = context.createOscillator();
+          const g = context.createGain();
+          osc.frequency.value = 1200;
+          g.gain.value = 0.08;
+          osc.connect(g);
+          g.connect(masterGain);
+
+          const startAt = context.currentTime + i * 0.14;
+          osc.start(startAt);
+          osc.stop(startAt + 0.03);
+        }
+
+        setTimeout(() => {
+          const roundTripMs = Math.max(2, Math.round(performance.now() - t0 - 420));
+          const latEl = $('#audioLatencyVal');
+          if (latEl) latEl.textContent = `${roundTripMs} ms`;
+          if (statusEl) statusEl.textContent = `Selesai · Estimasi round-trip: ${roundTripMs} ms`;
+        }, 620);
+      });
+    }
+
+    $$('.guest-power-btn').forEach(btn => {
+      if (btn.dataset.guestBound === '1') return;
+      btn.dataset.guestBound = '1';
+      btn.addEventListener('click', async () => {
+        const ch = Number(btn.dataset.guestToggle || 11);
+        const wantOn = !btn.classList.contains('active');
+
+        if (wantOn) {
+          if (!context) await startAudio();
+          if (!channels.get(ch)?.sources?.some(item => item.kind === 'mic')) {
+            await connectMic(ch);
+          }
+          setGuestPowerButtonState(ch, Boolean(channels.get(ch)?.sources?.some(item => item.kind === 'mic')));
+        } else {
+          disconnectChannelMic(ch);
+          setGuestPowerButtonState(ch, false);
+          notify('Jalur Guest dimatikan.');
+        }
+      });
+    });
+
+    const audioStartBtn = $('#audioStart');
+    if (audioStartBtn && audioStartBtn.dataset.bound !== '1') {
+      audioStartBtn.dataset.bound = '1';
+      audioStartBtn.addEventListener('click', startAudio);
+    }
+
+    const helpBtn = $('#helpButton');
+    if (helpBtn && helpBtn.dataset.bound !== '1') {
+      helpBtn.dataset.bound = '1';
+      helpBtn.addEventListener('click', () => $('#helpDialog')?.showModal());
+    }
+
+    const resetBtn = $('#resetButton');
+    if (resetBtn && resetBtn.dataset.bound !== '1') {
+      resetBtn.dataset.bound = '1';
+      resetBtn.addEventListener('click', () => {
+        stopPadPlayback();
+        setMixerHiddenState(false);
+        shortcutKeyOffset = 0;
+
+        window.BrowserAudioController.resetToDefaults();
+        applyAudioModesFromController();
+
+        for (const ch of micChannelIds) disconnectChannelMic(ch);
+        setGuestPowerButtonState(11, false);
+        setInputRoute('1', true);
+
+        for (const n of [...activeChannelIds, 5]) {
+          const strip = $(`.channel-strip[data-channel="${n}"]`);
+          const fader = $(`.channel-fader[data-channel="${n}"]`);
+
+          if (strip && fader) {
+            fader.value = String(defaults[n].level);
+            applyLevel(n, fader.value, false);
+            strip.querySelectorAll('.mix-toggle').forEach(button => button.classList.remove('active'));
+          }
+
+          const pan = strip ? $('[data-pan]', strip) : $(`[data-pan="${n}"]`);
+          if (pan) {
+            pan.value = '0';
+            updatePan(pan);
+          }
+
+          const graph = channels.get(n);
+          if (graph) {
+            graph.mute = false;
+            graph.solo = false;
+          }
+
+                if (ch12Module.ids.includes(n)) {
+            for (const [effect, value] of Object.entries(defaults[n].effects)) {
+              const fxTarget =
+                $(`input[type="range"][data-fx="${effect}"][data-channel="${n}"]`) ||
+                $(`[data-fx="${effect}"][data-channel="${n}"]`);
+              if (fxTarget) applyEffect(fxTarget, value);
+            }
+
+            if (graph?.inserts) {
+              for (const insKey of Object.keys(graph.inserts.state)) {
+                graph.inserts.state[insKey] = false;
+                $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)?.classList.remove('active');
+              }
+              graph.inserts.rebuild();
+            }
+          }
+
+          if ((n === 3 || n === 4) && graph?.inserts && defaults[n].inserts) {
+            for (const [insKey, insVal] of Object.entries(defaults[n].inserts)) {
+              graph.inserts.state[insKey] = insVal;
+              $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)?.classList.toggle('active', Boolean(insVal));
+            }
+            graph.inserts.rebuild();
           }
         }
-        if (graph?.inserts) {
-          for (const insKey of Object.keys(graph.inserts.state)) {
-            graph.inserts.state[insKey] = false;
-            const slotBtn = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
-            if (slotBtn) slotBtn.classList.remove('active');
+
+
+            currentDuckDepth = 0;
+      wireUsbSplitterToChannels();
+      pushChannel3ToBrowser(defaults[3].level, true);
+      refreshChannelGains();
+      masterOutputGain();
+      syncShortcutPanelState();
+      syncAudioDialogUI();
+
+      notify('Semua level dan efek dikembalikan ke pengaturan awal.');
+    });
+  }
+
+
+  
+    $$('.knob-control').forEach(control => {
+      const input = $('input[type="range"][data-fx]', control);
+      if (!input || control.dataset.knobBound === '1') return;
+      control.dataset.knobBound = '1';
+
+      const ch = Number(input.dataset.channel);
+      const fx = input.dataset.fx;
+      applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
+
+      const syncFromInput = () => {
+        const currentFxKey = (input.dataset.fx || fx || 'none').toLowerCase();
+        const nextVal = currentFxKey === 'none' ? 0 : Number(input.value || 0);
+        if (currentFxKey === 'none') {
+          input.value = '0';
+        }
+        applyFxToRoute(currentFxKey, nextVal, ch);
+      };
+
+      input.addEventListener('input', syncFromInput);
+      input.addEventListener('change', syncFromInput);
+    });
+
+
+    $$('.mix-toggle').forEach(button => {
+      if (button.dataset.mixBound === '1') return;
+      button.dataset.mixBound = '1';
+
+      button.addEventListener('click', () => {
+        const n = Number(button.dataset.channel);
+        const graph = channels.get(n);
+        button.classList.toggle('active');
+
+        if (n === 5) {
+          masterOutputGain();
+          syncShortcutPanelState();
+          return;
+        }
+
+        if (graph) {
+          if (button.dataset.toggle === 'mute') {
+            graph.mute = button.classList.contains('active');
+          } else {
+            graph.solo = button.classList.contains('active');
           }
+          refreshChannelGains();
+        }
+        syncShortcutPanelState();
+      });
+    });
+
+    $$('.insert-slot').forEach(button => {
+      if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
+      button.dataset.insertBound = '1';
+
+      button.addEventListener('click', async () => {
+        if (!context) await startAudio();
+        const n = Number(button.dataset.channel);
+        const key = button.dataset.insert;
+
+        if (ch12Module.ids.includes(n) && getTargetsForChannel(n).length > 1) {
+          await toggleInsertOnRoute(key, !button.classList.contains('active'), n);
+          return;
+        }
+
+        const graph = channels.get(n);
+        button.classList.toggle('active');
+        if (graph?.inserts && key in graph.inserts.state) {
+          graph.inserts.state[key] = button.classList.contains('active');
           graph.inserts.rebuild();
         }
-      }
+        syncShortcutPanelState();
+      });
+    });
 
-      if ((n === 3 || n === 4) && graph?.inserts && defaults[n].inserts) {
-        for (const [insKey, insVal] of Object.entries(defaults[n].inserts)) {
-          graph.inserts.state[insKey] = insVal;
-          const slotBtn = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
-          if (slotBtn) {
-            slotBtn.classList.toggle('active', insVal);
-          }
+    $$('[data-action="mic"]').forEach(button => {
+      if (button.dataset.micBound === '1') return;
+      button.dataset.micBound = '1';
+      button.addEventListener('click', () => {
+        const ch = Number(button.dataset.channel);
+        if (micChannelIds.includes(ch)) connectMic(ch);
+      });
+    });
+
+    const openBrowserBtn = $('#openBrowserModal');
+    if (openBrowserBtn && openBrowserBtn.dataset.bound !== '1') {
+      openBrowserBtn.dataset.bound = '1';
+      openBrowserBtn.addEventListener('click', async () => {
+        if (!context) await startAudio();
+        const opened = callAndroidBridge(
+          ['openBrowser', 'openSplitBrowser', 'showSplitBrowser'],
+          'https://m.youtube.com'
+        );
+        if (!opened) notify('Split browser Android tidak tersedia di konteks ini.');
+      });
+    }
+
+    const audioFileInput = $('#audioFile');
+    if (audioFileInput && audioFileInput.dataset.bound !== '1') {
+      audioFileInput.dataset.bound = '1';
+      audioFileInput.addEventListener('change', event => {
+        const file = event.target.files?.[0];
+        if (!file || !player) return;
+
+        if (playerUrl) URL.revokeObjectURL(playerUrl);
+        playerUrl = URL.createObjectURL(file);
+        player.src = playerUrl;
+        player.load();
+        ensurePlayerConnected();
+
+        const fileNameEl = $('#fileName');
+        const playerStateEl = $('#playerState');
+        const playerProgressEl = $('#playerProgress');
+
+        if (fileNameEl) fileNameEl.textContent = file.name;
+        if (playerStateEl) playerStateEl.textContent = 'FILE LOADED';
+        if (playerProgressEl) playerProgressEl.style.width = '0%';
+
+        notify(`${file.name} berhasil dimuat ke player (Channel 4).`);
+      });
+    }
+
+    const playPlayerBtn = $('#playPlayer');
+    if (playPlayerBtn && playPlayerBtn.dataset.bound !== '1') {
+      playPlayerBtn.dataset.bound = '1';
+      playPlayerBtn.addEventListener('click', async () => {
+        if (!player) return;
+        if (!player.src) {
+          notify('Pilih file audio terlebih dahulu.');
+          $('#audioFile')?.click();
+          return;
         }
-        graph.inserts.rebuild();
-      }
-    }
+        if (!context) {
+          await startAudio();
+        } else {
+          ensurePlayerConnected();
+        }
 
-    currentDuckDepth = 0;
-    wireUsbSplitterToChannels();
-    pushChannel3ToBrowser(defaults[3].level, true);
-    refreshChannelGains();
-    masterOutputGain();
-    syncShortcutPanelState();
-    syncAudioDialogUI();
-
-    notify('Semua level dan efek dikembalikan ke pengaturan awal.');
-  });
-
-  initCapOnlyFaders();
-  initInputTargetSelects();
-  initBottomDockAndLabels();
-  initBottomHideToggle();
-
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => {
-    if (input.dataset.panBound === '1') return;
-    input.dataset.panBound = '1';
-
-    const wrap = input.closest('.pan-slider-wrap') || input.parentElement;
-    let activePointerId = null;
-
-    const setPanFromClientX = clientX => {
-      if (!wrap) return;
-      const rect = wrap.getBoundingClientRect();
-      if (rect.width <= 0) return;
-
-      const thumbPad = 6;
-      const usableWidth = Math.max(1, rect.width - thumbPad * 2);
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left - thumbPad) / usableWidth));
-      const panValue = Math.round(ratio * 200 - 100);
-
-      input.value = String(panValue);
-      updatePan(input);
-    };
-
-    updatePan(input);
-
-    input.addEventListener('input', () => {
-      updatePan(input);
-    });
-
-    wrap?.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      e.preventDefault();
-      try {
-        wrap.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-      setPanFromClientX(e.clientX);
-    });
-
-    wrap?.addEventListener('pointermove', e => {
-      if (activePointerId === e.pointerId) setPanFromClientX(e.clientX);
-    });
-
-    const releasePan = e => {
-      if (activePointerId === e.pointerId) {
-        activePointerId = null;
         try {
-          wrap.releasePointerCapture?.(e.pointerId);
-        } catch (_) {}
-      }
-    };
-
-    wrap?.addEventListener('pointerup', releasePan);
-    wrap?.addEventListener('pointercancel', releasePan);
-
-    wrap?.addEventListener('dblclick', () => {
-      input.value = '0';
-      updatePan(input);
-    });
-  });
-
-  $$('.knob-control').forEach(control => {
-    const input = $('input[type="range"][data-fx]', control);
-    if (!input || control.dataset.knobBound === '1') return;
-    control.dataset.knobBound = '1';
-
-    const ch = Number(input.dataset.channel);
-    const fx = input.dataset.fx;
-    applyEffect(input, defaults[ch]?.effects?.[fx] ?? 0);
-
-    let activePointerId = null;
-    let lastX = 0;
-    let lastY = 0;
-    let currentFloatVal = Number(input.value || 0);
-
-    const syncFromInput = () => {
-      currentFloatVal = Number(input.value || 0);
-      applyFxToRoute(fx, currentFloatVal, ch);
-    };
-
-    input.addEventListener('input', syncFromInput);
-    input.addEventListener('change', syncFromInput);
-
-    control.addEventListener('pointerdown', e => {
-      activePointerId = e.pointerId;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      currentFloatVal = Number(input.value || 0);
-      try {
-        control.setPointerCapture?.(e.pointerId);
-      } catch (_) {}
-    });
-
-    control.addEventListener('pointermove', e => {
-      if (activePointerId !== e.pointerId) return;
-
-      const dx = e.clientX - lastX;
-      const dy = lastY - e.clientY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-
-      const delta = Math.abs(dy) >= Math.abs(dx) ? dy : dx;
-      const span = Number(input.max || 100) - Number(input.min || 0);
-      const stepPerPx = span / 150;
-
-      const minVal = Number(input.min || 0);
-      const maxVal = Number(input.max || 100);
-      currentFloatVal = Math.max(minVal, Math.min(maxVal, currentFloatVal + delta * stepPerPx));
-
-      applyFxToRoute(fx, currentFloatVal, ch);
-    });
-
-    const endDrag = e => {
-      if (activePointerId === e.pointerId) {
-        activePointerId = null;
-        try {
-          control.releasePointerCapture?.(e.pointerId);
-        } catch (_) {}
-      }
-    };
-
-    control.addEventListener('pointerup', endDrag);
-    control.addEventListener('pointercancel', endDrag);
-  });
-
-  $$('.mix-toggle').forEach(button => {
-    if (button.dataset.mixBound === '1') return;
-    button.dataset.mixBound = '1';
-
-    button.addEventListener('click', () => {
-      const n = Number(button.dataset.channel);
-      const graph = channels.get(n);
-
-      button.classList.toggle('active');
-
-      if (n === 5) {
-        masterOutputGain();
-        syncShortcutPanelState();
-        return;
-      }
-
-      if (!graph) {
-        syncShortcutPanelState();
-        return;
-      }
-
-      if (button.dataset.toggle === 'mute') {
-        graph.mute = button.classList.contains('active');
-      } else {
-        graph.solo = button.classList.contains('active');
-      }
-
-      refreshChannelGains();
-      syncShortcutPanelState();
-    });
-  });
-
-  $$('.insert-slot').forEach(button => {
-    if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
-    button.dataset.insertBound = '1';
-
-    button.addEventListener('click', async () => {
-      if (!context) {
-        await startAudio();
-      }
-
-      const n = Number(button.dataset.channel);
-      const key = button.dataset.insert;
-
-      if (ch12Module.ids.includes(n) && getTargetsForChannel(n).length > 1) {
-        const nextState = !button.classList.contains('active');
-        await toggleInsertOnRoute(key, nextState, n);
-        return;
-      }
-
-      const graph = channels.get(n);
-      button.classList.toggle('active');
-      const isActive = button.classList.contains('active');
-
-      if (graph?.inserts && key in graph.inserts.state) {
-        graph.inserts.state[key] = isActive;
-        graph.inserts.rebuild();
-      }
-
-      syncShortcutPanelState();
-    });
-  });
-
-  $$('[data-action="mic"]').forEach(button => {
-    if (button.dataset.micBound === '1') return;
-    button.dataset.micBound = '1';
-    button.addEventListener('click', () => {
-      const ch = Number(button.dataset.channel);
-      if (micChannelIds.includes(ch)) {
-        connectMic(ch);
-      }
-    });
-  });
-
-  $('#openBrowserModal')?.addEventListener('click', async () => {
-    if (!context) {
-      await startAudio();
+          const playerState = $('#playerState');
+          if (player.paused) {
+            await player.play();
+            playPlayerBtn.textContent = 'Ⅱ';
+            if (playerState) playerState.textContent = 'PLAYING';
+          } else {
+            player.pause();
+            playPlayerBtn.textContent = '▶';
+            if (playerState) playerState.textContent = 'PAUSED';
+          }
+        } catch (error) {
+          console.error(error);
+          notify('Audio tidak dapat diputar. Periksa format file.');
+        }
+      });
     }
 
-    const opened = callAndroidBridge(
-      ['openBrowser', 'openSplitBrowser', 'showSplitBrowser'],
-      'https://m.youtube.com'
-    );
-    if (!opened) {
-      notify('Split browser Android tidak tersedia di konteks ini.');
-    }
-  });
-
-  $('#audioFile')?.addEventListener('change', event => {
-    const file = event.target.files?.[0];
-    if (!file || !player) return;
-
-    if (playerUrl) {
-      URL.revokeObjectURL(playerUrl);
+    const stopPlayerBtn = $('#stopPlayer');
+    if (stopPlayerBtn && stopPlayerBtn.dataset.bound !== '1') {
+      stopPlayerBtn.dataset.bound = '1';
+      stopPlayerBtn.addEventListener('click', stopPlayer);
     }
 
-    playerUrl = URL.createObjectURL(file);
-    player.src = playerUrl;
-    player.load();
-    ensurePlayerConnected();
+    if (player && player.dataset.playerBound !== '1') {
+      player.dataset.playerBound = '1';
+      player.addEventListener('timeupdate', () => {
+        const playerProgress = $('#playerProgress');
+        const currentTime = $('#currentTime');
+        if (playerProgress) {
+          playerProgress.style.width = `${player.duration ? (player.currentTime / player.duration) * 100 : 0}%`;
+        }
+        if (currentTime) currentTime.textContent = timeText(player.currentTime);
+      });
 
-    const fileNameEl = $('#fileName');
-    const playerStateEl = $('#playerState');
-    const playerProgressEl = $('#playerProgress');
+      player.addEventListener('loadedmetadata', () => {
+        const durationEl = $('#duration');
+        if (durationEl) durationEl.textContent = timeText(player.duration);
+      });
 
-    if (fileNameEl) fileNameEl.textContent = file.name;
-    if (playerStateEl) playerStateEl.textContent = 'FILE LOADED';
-    if (playerProgressEl) playerProgressEl.style.width = '0%';
-
-    notify(`${file.name} berhasil dimuat ke player (Channel 4).`);
-  });
-
-  $('#playPlayer')?.addEventListener('click', async () => {
-    if (!player) return;
-
-    if (!player.src) {
-      notify('Pilih file audio terlebih dahulu.');
-      $('#audioFile')?.click();
-      return;
-    }
-
-    if (!context) {
-      await startAudio();
-    } else {
-      ensurePlayerConnected();
-    }
-
-    try {
-      const playPlayer = $('#playPlayer');
-      const playerState = $('#playerState');
-
-      if (player.paused) {
-        await player.play();
-        if (playPlayer) playPlayer.textContent = 'Ⅱ';
-        if (playerState) playerState.textContent = 'PLAYING';
-      } else {
-        player.pause();
+      player.addEventListener('ended', () => {
+        const playPlayer = $('#playPlayer');
+        const playerState = $('#playerState');
         if (playPlayer) playPlayer.textContent = '▶';
-        if (playerState) playerState.textContent = 'PAUSED';
-      }
-    } catch (error) {
-      console.error(error);
-      notify('Audio tidak dapat diputar. Periksa format file.');
+        if (playerState) playerState.textContent = 'PLAYBACK COMPLETE';
+      });
     }
-  });
 
-  $('#stopPlayer')?.addEventListener('click', stopPlayer);
+    const padFileInput = $('#padAudioFile');
+    if (padFileInput && padFileInput.dataset.bound !== '1') {
+      padFileInput.dataset.bound = '1';
+      padFileInput.addEventListener('change', async event => {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        if (!context) await startAudio();
+        if (!context) return;
 
-  if (player) {
-    player.addEventListener('timeupdate', () => {
-      const playerProgress = $('#playerProgress');
-      const currentTime = $('#currentTime');
+        stopPadPlayback();
+        if (padUrl) URL.revokeObjectURL(padUrl);
+        padUrl = URL.createObjectURL(file);
 
-      if (playerProgress) {
-        playerProgress.style.width = `${player.duration ? (player.currentTime / player.duration) * 100 : 0}%`;
-      }
+        try {
+          padBuffer = await context.decodeAudioData(await file.arrayBuffer());
+          const nameEl = $('#padFileName');
+          const durEl = $('#padDuration');
+          const stateEl = $('#padState');
+          if (nameEl) nameEl.textContent = file.name;
+          if (durEl) durEl.textContent = timeText(padBuffer.duration);
+          if (stateEl) stateEl.textContent = 'Ready';
+          notify(`${file.name} siap dipicu di Channel PAD.`);
+        } catch (error) {
+          console.error(error);
+          notify('File audio PAD tidak dapat didekode.');
+        }
+      });
+    }
 
-      if (currentTime) {
-        currentTime.textContent = timeText(player.currentTime);
-      }
-    });
+    const triggerPadBtn = $('#triggerPad');
+    if (triggerPadBtn && triggerPadBtn.dataset.bound !== '1') {
+      triggerPadBtn.dataset.bound = '1';
+      triggerPadBtn.addEventListener('click', async () => {
+        if (!padBuffer) {
+          notify('Pilih file SFX atau jingle terlebih dahulu.');
+          $('#padAudioFile')?.click();
+          return;
+        }
+        if (!context) await startAudio();
+        if (context?.state === 'suspended') await context.resume().catch(() => {});
 
-    player.addEventListener('loadedmetadata', () => {
-      const durationEl = $('#duration');
-      if (durationEl) {
-        durationEl.textContent = timeText(player.duration);
-      }
-    });
+        const ch6 = channels.get(6);
+        if (!context || !ch6) return;
 
-    player.addEventListener('ended', () => {
-      const playPlayer = $('#playPlayer');
-      const playerState = $('#playerState');
+        if (padActiveSource) {
+          try {
+            padActiveSource.onended = null;
+            padActiveSource.stop();
+            padActiveSource.disconnect();
+          } catch (_) {}
+        }
+        cancelAnimationFrame(padRafId);
 
-      if (playPlayer) playPlayer.textContent = '▶';
-      if (playerState) playerState.textContent = 'PLAYBACK COMPLETE';
-    });
+        const src = context.createBufferSource();
+        src.buffer = padBuffer;
+        src.connect(ch6.input);
+
+        const startedAt = context.currentTime;
+        const duration = padBuffer.duration;
+        src.start(startedAt);
+        padActiveSource = src;
+
+        const stateEl = $('#padState');
+        const bar = $('#padProgress');
+        const cur = $('#padCurrentTime');
+        if (stateEl) stateEl.textContent = 'Triggered';
+
+        const tickProgress = () => {
+          if (!padActiveSource || padActiveSource !== src || !context) return;
+          const elapsed = Math.max(0, context.currentTime - startedAt);
+          if (bar) bar.style.width = `${Math.min(100, (elapsed / Math.max(0.01, duration)) * 100)}%`;
+          if (cur) cur.textContent = timeText(elapsed);
+          if (elapsed < duration) padRafId = requestAnimationFrame(tickProgress);
+        };
+        padRafId = requestAnimationFrame(tickProgress);
+
+        src.onended = () => {
+          if (padActiveSource === src) padActiveSource = null;
+          cancelAnimationFrame(padRafId);
+          if (bar) bar.style.width = '0%';
+          if (cur) cur.textContent = '0:00';
+          if (stateEl) stateEl.textContent = 'Ready';
+        };
+      });
+    }
+
+    const stopPadBtn = $('#stopPad');
+    if (stopPadBtn && stopPadBtn.dataset.bound !== '1') {
+      stopPadBtn.dataset.bound = '1';
+      stopPadBtn.addEventListener('click', stopPadPlayback);
+    }
+
+    for (const n of [...activeChannelIds, 5]) {
+      const faderInput = $(`.channel-fader[data-channel="${n}"]`);
+      if (faderInput) setFader(n, faderInput.value);
+    }
+    
   }
 
-  for (const n of [...activeChannelIds, 5]) {
-    const faderInput = $(`.channel-fader[data-channel="${n}"]`);
-    if (faderInput) {
-      setFader(n, faderInput.value);
-    }
-  }
-  $$('.channel-strip[data-channel] [data-pan], [data-pan]').forEach(input => updatePan(input));
+  function triggerAutoStartAudio() {
+  bindAllDomEvents();
+  initBrowserControls();
+  pushAudioSettingsToNativeAndController();
+  applyAudioModesFromController();
+  ch12Module.syncUiOnly();
+  updateEngine();
+}
 
-  // --------------------------------------------------
-  // VISIBILITY & CLEANUP
-  // --------------------------------------------------
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', triggerAutoStartAudio, { once: true });
+} else {
+  triggerAutoStartAudio();
+}
+
+document.addEventListener('pointerdown', resumeContextIfSuspended, { passive: true });
+document.addEventListener('touchstart', resumeContextIfSuspended, { passive: true });
+
+navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+  if (usbState.directUsb) {
+    scheduleUsbSync(true);
+  } else {
+    syncAudioDialogUI();
+  }
+  if (document.visibilityState === 'visible' && mixerAutoResumeEnabled) {
+    window.refreshAudioOutputRoute?.().catch(() => {});
+  }
+});
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (context && context.state === 'suspended') {
         context.resume().then(flushPendingBrowserPcm).catch(() => {});
       }
-    } else if (keepBrowserAlive) {
-      callAndroidBridge('keepBrowserMediaAlive', true);
+      if (mixerAutoResumeEnabled) {
+        window.refreshAudioOutputRoute().catch(() => {});
+      }
+    } else if (keepBrowserAlive || mixerPageHidden) {
+      notifyAndroidKeepBrowserAlive(true);
     }
   });
 
@@ -4624,25 +4108,31 @@
     stopPadPlayback();
     window.stopBrowserPcm();
     disconnectUsbInterfaceGraph();
+    cleanupChannelOscillators();
 
     if (padUrl) {
       URL.revokeObjectURL(padUrl);
       padUrl = null;
     }
 
-    for (const ch of micChannelIds) {
-      disconnectChannelMic(ch);
-    }
+    for (const ch of micChannelIds) disconnectChannelMic(ch);
 
     if (playerUrl) {
       URL.revokeObjectURL(playerUrl);
       playerUrl = null;
     }
 
-    if (context && context.state !== 'closed') {
-      context.close().catch(() => {});
-      context = null;
-    }
+    if (context && context.state !== 'closed') context.close().catch(() => {});
+
+    context = null;
+    masterGain = null;
+    browserInputGain = null;
+    masterSplitter = null;
+    masterL = null;
+    masterR = null;
+    playerSource = null;
+    playerBoundEl = null;
+    channels.clear();
   });
 
   function getAudioDiagnostics() {
@@ -4654,17 +4144,10 @@
 
     const burstFrames = usbState.bufferSamples || 128;
     const effectiveJitterSec = computeEffectiveJitterSec();
-
-    const bufferFrames = Math.max(
-      burstFrames,
-      Math.round(effectiveJitterSec * sampleRate)
-    );
+    const bufferFrames = Math.max(burstFrames, Math.round(effectiveJitterSec * sampleRate));
     const bufferMs = ((bufferFrames / sampleRate) * 1000).toFixed(1);
     const baseLatMs = ((ctx?.baseLatency || 0) * 1000).toFixed(2);
-    const totalLatMs = Math.max(
-      2,
-      Math.round((burstFrames / sampleRate) * 1000 * 2 + (ctx?.baseLatency || 0) * 1000)
-    );
+    const totalLatMs = Math.max(2, Math.round((burstFrames / sampleRate) * 1000 * 2 + (ctx?.baseLatency || 0) * 1000));
 
     const chLevelPct = n => {
       const fader = $(`.channel-fader[data-channel="${n}"]`);
@@ -4692,6 +4175,92 @@
     };
   }
 
+  window.__sigitalllCore = {
+    $,
+    $$,
+    channels,
+    activeChannelIds,
+    micChannelIds,
+    defaults,
+    notify,
+    setPressed: (btn, isActive) => {
+      if (!btn) return;
+      const active = Boolean(isActive);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    },
+    setFader,
+    initCapOnlyFaders,
+    masterOutputGain,
+    ensurePlayerConnected,
+    applyEffect,
+    startAudio,
+    browserLevelFromChannel3,
+    setChannel3State: (ch3Level, browserGain, notifyNative = true) => {
+      const fader = $('.channel-fader[data-channel="3"]');
+      if (fader) fader.value = String(ch3Level);
+      if (typeof window.setBrowserSourceLevel === 'function' && browserGain !== undefined) {
+        window.setBrowserSourceLevel(browserGain);
+      }
+      applyLevel(3, ch3Level, notifyNative);
+    },
+    applyLevel,
+    refreshChannelGains,
+    disconnectChannelMic,
+    connectMic,
+    updatePan,
+    timeText,
+    stopPlayer,
+    stopPadPlayback,
+    autoEnableChannels1And2: (enableMic = false) => ch12Module.autoEnable(enableMic),
+    getContext: () => context,
+    getPlayer: () => player,
+    getPlayerUrl: () => playerUrl,
+    setPlayerUrl: url => {
+      playerUrl = url;
+    },
+    getPadUrl: () => padUrl,
+    setPadUrl: url => {
+      padUrl = url;
+    },
+    getPadBuffer: () => padBuffer,
+    setPadBuffer: buf => {
+      padBuffer = buf;
+    },
+    getPadActiveSource: () => padActiveSource,
+    setPadActiveSource: src => {
+      padActiveSource = src;
+    },
+    getPadRafId: () => padRafId,
+    setPadRafId: id => {
+      padRafId = id;
+    },
+    setCurrentDuckDepth: val => {
+      currentDuckDepth = Number(val) || 0;
+    },
+    getMixerAutoResumeEnabled: () => mixerAutoResumeEnabled,
+    getAudioDiagnostics,
+    hooks: {
+      isMixerHiddenState: () => mixerPageHidden,
+      setMixerHiddenState,
+      applyMixerVisibilityState,
+      syncShortcutPanelState,
+      resetShortcutKeyOffset: () => {
+        shortcutKeyOffset = 0;
+        updateKeyResetLabel();
+      },
+      syncGuestPowerButtons: (ch = 11) => {
+        const connected = Boolean(channels.get(ch)?.sources?.some(item => item.kind === 'mic'));
+        setGuestPowerButtonState(ch, connected);
+      },
+      syncAudioDialogUI,
+      wireUsbSplitterToChannels,
+      getUsbState: () => usbState,
+      disconnectUsbInterfaceGraph,
+      closeBottomLabelEditor
+    }
+  };
+
   window.__sigitalllPadCore = {
     getContext: () => context,
     getBrowserInputGain: () => browserInputGain,
@@ -4712,7 +4281,7 @@
     channelRoutes,
     applyAudioSettings,
     applyAudioModesFromController,
-    getAudioDiagnostics,
-    notifyAndroidSplitBrowserState
+    getAudioDiagnostics
   };
+
 })();
