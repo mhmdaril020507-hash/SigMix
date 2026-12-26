@@ -10,6 +10,29 @@
 
   if (!padPanel || !padGrid) return;
 
+  function ensurePadDockActiveStyle() {
+    if (document.getElementById("sigitalllPadDockStyle")) return;
+    const style = document.createElement("style");
+    style.id = "sigitalllPadDockStyle";
+    style.textContent = `
+      [data-dock-tab="pad"].pad-dock-active,
+      [data-dock-tab="pad"].pad-dock-active * {
+        color: #ffffff !important;
+      }
+      [data-dock-tab="pad"].pad-dock-active {
+        background: #3a86ff !important;
+        border-color: #5ea0ff !important;
+        box-shadow: 0 0 12px rgba(58, 134, 255, 0.55) !important;
+      }
+      [data-dock-tab="pad"]:not(.pad-dock-active) {
+        background: transparent;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  ensurePadDockActiveStyle();
+
   const padSlotFileInput = document.createElement("input");
   padSlotFileInput.type = "file";
   padSlotFileInput.accept = "audio/*";
@@ -82,9 +105,9 @@
   let dragGhostEl = null;
   let activeDragState = null;
 
-function getMixerCore() {
-  return window.__sigitalllPadCore || window.__sigitalllCore || null;
-}
+  function getMixerCore() {
+    return window.__sigitalllPadCore || window.__sigitalllCore || null;
+  }
 
   function getCoreChannel6Input() {
     const core = getMixerCore();
@@ -308,24 +331,26 @@ function getMixerCore() {
     return Math.pow(10, (over * 10) / 20);
   }
 
-function updateOutputBusGain() {
-  if (!masterBusGain || !audioCtx) return;
-  const targetGain = routedToCoreCh6 ?
-    1 :
-    (isChannel6Audible() ? faderToLinearGain(faderPercent) : 0);
-  masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
-}
-function updateChannel6Pan() {
-  if (!channelPanner || !audioCtx) return;
-  if (routedToCoreCh6) {
-    channelPanner.pan.setTargetAtTime(0, audioCtx.currentTime, 0.015);
-    return;
+  function updateOutputBusGain() {
+    if (!masterBusGain || !audioCtx) return;
+    const targetGain = routedToCoreCh6
+      ? 1
+      : (isChannel6Audible() ? faderToLinearGain(faderPercent) : 0);
+    masterBusGain.gain.setTargetAtTime(targetGain, audioCtx.currentTime, 0.015);
   }
-  const panInput = document.querySelector('input[data-pan="6"]');
-  if (!panInput) return;
-  const panVal = Math.max(-1, Math.min(1, (parseFloat(panInput.value) || 0) / 100));
-  channelPanner.pan.setTargetAtTime(panVal, audioCtx.currentTime, 0.015);
-}
+
+  function updateChannel6Pan() {
+    if (!channelPanner || !audioCtx) return;
+    if (routedToCoreCh6) {
+      channelPanner.pan.setTargetAtTime(0, audioCtx.currentTime, 0.015);
+      return;
+    }
+    const panInput = document.querySelector('input[data-pan="6"]');
+    if (!panInput) return;
+    const panVal = Math.max(-1, Math.min(1, (parseFloat(panInput.value) || 0) / 100));
+    channelPanner.pan.setTargetAtTime(panVal, audioCtx.currentTime, 0.015);
+  }
+
   function startMeterLoop() {
     if (meterRafId) return;
     lastMeterTick = performance.now();
@@ -336,9 +361,9 @@ function updateChannel6Pan() {
       const dtSec = Math.max(0.001, Math.min(0.05, (now - lastMeterTick) / 1000));
       lastMeterTick = now;
       if (routedToCoreCh6) {
-  meterRafId = requestAnimationFrame(tick);
-  return;
-}
+        meterRafId = requestAnimationFrame(tick);
+        return;
+      }
 
       let targetPct = 0;
 
@@ -983,7 +1008,7 @@ function updateChannel6Pan() {
       const clamped = Math.max(0, Math.min(100, parseFloat(pct) || 0));
       faderPercent = clamped;
       if (audioCtx) ensureAudioGraph();
-updateOutputBusGain();
+      updateOutputBusGain();
 
       if (padMasterVol && source !== "panel") {
         padMasterVol.value = String(clamped);
@@ -1030,14 +1055,33 @@ updateOutputBusGain();
     });
   }
 
+  function isPadPanelOpen() {
+    return (
+      !padPanel.hidden &&
+      padPanel.classList.contains("is-open") &&
+      padPanel.getAttribute("aria-hidden") === "false"
+    );
+  }
+
+  function syncPadBarState(isOpen) {
+    document.querySelectorAll('[data-dock-tab="pad"]').forEach((btn) => {
+      btn.classList.toggle("pad-dock-active", isOpen);
+      btn.classList.toggle("active", isOpen);
+      btn.setAttribute("aria-pressed", String(isOpen));
+    });
+  }
+
   function openPadPanel() {
     const echoPanel = document.getElementById("echoDetailPanel");
     if (echoPanel && echoPanel.classList.contains("is-open")) {
       echoPanel.classList.remove("is-open");
       echoPanel.setAttribute("aria-hidden", "true");
+      echoPanel.hidden = true;
     }
+    padPanel.hidden = false;
     padPanel.classList.add("is-open");
     padPanel.setAttribute("aria-hidden", "false");
+    syncPadBarState(true);
     ensureAudioGraph();
     renderPads();
   }
@@ -1046,16 +1090,41 @@ updateOutputBusGain();
     hideContextMenu();
     padPanel.classList.remove("is-open");
     padPanel.setAttribute("aria-hidden", "true");
+    padPanel.hidden = true;
+    syncPadBarState(false);
   }
 
-  document.querySelectorAll('[data-dock-tab="pad"]').forEach(btn => {
-    btn.addEventListener("click", openPadPanel);
+  function togglePadPanel(e) {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    }
+    if (isPadPanelOpen()) {
+      closePadPanel();
+    } else {
+      openPadPanel();
+    }
+  }
+
+  document.querySelectorAll('[data-dock-tab="pad"]').forEach((btn) => {
+    btn.addEventListener("click", togglePadPanel, true);
+  });
+
+  document.querySelectorAll("[data-dock-tab]:not([data-dock-tab='pad'])").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (isPadPanelOpen()) {
+        closePadPanel();
+      } else {
+        syncPadBarState(false);
+      }
+    });
   });
 
   const ch6TitleCard = document.querySelector('.channel-strip[data-channel="6"] .card-title-only');
   if (ch6TitleCard) {
     ch6TitleCard.style.cursor = "pointer";
-    ch6TitleCard.addEventListener("click", openPadPanel);
+    ch6TitleCard.addEventListener("click", togglePadPanel);
   }
 
   if (padCloseBtn) padCloseBtn.addEventListener("click", closePadPanel);
@@ -1074,7 +1143,7 @@ updateOutputBusGain();
     });
   }
 
-  document.querySelectorAll(".pad-bank-btn").forEach(btn => {
+  document.querySelectorAll(".pad-bank-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       hideContextMenu();
       currentBank = btn.dataset.bank || "A";
@@ -1125,9 +1194,8 @@ updateOutputBusGain();
     padHintText.textContent = "Ketuk pad · Tahan sebentar untuk ganti/hapus · Tahan & geser untuk pindah";
   }
 
+  syncPadBarState(false);
   bindChannel6Controls();
   renderPads();
   startMeterLoop();
-  
-  
 })();
