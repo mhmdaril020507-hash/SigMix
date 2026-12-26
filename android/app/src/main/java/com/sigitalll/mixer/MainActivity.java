@@ -36,6 +36,7 @@ import android.widget.LinearLayout;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -56,8 +57,13 @@ public class MainActivity extends BridgeActivity {
     private static final String PREFS_NAME = "sigitalll_native_prefs";
     private static final String KEY_CANCELED_USB = "canceled_usb_devices";
     private static final String DEFAULT_BROWSER_URL = "https://m.youtube.com";
+
     private static final int REQ_AUDIO_PERMISSION = 1001;
     private static final int REQ_NOTIF_PERMISSION = 1002;
+
+    private static final float MIN_MIXER_RATIO = 0.25f;
+    private static final float MAX_MIXER_RATIO = 0.75f;
+    private static final float DEFAULT_MIXER_RATIO = 0.52f;
 
     private LinearLayout splitVerticalRoot;
     private FrameLayout browserContainer;
@@ -69,15 +75,20 @@ public class MainActivity extends BridgeActivity {
     private boolean mixerVisibleInWeb = true;
     private boolean browserOpen = true;
     private boolean keepBrowserMediaAlive = false;
-    private float mixerHeightRatio = 0.52f;
+    private float mixerHeightRatio = DEFAULT_MIXER_RATIO;
     private int bottomBarHeightPx = 0;
 
     private String lastDetectedUsbKey = "";
+    @Nullable
     private PermissionRequest pendingWebPermissionRequest;
 
+    @Nullable
     private AudioManager audioManager;
+    @Nullable
     private AudioFocusRequest audioFocusRequest;
+    @Nullable
     private AudioDeviceCallback audioDeviceCallback;
+    @Nullable
     private BroadcastReceiver mediaStoppedReceiver;
     private boolean mediaStoppedReceiverRegistered = false;
 
@@ -85,182 +96,25 @@ public class MainActivity extends BridgeActivity {
     private final MixerBridge mixerBridge = new MixerBridge();
     private final BrowserCaptureBridge browserCaptureBridge = new BrowserCaptureBridge();
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        ensureNotificationPermissionIfNeeded();
         setupAudioSystem();
         setupBackNavigation();
         registerMediaStoppedReceiver();
-        ensureNotificationPermissionIfNeeded();
+        startCaptureServiceSafe();
+        setupSplitLayout();
+    }
 
+    private void startCaptureServiceSafe() {
         try {
             ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
         } catch (Exception e) {
             Log.e(TAG, "Gagal start MediaCaptureService", e);
-        }
-
-        try {
-            ViewGroup contentRoot = findViewById(android.R.id.content);
-            if (contentRoot == null || contentRoot.getChildCount() == 0) {
-                return;
-            }
-
-            View originalCapRoot = contentRoot.getChildAt(0);
-            ViewGroup.LayoutParams existingParams = originalCapRoot.getLayoutParams();
-            ViewGroup oldParent = (ViewGroup) originalCapRoot.getParent();
-            if (oldParent != null) {
-                oldParent.removeView(originalCapRoot);
-            }
-
-            splitVerticalRoot = new LinearLayout(this);
-            splitVerticalRoot.setOrientation(LinearLayout.VERTICAL);
-            splitVerticalRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
-
-            // 1. AREA BROWSER DI ATAS
-            browserContainer = new FrameLayout(this);
-            browserContainer.setBackgroundColor(Color.parseColor("#111419"));
-            LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-            );
-            splitVerticalRoot.addView(browserContainer, browserParams);
-
-            browserWebView = new WebView(this);
-            browserWebView.setBackgroundColor(Color.parseColor("#111419"));
-            WebSettings bSettings = browserWebView.getSettings();
-            bSettings.setJavaScriptEnabled(true);
-            bSettings.setDomStorageEnabled(true);
-            bSettings.setMediaPlaybackRequiresUserGesture(false);
-            bSettings.setLoadWithOverviewMode(true);
-            bSettings.setUseWideViewPort(true);
-            browserWebView.addJavascriptInterface(browserCaptureBridge, "BrowserCaptureBridge");
-
-            browserWebView.setWebChromeClient(new WebChromeClient() {
-                @Override
-                public void onProgressChanged(WebView view, int newProgress) {
-                    super.onProgressChanged(view, newProgress);
-                    if (view != null && newProgress >= 10) {
-                        injectMediaHook(view);
-                    }
-                }
-
-                @Override
-                public void onPermissionRequest(final PermissionRequest request) {
-                    if (request == null) return;
-                    runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
-                }
-
-                @Override
-                public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
-                    if (consoleMessage != null) {
-                        Log.d(TAG, "BrowserWebView [" + consoleMessage.messageLevel() + "]: "
-                            + consoleMessage.message() + " (" + consoleMessage.sourceId()
-                            + ":" + consoleMessage.lineNumber() + ")");
-                    }
-                    return super.onConsoleMessage(consoleMessage);
-                }
-            });
-
-            browserWebView.setWebViewClient(new WebViewClient() {
-                @Override
-                public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                    if (request == null || request.getUrl() == null) return false;
-                    String scheme = request.getUrl().getScheme();
-                    return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
-                }
-
-                @Override
-                public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                    super.onPageStarted(view, url, favicon);
-                    if (view != null) {
-                        view.evaluateJavascript("window.__sigitalllMediaHooked=false;", null);
-                        injectMediaHook(view);
-                    }
-                }
-
-                @Override
-                public void onPageFinished(WebView view, String url) {
-                    super.onPageFinished(view, url);
-                    injectMediaHook(view);
-                }
-            });
-            browserContainer.addView(browserWebView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-
-            // 2. AREA MIXER DI BAWAH
-            mainWebViewContainer = new FrameLayout(this);
-            mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
-            mainWebViewContainer.addView(originalCapRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-
-            LinearLayout.LayoutParams mixerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                0f
-            );
-            splitVerticalRoot.addView(mainWebViewContainer, mixerParams);
-
-            // 3. BATAS BAR PALING BAWAH (INSET / BOTTOM BAR)
-            bottomBarSpacer = new View(this);
-            bottomBarSpacer.setBackgroundColor(Color.parseColor("#0d0f12"));
-            splitVerticalRoot.addView(bottomBarSpacer, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0
-            ));
-
-            if (existingParams != null) {
-                contentRoot.addView(splitVerticalRoot, existingParams);
-            } else {
-                contentRoot.addView(splitVerticalRoot, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                ));
-            }
-
-            ViewCompat.setOnApplyWindowInsetsListener(splitVerticalRoot, (v, insets) -> {
-                Insets navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
-                Insets statusBars = insets.getInsets(WindowInsetsCompat.Type.statusBars());
-                bottomBarHeightPx = Math.max(0, navBars.bottom);
-                v.setPadding(0, statusBars.top, 0, 0);
-                applyVerticalSplitLayout();
-                return insets;
-            });
-
-            splitVerticalRoot.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
-                if ((bottom - top) != (oldBottom - oldTop)) {
-                    applyVerticalSplitLayout();
-                }
-            });
-
-            splitVerticalRoot.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                try {
-                    if (browserWebView != null && browserWebView.getUrl() == null) {
-                        browserWebView.loadUrl(DEFAULT_BROWSER_URL);
-                    }
-                    applyVerticalSplitLayout();
-
-                    WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
-                    if (capWebView != null) {
-                        capWebView.setBackgroundColor(Color.TRANSPARENT);
-                        capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
-                    }
-                    notifyNativeUsbDevicesChanged();
-                } catch (Exception e) {
-                    Log.e(TAG, "Gagal init WebView tertunda", e);
-                }
-            });
-        } catch (Exception e) {
-            Log.e(TAG, "Gagal inisialisasi MainActivity", e);
         }
     }
 
@@ -269,9 +123,9 @@ public class MainActivity extends BridgeActivity {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(
-                    this,
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                    REQ_NOTIF_PERMISSION
+                        this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        REQ_NOTIF_PERMISSION
                 );
             }
         }
@@ -299,12 +153,187 @@ public class MainActivity extends BridgeActivity {
         if (!mediaStoppedReceiverRegistered || mediaStoppedReceiver == null) return;
         try {
             unregisterReceiver(mediaStoppedReceiver);
-        } catch (Exception ignored) {}
+        } catch (IllegalArgumentException ignored) {
+            // Sudah tidak terdaftar
+        }
         mediaStoppedReceiver = null;
         mediaStoppedReceiverRegistered = false;
     }
 
-    private void handleWebAudioPermissionRequest(final PermissionRequest request) {
+    @SuppressLint("SetJavaScriptEnabled")
+    private void setupSplitLayout() {
+        try {
+            ViewGroup contentRoot = findViewById(android.R.id.content);
+            if (contentRoot == null || contentRoot.getChildCount() == 0) {
+                return;
+            }
+
+            View originalCapRoot = contentRoot.getChildAt(0);
+            ViewGroup.LayoutParams existingParams = originalCapRoot.getLayoutParams();
+            ViewGroup oldParent = (ViewGroup) originalCapRoot.getParent();
+            if (oldParent != null) {
+                oldParent.removeView(originalCapRoot);
+            }
+
+            splitVerticalRoot = new LinearLayout(this);
+            splitVerticalRoot.setOrientation(LinearLayout.VERTICAL);
+            splitVerticalRoot.setBackgroundColor(Color.parseColor("#0d0f12"));
+
+            browserContainer = new FrameLayout(this);
+            browserContainer.setBackgroundColor(Color.parseColor("#111419"));
+            browserWebView = createBrowserWebView();
+            browserContainer.addView(
+                    browserWebView,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+            );
+
+            splitVerticalRoot.addView(
+                    browserContainer,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            );
+
+            mainWebViewContainer = new FrameLayout(this);
+            mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
+            mainWebViewContainer.addView(
+                    originalCapRoot,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+            );
+
+            splitVerticalRoot.addView(
+                    mainWebViewContainer,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0f)
+            );
+
+            bottomBarSpacer = new View(this);
+            bottomBarSpacer.setBackgroundColor(Color.parseColor("#0d0f12"));
+            splitVerticalRoot.addView(
+                    bottomBarSpacer,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)
+            );
+
+            if (existingParams != null) {
+                contentRoot.addView(splitVerticalRoot, existingParams);
+            } else {
+                contentRoot.addView(
+                        splitVerticalRoot,
+                        new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                );
+            }
+
+            ViewCompat.setOnApplyWindowInsetsListener(splitVerticalRoot, (v, insets) -> {
+                Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+                Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+                int topInset = Math.max(systemBars.top, cutout.top);
+                bottomBarHeightPx = Math.max(0, Math.max(systemBars.bottom, cutout.bottom));
+                v.setPadding(0, topInset, 0, 0);
+                applyVerticalSplitLayout();
+                return insets;
+            });
+
+            splitVerticalRoot.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if ((bottom - top) != (oldBottom - oldTop)) {
+                    applyVerticalSplitLayout();
+                }
+            });
+
+            splitVerticalRoot.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (browserWebView != null && browserWebView.getUrl() == null) {
+                    browserWebView.loadUrl(DEFAULT_BROWSER_URL);
+                }
+                applyVerticalSplitLayout();
+
+                WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+                if (capWebView != null) {
+                    capWebView.setBackgroundColor(Color.TRANSPARENT);
+                    capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
+                }
+                notifyNativeUsbDevicesChanged();
+            });
+        } catch (Exception e) {
+            Log.e(TAG, "Gagal inisialisasi split layout", e);
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private WebView createBrowserWebView() {
+        WebView webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#111419"));
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setLoadWithOverviewMode(true);
+        settings.setUseWideViewPort(true);
+
+        webView.addJavascriptInterface(browserCaptureBridge, "BrowserCaptureBridge");
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                super.onProgressChanged(view, newProgress);
+                if (view != null && newProgress >= 15) {
+                    injectMediaHook(view);
+                }
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                if (request == null) return;
+                runOnUiThreadSafe(() -> handleWebAudioPermissionRequest(request));
+            }
+
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+                if (consoleMessage != null) {
+                    Log.d(
+                            TAG,
+                            "BrowserWebView [" + consoleMessage.messageLevel() + "]: "
+                                    + consoleMessage.message()
+                    );
+                }
+                return super.onConsoleMessage(consoleMessage);
+            }
+        });
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (request == null || request.getUrl() == null) return false;
+                String scheme = request.getUrl().getScheme();
+                return !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme));
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (view != null) {
+                    view.evaluateJavascript("window.__sigitalllMediaHooked=false;", null);
+                    injectMediaHook(view);
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                injectMediaHook(view);
+            }
+        });
+
+        return webView;
+    }
+
+    private void handleWebAudioPermissionRequest(@NonNull final PermissionRequest request) {
         String[] requested = request.getResources();
         boolean needsAudio = false;
         if (requested != null) {
@@ -323,7 +352,7 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
-        if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED) {
             try {
                 request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
@@ -334,198 +363,182 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void injectMediaHook(WebView targetView) {
-        if (targetView == null) return;
-        String js = "(function(){" +
-            "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
-            "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
-            "let ctx=null,processor=null,silentGain=null;" +
-            "const connected=new WeakSet();" +
-            "const observedDocs=new WeakSet();" +
-            "const TARGET_FRAMES=4096;" +
-            "const ring=new Float32Array(TARGET_FRAMES);" +
-            "let ringIdx=0;" +
-            "function forceSilenceDirect(el){" +
-                "if(!el)return;" +
-                "try{" +
-                    "if(!el.muted)el.muted=true;" +
-                    "el.defaultMuted=true;" +
-                    "if(el.volume!==0)el.volume=0;" +
-                    "if(el.audioTracks&&el.audioTracks.length){" +
-                        "for(let t=0;t<el.audioTracks.length;t++){" +
-                            "el.audioTracks[t].enabled=false;" +
-                        "}" +
-                    "}" +
-                "}catch(err){" +
-                    "console.warn('forceSilenceDirect error:',err&&err.name?err.name:err);" +
+    private void injectMediaHook(@Nullable WebView targetView) {
+        if (targetView == null || isFinishing() || isDestroyed()) return;
+        targetView.evaluateJavascript(buildMediaHookScript(), null);
+    }
+
+    private String buildMediaHookScript() {
+        return "(function(){" +
+                "if(window.__sigitalllMediaHooked)return;window.__sigitalllMediaHooked=true;" +
+                "const AudioCtx=window.AudioContext||window.webkitAudioContext;" +
+                "let ctx=null,processor=null,silentGain=null;" +
+                "const connected=new WeakSet();" +
+                "const observedDocs=new WeakSet();" +
+                "const TARGET_FRAMES=4096;" +
+                "const ring=new Float32Array(TARGET_FRAMES);" +
+                "let ringIdx=0;" +
+                "function forceSilenceDirect(el){" +
+                "  if(!el)return;" +
+                "  try{" +
+                "    if(!el.muted)el.muted=true;" +
+                "    el.defaultMuted=true;" +
+                "    if(el.volume!==0)el.volume=0;" +
+                "    if(el.audioTracks&&el.audioTracks.length){" +
+                "      for(let t=0;t<el.audioTracks.length;t++){el.audioTracks[t].enabled=false;}" +
+                "    }" +
+                "  }catch(_){}" +
                 "}" +
-            "}" +
-            "function lockMediaVolumeProps(){" +
-                "try{" +
-                    "const proto=window.HTMLMediaElement&&HTMLMediaElement.prototype;" +
-                    "if(!proto||proto.__sigPropsLocked)return;proto.__sigPropsLocked=true;" +
-                    "const volDesc=Object.getOwnPropertyDescriptor(proto,'volume');" +
-                    "if(volDesc&&volDesc.set){" +
-                        "Object.defineProperty(proto,'volume',{" +
-                            "get:function(){return 0;}," +
-                            "set:function(_v){try{volDesc.set.call(this,0);}catch(_){}}," +
-                            "configurable:true" +
-                        "});" +
-                    "}" +
-                    "const mutedDesc=Object.getOwnPropertyDescriptor(proto,'muted');" +
-                    "if(mutedDesc&&mutedDesc.set){" +
-                        "Object.defineProperty(proto,'muted',{" +
-                            "get:function(){return true;}," +
-                            "set:function(_m){try{mutedDesc.set.call(this,true);}catch(_){}}," +
-                            "configurable:true" +
-                        "});" +
-                    "}" +
-                "}catch(err){" +
-                    "console.warn('lockMediaVolumeProps error:',err&&err.name?err.name:err);" +
+                "function lockMediaVolumeProps(){" +
+                "  try{" +
+                "    const proto=window.HTMLMediaElement&&HTMLMediaElement.prototype;" +
+                "    if(!proto||proto.__sigPropsLocked)return;proto.__sigPropsLocked=true;" +
+                "    const volDesc=Object.getOwnPropertyDescriptor(proto,'volume');" +
+                "    if(volDesc&&volDesc.set){" +
+                "      Object.defineProperty(proto,'volume',{" +
+                "        get:function(){return 0;}," +
+                "        set:function(_v){try{volDesc.set.call(this,0);}catch(_){}}," +
+                "        configurable:true" +
+                "      });" +
+                "    }" +
+                "    const mutedDesc=Object.getOwnPropertyDescriptor(proto,'muted');" +
+                "    if(mutedDesc&&mutedDesc.set){" +
+                "      Object.defineProperty(proto,'muted',{" +
+                "        get:function(){return true;}," +
+                "        set:function(_m){try{mutedDesc.set.call(this,true);}catch(_){}}," +
+                "        configurable:true" +
+                "      });" +
+                "    }" +
+                "  }catch(_){}" +
                 "}" +
-            "}" +
-            "function collectAllDocuments(rootDoc,out){" +
-                "if(!rootDoc||out.indexOf(rootDoc)!==-1)return;" +
-                "out.push(rootDoc);" +
-                "const frames=rootDoc.querySelectorAll('iframe');" +
-                "for(let i=0;i<frames.length;i++){" +
-                    "try{" +
-                        "const fDoc=frames[i].contentDocument||(frames[i].contentWindow&&frames[i].contentWindow.document);" +
-                        "if(fDoc)collectAllDocuments(fDoc,out);" +
-                    "}catch(err){" +
-                        "console.warn('collectAllDocuments iframe error:',err&&err.name?err.name:err);" +
-                    "}" +
+                "function collectAllDocuments(rootDoc,out){" +
+                "  if(!rootDoc||out.indexOf(rootDoc)!==-1)return;" +
+                "  out.push(rootDoc);" +
+                "  const frames=rootDoc.querySelectorAll('iframe');" +
+                "  for(let i=0;i<frames.length;i++){" +
+                "    try{" +
+                "      const fDoc=frames[i].contentDocument||(frames[i].contentWindow&&frames[i].contentWindow.document);" +
+                "      if(fDoc)collectAllDocuments(fDoc,out);" +
+                "    }catch(_){}" +
+                "  }" +
                 "}" +
-            "}" +
-            "function enforceSilenceAll(){" +
-                "const docs=[];" +
-                "collectAllDocuments(document,docs);" +
-                "for(let d=0;d<docs.length;d++){" +
-                    "docs[d].querySelectorAll('audio,video').forEach(forceSilenceDirect);" +
+                "function enforceSilenceAll(){" +
+                "  const docs=[];collectAllDocuments(document,docs);" +
+                "  for(let d=0;d<docs.length;d++){" +
+                "    docs[d].querySelectorAll('audio,video').forEach(forceSilenceDirect);" +
+                "  }" +
                 "}" +
-            "}" +
-            "function ensureCtx(){" +
-                "if(!AudioCtx)return null;" +
-                "if(!ctx||ctx.state==='closed')ctx=new AudioCtx();" +
-                "if(ctx.state==='suspended')ctx.resume().catch(err=>console.warn('resume ctx error:',err));" +
-                "return ctx;" +
-            "}" +
-            "function toBase64Int16(f32){" +
-                "const out=new Int16Array(f32.length);" +
-                "for(let i=0;i<f32.length;i++){" +
-                    "const s=Math.max(-1,Math.min(1,f32[i]));" +
-                    "out[i]=s<0?s*0x8000:s*0x7fff;" +
+                "function ensureCtx(){" +
+                "  if(!AudioCtx)return null;" +
+                "  if(!ctx||ctx.state==='closed')ctx=new AudioCtx();" +
+                "  if(ctx.state==='suspended')ctx.resume().catch(function(){});" +
+                "  return ctx;" +
                 "}" +
-                "const bytes=new Uint8Array(out.buffer);" +
-                "let bin='';" +
-                "for(let i=0;i<bytes.length;i+=0x8000){" +
-                    "bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));" +
+                "function toBase64Int16(f32){" +
+                "  const out=new Int16Array(f32.length);" +
+                "  for(let i=0;i<f32.length;i++){" +
+                "    const s=Math.max(-1,Math.min(1,f32[i]));" +
+                "    out[i]=s<0?s*0x8000:s*0x7fff;" +
+                "  }" +
+                "  const bytes=new Uint8Array(out.buffer);" +
+                "  let bin='';" +
+                "  for(let i=0;i<bytes.length;i+=0x8000){" +
+                "    bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));" +
+                "  }" +
+                "  return btoa(bin);" +
                 "}" +
-                "return btoa(bin);" +
-            "}" +
-            "function ensureProcessor(ac){" +
-                "if(!ac)return null;" +
-                "if(processor)return processor;" +
-                "processor=ac.createScriptProcessor(2048,1,1);" +
-                "silentGain=ac.createGain();" +
-                "silentGain.gain.value=0;" +
-                "processor.onaudioprocess=(ev)=>{" +
-                    "try{" +
-                        "const ch0=ev.inputBuffer.getChannelData(0);" +
-                        "for(let i=0;i<ch0.length;i++){" +
-                            "ring[ringIdx++]=ch0[i];" +
-                            "if(ringIdx>=TARGET_FRAMES){" +
-                                "let peak=0;" +
-                                "for(let k=0;k<TARGET_FRAMES;k++){const a=Math.abs(ring[k]);if(a>peak)peak=a;}" +
-                                "if(peak>=1e-6&&window.BrowserCaptureBridge){" +
-                                    "window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ring),Math.round(ac.sampleRate),1);" +
-                                "}" +
-                                "ringIdx=0;" +
-                            "}" +
-                        "}" +
-                    "}catch(err){" +
-                        "console.warn('onaudioprocess error:',err&&err.name?err.name:err);" +
-                    "}" +
-                "};" +
-                "processor.connect(silentGain);" +
-                "silentGain.connect(ac.destination);" +
-                "return processor;" +
-            "}" +
-            "function bindSilenceEvents(el){" +
-                "if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
-                "['play','playing','canplay','timeupdate','volumechange','loadedmetadata'].forEach(evt=>{" +
-                    "el.addEventListener(evt,()=>{forceSilenceDirect(el);ensureCtx();},true);" +
+                "function ensureProcessor(ac){" +
+                "  if(!ac||processor)return processor;" +
+                "  processor=ac.createScriptProcessor(2048,1,1);" +
+                "  silentGain=ac.createGain();" +
+                "  silentGain.gain.value=0;" +
+                "  processor.onaudioprocess=function(ev){" +
+                "    try{" +
+                "      const ch0=ev.inputBuffer.getChannelData(0);" +
+                "      for(let i=0;i<ch0.length;i++){" +
+                "        ring[ringIdx++]=ch0[i];" +
+                "        if(ringIdx>=TARGET_FRAMES){" +
+                "          let peak=0;" +
+                "          for(let k=0;k<TARGET_FRAMES;k++){const a=Math.abs(ring[k]);if(a>peak)peak=a;}" +
+                "          if(peak>=1e-6&&window.BrowserCaptureBridge){" +
+                "            window.BrowserCaptureBridge.onPcmBase64(toBase64Int16(ring),Math.round(ac.sampleRate),1);" +
+                "          }" +
+                "          ringIdx=0;" +
+                "        }" +
+                "      }" +
+                "    }catch(_){}" +
+                "  };" +
+                "  processor.connect(silentGain);" +
+                "  silentGain.connect(ac.destination);" +
+                "  return processor;" +
+                "}" +
+                "function bindSilenceEvents(el){" +
+                "  if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
+                "  ['play','playing','canplay','timeupdate','volumechange','loadedmetadata'].forEach(function(evt){" +
+                "    el.addEventListener(evt,function(){forceSilenceDirect(el);ensureCtx();},true);" +
+                "  });" +
+                "  el.addEventListener('pause',function(){ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
+                "  el.addEventListener('ended',function(){ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
+                "}" +
+                "function attachMedia(el){" +
+                "  if(!el)return;" +
+                "  bindSilenceEvents(el);" +
+                "  forceSilenceDirect(el);" +
+                "  if(connected.has(el))return;" +
+                "  try{" +
+                "    const ac=ensureCtx();const proc=ensureProcessor(ac);" +
+                "    if(ac&&proc){" +
+                "      const src=ac.createMediaElementSource(el);" +
+                "      src.connect(proc);" +
+                "      connected.add(el);" +
+                "    }" +
+                "  }catch(_){forceSilenceDirect(el);}" +
+                "}" +
+                "function observeDocument(doc){" +
+                "  if(!doc||observedDocs.has(doc))return;" +
+                "  observedDocs.add(doc);" +
+                "  const target=doc.documentElement||doc.body;" +
+                "  if(!target)return;" +
+                "  new MutationObserver(function(muts){" +
+                "    for(const m of muts){" +
+                "      for(const n of m.addedNodes){" +
+                "        if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
+                "        else if(n.tagName==='IFRAME')scanMedia();" +
+                "        else if(n.querySelectorAll)n.querySelectorAll('audio,video,iframe').forEach(function(node){" +
+                "          if(node.tagName==='IFRAME')scanMedia();else attachMedia(node);" +
+                "        });" +
+                "      }" +
+                "    }" +
+                "  }).observe(target,{childList:true,subtree:true});" +
+                "}" +
+                "const origPlay=HTMLMediaElement.prototype.play;" +
+                "if(origPlay){" +
+                "  HTMLMediaElement.prototype.play=function(){" +
+                "    attachMedia(this);forceSilenceDirect(this);ensureCtx();" +
+                "    return origPlay.apply(this,arguments);" +
+                "  };" +
+                "}" +
+                "lockMediaVolumeProps();" +
+                "['pointerdown','touchstart','click','keydown'].forEach(function(evt){" +
+                "  document.addEventListener(evt,function(){ensureCtx();enforceSilenceAll();},true);" +
                 "});" +
-                "el.addEventListener('pause',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
-                "el.addEventListener('ended',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
-            "}" +
-            "function attachMedia(el){" +
-                "if(!el)return;" +
-                "bindSilenceEvents(el);" +
-                "forceSilenceDirect(el);" +
-                "if(connected.has(el))return;" +
-                "try{" +
-                    "const ac=ensureCtx();" +
-                    "const proc=ensureProcessor(ac);" +
-                    "if(ac&&proc){" +
-                        "const src=ac.createMediaElementSource(el);" +
-                        "src.connect(proc);" +
-                        "connected.add(el);" +
-                    "}" +
-                "}catch(err){" +
-                    "console.warn('attachMedia error:',err&&err.name?err.name:err,err&&err.message?err.message:'');" +
-                    "forceSilenceDirect(el);" +
+                "function scanMedia(){" +
+                "  const docs=[];collectAllDocuments(document,docs);" +
+                "  for(let d=0;d<docs.length;d++){" +
+                "    observeDocument(docs[d]);" +
+                "    docs[d].querySelectorAll('audio,video').forEach(attachMedia);" +
+                "  }" +
                 "}" +
-            "}" +
-            "function observeDocument(doc){" +
-                "if(!doc||observedDocs.has(doc))return;" +
-                "observedDocs.add(doc);" +
-                "const target=doc.documentElement||doc.body;" +
-                "if(!target)return;" +
-                "new MutationObserver((muts)=>{" +
-                    "for(const m of muts){" +
-                        "for(const n of m.addedNodes){" +
-                            "if(n.tagName==='AUDIO'||n.tagName==='VIDEO')attachMedia(n);" +
-                            "else if(n.tagName==='IFRAME')scanMedia();" +
-                            "else if(n.querySelectorAll)n.querySelectorAll('audio,video,iframe').forEach(node=>{" +
-                                "if(node.tagName==='IFRAME')scanMedia();else attachMedia(node);" +
-                            "});" +
-                        "}" +
-                    "}" +
-                "}).observe(target,{childList:true,subtree:true});" +
-            "}" +
-            "const origPlay=HTMLMediaElement.prototype.play;" +
-            "if(origPlay){" +
-                "HTMLMediaElement.prototype.play=function(){" +
-                    "attachMedia(this);" +
-                    "forceSilenceDirect(this);" +
-                    "ensureCtx();" +
-                    "return origPlay.apply(this,arguments);" +
-                "};" +
-            "}" +
-            "lockMediaVolumeProps();" +
-            "['pointerdown','touchstart','click','keydown'].forEach(evt=>{" +
-                "document.addEventListener(evt,()=>{ensureCtx();enforceSilenceAll();},true);" +
-            "});" +
-            "function scanMedia(){" +
-                "const docs=[];" +
-                "collectAllDocuments(document,docs);" +
-                "for(let d=0;d<docs.length;d++){" +
-                    "observeDocument(docs[d]);" +
-                    "docs[d].querySelectorAll('audio,video').forEach(attachMedia);" +
-                "}" +
-            "}" +
-            "scanMedia();" +
-            "setInterval(scanMedia,300);" +
-            "setInterval(enforceSilenceAll,150);" +
-        "})();";
-        targetView.evaluateJavascript(js, null);
+                "scanMedia();" +
+                "setInterval(scanMedia,1000);" +
+                "setInterval(enforceSilenceAll,500);" +
+                "})();";
     }
 
     private int getCalculatedMixerHeightPx() {
         int totalHeight = splitVerticalRoot != null && splitVerticalRoot.getHeight() > 0
-            ? splitVerticalRoot.getHeight()
-            : getResources().getDisplayMetrics().heightPixels;
+                ? splitVerticalRoot.getHeight()
+                : getResources().getDisplayMetrics().heightPixels;
         int paddingTop = splitVerticalRoot != null ? splitVerticalRoot.getPaddingTop() : 0;
         int usable = Math.max(240, totalHeight - paddingTop - bottomBarHeightPx);
         return Math.max(180, Math.round(usable * mixerHeightRatio));
@@ -596,7 +609,7 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void runOnUiThreadSafe(Runnable action) {
+    private void runOnUiThreadSafe(@Nullable Runnable action) {
         if (action == null || isFinishing() || isDestroyed()) return;
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action.run();
@@ -626,11 +639,15 @@ public class MainActivity extends BridgeActivity {
             browserWebView.onPause();
         }
         if (keepBrowserMediaAlive && bridge != null && bridge.getWebView() != null) {
-            evalMixerJs(
-                "if(typeof window.resumeAudioEngine==='function'){window.resumeAudioEngine();}" +
-                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}"
-            );
+            notifyMixerResumeAudioEngine();
         }
+    }
+
+    private void notifyMixerResumeAudioEngine() {
+        evalMixerJs(
+                "if(typeof window.resumeAudioEngine==='function'){window.resumeAudioEngine();}" +
+                        "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}"
+        );
     }
 
     private SharedPreferences getNativePrefs() {
@@ -642,14 +659,14 @@ public class MainActivity extends BridgeActivity {
         return stored != null ? new HashSet<>(stored) : new HashSet<>();
     }
 
-    private void markUsbDeviceCanceled(String deviceKey) {
+    private void markUsbDeviceCanceled(@Nullable String deviceKey) {
         if (deviceKey == null || deviceKey.trim().isEmpty()) return;
         Set<String> updated = getCanceledUsbSet();
         updated.add(deviceKey.trim().toLowerCase(Locale.US));
         getNativePrefs().edit().putStringSet(KEY_CANCELED_USB, updated).apply();
     }
 
-    private void clearUsbDeviceCanceled(String deviceKey) {
+    private void clearUsbDeviceCanceled(@Nullable String deviceKey) {
         if (deviceKey == null || deviceKey.trim().isEmpty()) return;
         Set<String> updated = getCanceledUsbSet();
         if (updated.remove(deviceKey.trim().toLowerCase(Locale.US))) {
@@ -657,11 +674,12 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private boolean isUsbDeviceCanceled(String deviceKey) {
+    private boolean isUsbDeviceCanceled(@Nullable String deviceKey) {
         if (deviceKey == null || deviceKey.trim().isEmpty()) return false;
         return getCanceledUsbSet().contains(deviceKey.trim().toLowerCase(Locale.US));
     }
 
+    @SuppressWarnings("deprecation")
     private void setupAudioSystem() {
         audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         if (audioManager == null) return;
@@ -677,10 +695,7 @@ public class MainActivity extends BridgeActivity {
                     .setWillPauseWhenDucked(false)
                     .setOnAudioFocusChangeListener(focusChange -> {
                         if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                            evalMixerJs(
-                                "if(typeof window.resumeAudioEngine==='function'){window.resumeAudioEngine();}" +
-                                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}"
-                            );
+                            notifyMixerResumeAudioEngine();
                         }
                     })
                     .build();
@@ -702,10 +717,7 @@ public class MainActivity extends BridgeActivity {
                 public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
                     if (removedDevices != null) {
                         for (AudioDeviceInfo dev : removedDevices) {
-                            int t = dev.getType();
-                            if (t == AudioDeviceInfo.TYPE_USB_DEVICE
-                                    || t == AudioDeviceInfo.TYPE_USB_ACCESSORY
-                                    || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_USB_HEADSET)) {
+                            if (isUsbAudioDevice(dev)) {
                                 clearUsbDeviceCanceled(buildUsbDeviceKey(dev));
                             }
                         }
@@ -719,7 +731,15 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private String buildUsbDeviceKey(AudioDeviceInfo dev) {
+    private boolean isUsbAudioDevice(@Nullable AudioDeviceInfo dev) {
+        if (dev == null) return false;
+        int t = dev.getType();
+        return t == AudioDeviceInfo.TYPE_USB_DEVICE
+                || t == AudioDeviceInfo.TYPE_USB_ACCESSORY
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_USB_HEADSET);
+    }
+
+    private String buildUsbDeviceKey(@Nullable AudioDeviceInfo dev) {
         if (dev == null) return "";
         CharSequence prod = dev.getProductName();
         String name = prod != null ? prod.toString().trim() : "";
@@ -732,7 +752,7 @@ public class MainActivity extends BridgeActivity {
         return name.isEmpty() ? ("usb_id_" + dev.getId()) : name;
     }
 
-    private int extractSampleRate(AudioDeviceInfo dev) {
+    private int extractSampleRate(@Nullable AudioDeviceInfo dev) {
         if (dev == null) return 48000;
         int[] rates = dev.getSampleRates();
         if (rates != null && rates.length > 0) {
@@ -754,32 +774,27 @@ public class MainActivity extends BridgeActivity {
         boolean hasWired = false;
 
         for (AudioDeviceInfo dev : inputs) {
-            int type = dev.getType();
-            if (type == AudioDeviceInfo.TYPE_USB_DEVICE
-                    || type == AudioDeviceInfo.TYPE_USB_ACCESSORY
-                    || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_USB_HEADSET)) {
+            if (isUsbAudioDevice(dev)) {
                 hasUsb = true;
                 usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB Audio Interface";
                 usbKey = buildUsbDeviceKey(dev);
                 sampleRate = extractSampleRate(dev);
                 break;
-            } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET) {
+            } else if (dev.getType() == AudioDeviceInfo.TYPE_WIRED_HEADSET) {
                 hasWired = true;
             }
         }
 
         if (!hasUsb) {
             for (AudioDeviceInfo dev : outputs) {
-                int type = dev.getType();
-                if (type == AudioDeviceInfo.TYPE_USB_DEVICE
-                        || type == AudioDeviceInfo.TYPE_USB_ACCESSORY
-                        || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && type == AudioDeviceInfo.TYPE_USB_HEADSET)) {
+                if (isUsbAudioDevice(dev)) {
                     hasUsb = true;
                     usbName = dev.getProductName() != null ? dev.getProductName().toString() : "USB DAC / Interface";
                     usbKey = buildUsbDeviceKey(dev);
                     sampleRate = extractSampleRate(dev);
                     break;
-                } else if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
+                } else if (dev.getType() == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || dev.getType() == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
                     hasWired = true;
                 }
             }
@@ -804,8 +819,8 @@ public class MainActivity extends BridgeActivity {
             info.put("sampleRate", sampleRate);
 
             evalMixerJs(
-                "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}" +
-                "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info.toString() + ");}"
+                    "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}" +
+                            "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info + ");}"
             );
         } catch (Exception e) {
             Log.e(TAG, "Gagal kirim status perangkat USB", e);
@@ -821,7 +836,7 @@ public class MainActivity extends BridgeActivity {
                     return;
                 }
                 setEnabled(false);
-                finish();
+                getOnBackPressedDispatcher().onBackPressed();
             }
         });
     }
@@ -830,9 +845,9 @@ public class MainActivity extends BridgeActivity {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(
-                this,
-                new String[]{Manifest.permission.RECORD_AUDIO},
-                REQ_AUDIO_PERMISSION
+                    this,
+                    new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQ_AUDIO_PERMISSION
             );
         }
     }
@@ -862,7 +877,7 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private void evalMixerJs(String script) {
+    private void evalMixerJs(@Nullable String script) {
         if (isFinishing() || isDestroyed() || script == null) return;
         runOnUiThreadSafe(() -> {
             WebView mixerWebView = bridge != null ? bridge.getWebView() : null;
@@ -876,9 +891,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void onPcmBase64(String base64Pcm, int sampleRate, int channels) {
             if (base64Pcm == null || base64Pcm.isEmpty()) return;
-            runOnUiThreadSafe(() ->
-                mixerBridge.forwardBrowserPcm(base64Pcm, sampleRate, channels)
-            );
+            runOnUiThreadSafe(() -> mixerBridge.forwardBrowserPcm(base64Pcm, sampleRate, channels));
         }
 
         @JavascriptInterface
@@ -902,7 +915,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setMixerHeightRatio(float ratio) {
             runOnUiThreadSafe(() -> {
-                mixerHeightRatio = Math.max(0.25f, Math.min(0.75f, ratio));
+                mixerHeightRatio = Math.max(MIN_MIXER_RATIO, Math.min(MAX_MIXER_RATIO, ratio));
                 applyVerticalSplitLayout();
             });
         }
@@ -945,8 +958,8 @@ public class MainActivity extends BridgeActivity {
         public void reportMediaEvent(String type) {
             final String safe = type == null ? "" : type.replaceAll("[^a-zA-Z0-9 _:-]", "");
             evalMixerJs(
-                "var n=document.getElementById('youtubeNote');" +
-                "if(n){n.textContent='EVT: '+" + JSONObject.quote(safe) + "+' '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
+                    "var n=document.getElementById('youtubeNote');" +
+                            "if(n){n.textContent='EVT: '+" + JSONObject.quote(safe) + "+' '+new Date().toLocaleTimeString();n.style.color='#ffb020';}"
             );
         }
 
@@ -988,7 +1001,7 @@ public class MainActivity extends BridgeActivity {
                 cfg.put("queueCount", queueCount);
                 cfg.put("bufferMode", bufferMode != null ? bufferMode : "fast");
                 cfg.put("cpuPriority", cpuPriority != null ? cpuPriority : "max");
-                evalMixerJs("if(typeof window.onNativeAudioBufferConfig==='function'){window.onNativeAudioBufferConfig(" + cfg.toString() + ");}");
+                evalMixerJs("if(typeof window.onNativeAudioBufferConfig==='function'){window.onNativeAudioBufferConfig(" + cfg + ");}");
             } catch (Exception e) {
                 Log.e(TAG, "Gagal kirim konfigurasi buffer", e);
             }
@@ -1004,16 +1017,16 @@ public class MainActivity extends BridgeActivity {
         public void setBrowserVolume(float volume) {
             final float safeVolume = Math.max(0f, Math.min(1f, volume));
             evalMixerJs(
-                "if(typeof window.syncChannel3FromBrowserVolume==='function'){window.syncChannel3FromBrowserVolume(" + safeVolume + ");}" +
-                "else if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
+                    "if(typeof window.syncChannel3FromBrowserVolume==='function'){window.syncChannel3FromBrowserVolume(" + safeVolume + ");}" +
+                            "else if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
             );
         }
 
         @JavascriptInterface
         public void notifyBrowserMediaStopped() {
             evalMixerJs(
-                "if(typeof window.stopBrowserPcm==='function'){window.stopBrowserPcm();}" +
-                "else if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}"
+                    "if(typeof window.stopBrowserPcm==='function'){window.stopBrowserPcm();}" +
+                            "else if(typeof window.softStopBrowserPcm==='function'){window.softStopBrowserPcm();}"
             );
         }
 
@@ -1023,14 +1036,15 @@ public class MainActivity extends BridgeActivity {
             final int safeRate = (sampleRate >= 8000 && sampleRate <= 192000) ? sampleRate : 48000;
             final int safeChannels = (channels == 1) ? 1 : 2;
             evalMixerJs(
-                "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" +
-                JSONObject.quote(base64Audio) + ", " + safeRate + ", " + safeChannels + "); }"
+                    "if(typeof window.pushBrowserPcm === 'function') { window.pushBrowserPcm(" +
+                            JSONObject.quote(base64Audio) + ", " + safeRate + ", " + safeChannels + "); }"
             );
         }
     }
 
     @Override
-    public void onDestroy() {
+    @SuppressWarnings("deprecation")
+    protected void onDestroy() {
         unregisterMediaStoppedReceiver();
         mainHandler.removeCallbacksAndMessages(null);
         pendingWebPermissionRequest = null;
@@ -1043,6 +1057,7 @@ public class MainActivity extends BridgeActivity {
             browserWebView.stopLoading();
             browserWebView.setWebViewClient(null);
             browserWebView.setWebChromeClient(null);
+            browserWebView.removeJavascriptInterface("BrowserCaptureBridge");
             browserWebView.destroy();
             browserWebView = null;
         }
@@ -1055,6 +1070,8 @@ public class MainActivity extends BridgeActivity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
                 audioManager.abandonAudioFocusRequest(audioFocusRequest);
                 audioFocusRequest = null;
+            } else {
+                audioManager.abandonAudioFocus(null);
             }
         }
 
