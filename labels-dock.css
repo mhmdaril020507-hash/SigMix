@@ -1,3 +1,7 @@
+:root {
+  --bottom-dock-height: 46px;
+}
+
 /* ========================================================================== */
 /* BOTTOM LABEL RENAME & COLOR POPUP                                          */
 /* ========================================================================== */
@@ -9,8 +13,8 @@
   max-width: calc(100vw - 20px);
   padding: 10px;
   border-radius: 8px;
-  background: #171a20;
-  border: 1px solid #4c5461;
+  background: #2f3034;
+  border: 1px solid #4c4d52;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
   color: var(--text);
   font-family: var(--sans);
@@ -43,8 +47,8 @@
   width: 100%;
   padding: 6px 8px;
   border-radius: 5px;
-  border: 1px solid #3c434e;
-  background: #101318;
+  border: 1px solid #393a3e;
+  background: #242529;
   color: var(--text);
   font: 500 12px var(--mono);
   text-align: center;
@@ -66,7 +70,7 @@
   height: 20px;
   padding: 0;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid #4c4d52;
   cursor: pointer;
 }
 
@@ -89,7 +93,7 @@
   width: 34px;
   height: 22px;
   padding: 0;
-  border: 1px solid #3c434e;
+  border: 1px solid #393a3e;
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
@@ -105,15 +109,16 @@
 .bottom-label-actions button {
   padding: 5px 9px;
   border-radius: 4px;
-  border: 1px solid #454c58;
-  background: #252a33;
+  border: 1px solid #4c4d52;
+  background: #3a3b3f;
   color: var(--text);
   font: 700 9.5px var(--mono);
   cursor: pointer;
 }
 
 .bottom-label-actions button:hover {
-  background: #303743;
+  border-color: #6c7686;
+  background: #434449;
 }
 
 .bottom-label-actions .save-btn {
@@ -127,7 +132,7 @@
 }
 
 /* ========================================================================== */
-/* BOTTOM DOCK BAR, GRIP & SHORTCUT PANEL                                     */
+/* BOTTOM DOCK BAR (SATU BARIS, IKON PUTIH), GRIP & SHORTCUT PANEL           */
 /* ========================================================================== */
 .channel-bottom-dock,
 #channelBottomDock,
@@ -138,14 +143,21 @@
   right: 0 !important;
   bottom: 0 !important;
   z-index: 60 !important;
-  display: grid !important;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  gap: 2px;
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-  background: #1a1d22;
-  border-top: 1px solid var(--line, #434952);
+  background: #424347;
+  border-top: 1px solid #393a3e;
   width: 100% !important;
   max-width: 100% !important;
+  box-sizing: border-box;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   transform: none !important;
   filter: none !important;
   perspective: none !important;
@@ -153,13 +165,21 @@
   opacity: 1 !important;
 }
 
+#channelBottomDock::-webkit-scrollbar {
+  display: none;
+}
+
+#channelBottomDock .dock-tab-btn,
+#channelBottomDock .top-tab,
 .dock-tab-btn {
-  min-height: 30px;
-  padding: 0 8px;
-  border: 1px solid #3c424b;
+  flex: 1 0 42px;
+  min-width: 42px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid #222;
   border-radius: 3px;
-  background: #2b2f36;
-  color: #e4e9f0;
+  background: #3a3b3f;
+  color: #aeb6c1;
   font: 600 10px/1 var(--sans, system-ui, sans-serif);
   display: inline-flex;
   align-items: center;
@@ -169,24 +189,45 @@
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
+#channelBottomDock .dock-tab-btn:hover,
+#channelBottomDock .top-tab:hover,
 .dock-tab-btn:hover {
-  border-color: #6b7482;
-  background: #333841;
-}
-
-.dock-tab-btn.active {
-  background: #3a86ff;
-  border-color: #5ea0ff;
+  border-color: #5c626d;
+  background: #434449;
   color: #ffffff;
 }
 
+#channelBottomDock .dock-tab-btn.active,
+#channelBottomDock .top-tab.active,
+.dock-tab-btn.active {
+  background: #48494e;
+  border-color: #6b93c9;
+  color: #ffffff;
+}
+
+/* Ikon SVG putih di bar bawah */
+#channelBottomDock .dock-svg-icon {
+  width: 18px;
+  height: 18px;
+  display: block;
+  stroke: #ffffff;
+  color: #ffffff;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+  pointer-events: none;
+}
 
 .dock-tab-btn.bar-content-hidden {
   border-style: dashed;
-  border-color: #8c96a6;
+  border-color: #4c4d52;
   opacity: 0.72;
 }
 
@@ -205,15 +246,16 @@
   text-overflow: ellipsis;
 }
 
+/* Area pegangan untuk menarik/menampilkan halaman hide */
 .hide-sheet-handle {
   width: 100%;
-  height: 11px;
-  min-height: 11px;
-  padding: 0px 0 0; /* 0 jika ingin benar-benar menempel di tepi paling atas */
+  height: 14px;
+  min-height: 14px;
+  padding: 0;
   background: transparent;
   border: none;
   display: flex;
-  align-items: flex-start; /* Tarik garis putih ke ujung paling atas */
+  align-items: center;
   justify-content: center;
   cursor: ns-resize;
   touch-action: none;
@@ -222,20 +264,26 @@
   flex-shrink: 0;
 }
 
+/* Garis putih grip di tengah (muncul jelas walau panel tertutup) */
 .hide-sheet-handle .mixer-resize-grip {
-  width: 45px;
-  height: 5px;
+  display: block !important;
+  width: 48px;
+  height: 4px !important;
+  min-height: 4px !important;
   margin-top: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.45);
+  pointer-events: auto !important;
+  transition: background-color 0.14s ease, width 0.14s ease, height 0.14s ease;
 }
 
-
+/* Panel shortcut: mengintip 14px saat tertutup agar grip putihnya terlihat */
 .quick-shortcut-panel {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--bottom-dock-height, 40px) + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--bottom-dock-height, 46px) + env(safe-area-inset-bottom, 0px));
   z-index: 55;
   display: flex;
   flex-direction: column;
@@ -243,20 +291,34 @@
   height: auto;
   max-height: 180px;
   overflow: hidden;
-  padding: 0 6px 6px;
+  padding: 0 1px 6px;
   border-radius: 0;
-  background: #424242;
-  border-top: 1px solid var(--line, #434952);
-  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.55);
-  transform: translateY(calc(100% - 12px));
-  transition: transform 0.18s ease, opacity 0.18s ease;
+  background: #424347;
+  border-top: 1px solid transparent;
+  box-shadow: none;
+  box-sizing: border-box;
+  opacity: 1;
+  transform: translateY(calc(100% - 14px));
+  transition: transform 0.18s ease, opacity 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .quick-shortcut-panel.is-open {
+  opacity: 1;
   transform: translateY(0);
+  border-top: 1px solid #393a3e;
+  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.55);
+}
+
+.quick-shortcut-panel.is-open .mixer-resize-grip {
+  display: block !important;
+  width: 56px;
+  height: 4px !important;
+  min-height: 4px !important;
+  background: #ffffff;
 }
 
 .quick-shortcut-panel.is-dragging {
+  opacity: 1;
   transition: none;
 }
 
@@ -276,12 +338,12 @@
   min-height: 36px;
   padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid #424242;
-  background: linear-gradient(180deg, #323741, #252931);
+  border: 1px solid #242528;
+  background: linear-gradient(180deg, #434449, #36373c);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 2px 4px rgba(0, 0, 0, 0.4);
-  color: #f0f4f8;
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 4px rgba(0, 0, 0, 0.35);
+  color: #e2e6eb;
   font: 600 9.5px/1.1 var(--sans, system-ui, sans-serif);
   display: flex;
   flex-direction: column;
@@ -296,17 +358,27 @@
 
 .shortcut-btn small {
   font: 500 8px/1 var(--mono, monospace);
-  color: #b7c0ca;
+  color: #aeb6c1;
   margin-top: 1px;
 }
 
 .shortcut-btn:hover {
-  border-color: #7c8796;
-  background: linear-gradient(180deg, #3c424d, #2b3038);
+  border-color: #6c7686;
+  background: linear-gradient(180deg, #4b4c51, #3c3d42);
 }
 
 .shortcut-btn.active {
   background: #4e2222;
   border-color: #d9534f;
   color: #ffd6d6;
+}
+
+#channelBottomDock .dock-history-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+#channelBottomDock .dock-history-disabled:hover {
+  border-color: #393a3e;
+  background: #3a3b3f;
 }
