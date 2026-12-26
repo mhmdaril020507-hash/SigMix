@@ -609,8 +609,6 @@ jobs:
               private final Handler mainHandler = new Handler(Looper.getMainLooper());
               private final MixerBridge mixerBridge = new MixerBridge();
 
-              // Node tap di browserWebView dihubungkan ke gain 0 (bukan ke destination),
-              // sementara PCM dikirim ke mixer WebView agar output suara melewati graph mixer.
               private static final String BROWSER_PCM_HOOK_JS =
                   "(function(){" +
                   "if(window.__sigmixBrowserHookInstalled)return;window.__sigmixBrowserHookInstalled=true;" +
@@ -1454,7 +1452,7 @@ jobs:
 
               @Override
               @SuppressWarnings("deprecation")
-              protected void onDestroy() {
+              public void onDestroy() {
                   unregisterMediaStoppedReceiver();
                   mainHandler.removeCallbacksAndMessages(null);
                   pendingWebPermissionRequest = null;
