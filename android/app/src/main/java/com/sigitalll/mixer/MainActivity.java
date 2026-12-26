@@ -1065,7 +1065,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     @SuppressWarnings("deprecation")
-    protected void onDestroy() {
+    public void onDestroy() {
         unregisterMediaStoppedReceiver();
         mainHandler.removeCallbacksAndMessages(null);
         pendingWebPermissionRequest = null;
