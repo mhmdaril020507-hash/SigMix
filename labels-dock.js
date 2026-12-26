@@ -67,13 +67,56 @@
     }
   }
 
+  function syncPadDockButtons(isOpen) {
+    const open = Boolean(isOpen);
+    document.querySelectorAll('[data-dock-tab="pad"]').forEach((btn) => {
+      btn.classList.toggle('pad-dock-active', open);
+      btn.classList.toggle('active', open);
+      btn.setAttribute('aria-pressed', String(open));
+    });
+  }
+
+  function isPadPanelOpen() {
+    const padPanel = getPadPanel();
+    if (!padPanel) return false;
+    return (
+      !padPanel.hidden &&
+      padPanel.classList.contains('is-open') &&
+      padPanel.getAttribute('aria-hidden') === 'false'
+    );
+  }
+
   function closePadPanelIfOpen() {
     const padPanel = getPadPanel();
+    if (padPanel) {
+      padPanel.classList.remove('is-open');
+      padPanel.setAttribute('aria-hidden', 'true');
+      padPanel.hidden = true;
+      padPanel.style.display = 'none';
+    }
+    syncPadDockButtons(false);
+  }
+
+  function togglePadPanelFallback() {
+    const padPanel = getPadPanel();
     if (!padPanel) return;
-    padPanel.classList.remove('is-open');
-    padPanel.setAttribute('aria-hidden', 'true');
-    padPanel.hidden = true;
-    padPanel.style.display = 'none';
+
+    if (isPadPanelOpen()) {
+      closePadPanelIfOpen();
+      return;
+    }
+
+    const shortcutPanel = getShortcutPanel();
+    if (shortcutPanel && shortcutPanel.classList.contains('is-open')) {
+      shortcutPanel.classList.remove('is-open');
+      shortcutPanel.setAttribute('aria-hidden', 'true');
+    }
+
+    padPanel.hidden = false;
+    padPanel.classList.add('is-open');
+    padPanel.setAttribute('aria-hidden', 'false');
+    padPanel.style.display = '';
+    syncPadDockButtons(true);
   }
 
   function getClosedTranslateY(panel) {
@@ -265,9 +308,16 @@
     if (!dock) return;
     const allTabs = Array.from(dock.querySelectorAll('.dock-tab-btn'));
     allTabs.forEach((b) => {
-      if (b.getAttribute('data-dock-tab') !== 'kontrol') {
-        b.classList.toggle('active', b === activeBtn);
+      const tabName = b.getAttribute('data-dock-tab');
+      if (tabName === 'kontrol') return;
+      if (tabName === 'pad') {
+        const padOpen = b === activeBtn ? isPadPanelOpen() : false;
+        b.classList.toggle('pad-dock-active', padOpen);
+        b.classList.toggle('active', padOpen);
+        b.setAttribute('aria-pressed', String(padOpen));
+        return;
       }
+      b.classList.toggle('active', b === activeBtn);
     });
   }
 
@@ -285,6 +335,8 @@
       if (tabName === 'kontrol') {
         btn.classList.toggle('active', initiallyVisible);
         btn.setAttribute('aria-pressed', String(initiallyVisible));
+      } else if (tabName === 'pad') {
+        syncPadDockButtons(isPadPanelOpen());
       }
 
       if (btn.dataset.dockTabBound === '1') return;
@@ -303,6 +355,19 @@
           setMixerVisible(nextVisible);
           return;
         }
+
+        if (tabName === 'pad') {
+          setMixerVisible(true);
+          if (typeof window.__sigitalllTogglePadPanel === 'function') {
+            window.__sigitalllTogglePadPanel(e);
+          } else {
+            togglePadPanelFallback();
+          }
+          setActiveDockTab(btn);
+          return;
+        }
+
+        closePadPanelIfOpen();
 
         const targetSel = btn.getAttribute('data-scroll-target');
         if (targetSel === '#openSettingsButton') {
@@ -339,6 +404,7 @@
     bindHideShortcutToggle();
     bindMixerHeightGrip();
     bindBottomDockTabs();
+    syncPadDockButtons(isPadPanelOpen());
   }
 
   if (document.readyState === 'loading') {
