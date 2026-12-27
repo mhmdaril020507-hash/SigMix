@@ -183,33 +183,20 @@ jobs:
                           android:layout_weight="1"
                           android:background="#0d0f12"
                           android:overScrollMode="never" />
-
-                      <FrameLayout
-                          android:id="@+id/splitDividerContainer"
-                          android:layout_width="match_parent"
-                          android:layout_height="22dp"
-                          android:background="#181c22">
-
-                          <View
-                              android:id="@+id/splitDivider"
-                              android:layout_width="match_parent"
-                              android:layout_height="match_parent"
-                              android:clickable="true"
-                              android:focusable="true"
-                              android:contentDescription="Geser batas tinggi panel browser"
-                              android:background="@android:color/transparent" />
-
-                          <View
-                              android:id="@+id/splitPillHandle"
-                              android:layout_width="96dp"
-                              android:layout_height="4dp"
-                              android:layout_gravity="center"
-                              android:clickable="false"
-                              android:focusable="false"
-                              android:importantForAccessibility="no"
-                              android:background="@drawable/bg_white_split_bar" />
-                      </FrameLayout>
                   </LinearLayout>
+
+                  <!-- Garis putih tepat di atas mixer -->
+                  <View
+                      android:id="@+id/splitPillHandle"
+                      android:layout_width="96dp"
+                      android:layout_height="4dp"
+                      android:layout_gravity="center_horizontal"
+                      android:layout_marginTop="4dp"
+                      android:layout_marginBottom="4dp"
+                      android:clickable="true"
+                      android:focusable="true"
+                      android:contentDescription="Geser batas tinggi panel browser"
+                      android:background="@drawable/bg_white_split_bar" />
 
                   <!-- Kontainer mixer di bagian bawah -->
                   <FrameLayout
@@ -289,6 +276,7 @@ jobs:
           public class MediaCaptureService extends Service {
 
               private static final String TAG = "MediaCaptureService";
+              public static final String ACTION_START = "com.sigitalll.mixer.action.START_MEDIA_CAPTURE";
               public static final String ACTION_STOP = "com.sigitalll.mixer.action.STOP_MEDIA_CAPTURE";
               public static final String ACTION_MEDIA_STOPPED = "com.sigitalll.mixer.action.MEDIA_CAPTURE_STOPPED";
               private static final String CHANNEL_ID = "MediaCaptureChannel_v2";
@@ -312,14 +300,15 @@ jobs:
                   super.onCreate();
                   isStopping = false;
                   createNotificationChannel();
-                  startAsForeground(true);
               }
 
               @Override
               public int onStartCommand(Intent intent, int flags, int startId) {
-                  if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                  String action = intent != null ? intent.getAction() : null;
+
+                  if (ACTION_STOP.equals(action)) {
                       isStopping = true;
-                      retryHandler.removeCallbacks(retryStartRunnable);
+                      retryHandler.removeCallbacksAndMessages(null);
                       stopForegroundService();
                       notifyAppStopped();
                       stopSelfResult(startId);
@@ -330,6 +319,15 @@ jobs:
                   createNotificationChannel();
                   startAsForeground(true);
                   return START_STICKY;
+              }
+
+              @Override
+              public void onTaskRemoved(Intent rootIntent) {
+                  super.onTaskRemoved(rootIntent);
+                  isStopping = true;
+                  retryHandler.removeCallbacksAndMessages(null);
+                  stopForegroundService();
+                  stopSelf();
               }
 
               private Notification buildNotification() {
@@ -448,6 +446,7 @@ jobs:
               @Override
               public void onDestroy() {
                   isStopping = true;
+                  retryHandler.removeCallbacksAndMessages(null);
                   stopForegroundService();
                   super.onDestroy();
               }
@@ -540,7 +539,7 @@ jobs:
               private Button btnToggleSize;
               private SeekBar browserVolumeBar;
               private TextView browserVolumeLabel;
-              private View splitDivider;
+              private View splitPillHandle;
 
               private boolean directUsbEnabled = true;
               private boolean mixerVisibleInWeb = true;
@@ -620,7 +619,9 @@ jobs:
                   ensureNotificationPermissionIfNeeded();
 
                   try {
-                      ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
+                      Intent svcIntent = new Intent(this, MediaCaptureService.class);
+                      svcIntent.setAction(MediaCaptureService.ACTION_START);
+                      ContextCompat.startForegroundService(this, svcIntent);
                   } catch (Exception e) {
                       Log.e(TAG, "Gagal start MediaCaptureService", e);
                   }
@@ -663,7 +664,7 @@ jobs:
                       btnToggleSize = findViewById(R.id.btnToggleSize);
                       browserVolumeBar = findViewById(R.id.browserVolumeBar);
                       browserVolumeLabel = findViewById(R.id.browserVolumeLabel);
-                      splitDivider = findViewById(R.id.splitDivider);
+                      splitPillHandle = findViewById(R.id.splitPillHandle);
 
                       if (mixerSlotContainer != null) {
                           if (browserVolumeRow != null) {
@@ -902,8 +903,8 @@ jobs:
                       });
                   }
 
-                  if (splitDivider != null) {
-                      splitDivider.setOnTouchListener(new View.OnTouchListener() {
+                  if (splitPillHandle != null) {
+                      splitPillHandle.setOnTouchListener(new View.OnTouchListener() {
                           private float lastY = 0f;
                           @Override
                           public boolean onTouch(View v, MotionEvent event) {
@@ -976,6 +977,9 @@ jobs:
                   if (browserSplitContainer == null || mixerSlotContainer == null) return;
 
                   browserSplitContainer.setVisibility(browserVisible ? View.VISIBLE : View.GONE);
+                  if (splitPillHandle != null) {
+                      splitPillHandle.setVisibility(browserVisible && mixerVisibleInWeb ? View.VISIBLE : View.GONE);
+                  }
 
                   if (!browserVisible) {
                       mixerSlotContainer.setVisibility(View.VISIBLE);
