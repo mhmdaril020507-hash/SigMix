@@ -205,7 +205,7 @@
     saveConfig(state);
 
     if (triggerRouteRefresh && typeof window.refreshAudioOutputRoute === 'function') {
-      window.refreshAudioOutputRoute().catch(() => {});
+      Promise.resolve(window.refreshAudioOutputRoute()).catch(() => {});
     }
   }
 
@@ -410,6 +410,7 @@
     const btn = findCalibrationStartButton();
     if (btn) btn.disabled = true;
 
+    let rafId = null;
     setCalibrationStatus('Mengukur stabilitas aliran audio & noise lantai…', false);
 
     try {
@@ -436,6 +437,10 @@
 
       await new Promise(resolve => {
         function step(now) {
+          if (!isCalibrating) {
+            resolve();
+            return;
+          }
           analyser.getFloatTimeDomainData(buf);
           let sq = 0;
           for (let i = 0; i < buf.length; i++) {
@@ -449,12 +454,12 @@
           setCalibrationStatus(`Kalibrasi berjalan (${pct}%)…`, false);
 
           if (elapsed < durationMs) {
-            requestAnimationFrame(step);
+            rafId = requestAnimationFrame(step);
           } else {
             resolve();
           }
         }
-        requestAnimationFrame(step);
+        rafId = requestAnimationFrame(step);
       });
 
       const avgRms = samples > 0 ? sumRms / samples : 0;
@@ -475,6 +480,7 @@
       console.error(err);
       setCalibrationStatus('Kalibrasi gagal.', true);
     } finally {
+      if (rafId !== null) cancelAnimationFrame(rafId);
       isCalibrating = false;
       if (btn) btn.disabled = false;
     }
@@ -748,6 +754,15 @@
     },
     configure(nextCfg = {}) {
       if (!nextCfg || typeof nextCfg !== 'object') return this.getConfig();
+      if (typeof nextCfg.transferMs === 'number' && Number.isFinite(nextCfg.transferMs)) {
+        state.transferMs = clampNumber(nextCfg.transferMs, state.transferMs, 0.5, 100);
+      }
+      if (typeof nextCfg.queueCount === 'number' && Number.isFinite(nextCfg.queueCount)) {
+        state.queueCount = clampNumber(nextCfg.queueCount, state.queueCount, 1, 32);
+      }
+      if (typeof nextCfg.cpuPriority === 'string' && nextCfg.cpuPriority.trim()) {
+        state.cpuPriority = nextCfg.cpuPriority.trim();
+      }
       if (typeof nextCfg.bufferMode === 'string' && VALID_BUFFER_MODES.includes(nextCfg.bufferMode)) {
         state.bufferMode = nextCfg.bufferMode;
       }
@@ -760,11 +775,26 @@
       if (typeof nextCfg.outputPath === 'string' && VALID_OUTPUT_PATHS.includes(nextCfg.outputPath)) {
         state.outputPath = nextCfg.outputPath;
       }
+      if (typeof nextCfg.growAfterDropout === 'boolean') {
+        state.growAfterDropout = nextCfg.growAfterDropout;
+        if (!state.growAfterDropout) runtimeJitterBoostSec = 0;
+      }
       if (typeof nextCfg.liveMode === 'boolean') {
         state.liveMode = nextCfg.liveMode;
       }
       if (typeof nextCfg.lightMode === 'boolean') {
         state.lightMode = nextCfg.lightMode;
+      }
+      if (typeof nextCfg.minJitterSec === 'number' && Number.isFinite(nextCfg.minJitterSec)) {
+        state.minJitterSec = clampNumber(nextCfg.minJitterSec, state.minJitterSec, 0.01, 0.5);
+      }
+      if (typeof nextCfg.maxJitterSec === 'number' && Number.isFinite(nextCfg.maxJitterSec)) {
+        state.maxJitterSec = clampNumber(
+          nextCfg.maxJitterSec,
+          state.maxJitterSec,
+          Math.max(0.1, state.minJitterSec + 0.05),
+          2.0
+        );
       }
       if (typeof nextCfg.jitterSec === 'number' && Number.isFinite(nextCfg.jitterSec)) {
         state.baseJitterSec = clampNumber(
