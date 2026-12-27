@@ -19,7 +19,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -33,6 +35,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -64,10 +68,15 @@ public class MainActivity extends BridgeActivity {
     private static final float MIN_MIXER_RATIO = 0.25f;
     private static final float MAX_MIXER_RATIO = 0.75f;
     private static final float DEFAULT_MIXER_RATIO = 0.52f;
+    private static final int CONTROL_BAR_HEIGHT_DP = 52;
 
     private LinearLayout splitVerticalRoot;
     private FrameLayout browserContainer;
     private WebView browserWebView;
+    private FrameLayout bottomStageContainer;
+    private LinearLayout browserVolumeBar;
+    private SeekBar browserVolumeSeekBar;
+    private TextView browserVolumePercentText;
     private FrameLayout mainWebViewContainer;
     private View bottomBarSpacer;
 
@@ -75,6 +84,7 @@ public class MainActivity extends BridgeActivity {
     private boolean mixerVisibleInWeb = true;
     private boolean browserOpen = true;
     private boolean keepBrowserMediaAlive = false;
+    private boolean isUpdatingBrowserSeekBarFromJs = false;
     private float mixerHeightRatio = DEFAULT_MIXER_RATIO;
     private int bottomBarHeightPx = 0;
 
@@ -160,6 +170,92 @@ public class MainActivity extends BridgeActivity {
         mediaStoppedReceiverRegistered = false;
     }
 
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout createBrowserVolumeBar() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundColor(Color.parseColor("#141820"));
+        int padH = dpToPx(12);
+        int padV = dpToPx(8);
+        row.setPadding(padH, padV, padH, padV);
+
+        TextView title = new TextView(this);
+        title.setText("BROWSER");
+        title.setTextColor(Color.parseColor("#b8c2cc"));
+        title.setTextSize(11f);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(title, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        browserVolumeSeekBar = new SeekBar(this);
+        browserVolumeSeekBar.setMax(100);
+        browserVolumeSeekBar.setProgress(78);
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+        );
+        seekParams.leftMargin = dpToPx(10);
+        seekParams.rightMargin = dpToPx(10);
+        row.addView(browserVolumeSeekBar, seekParams);
+
+        browserVolumePercentText = new TextView(this);
+        browserVolumePercentText.setText("78%");
+        browserVolumePercentText.setTextColor(Color.parseColor("#e6edf3"));
+        browserVolumePercentText.setTextSize(11f);
+        browserVolumePercentText.setSingleLine(true);
+        browserVolumePercentText.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(browserVolumePercentText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        browserVolumeSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (browserVolumePercentText != null) {
+                    browserVolumePercentText.setText(progress + "%");
+                }
+                if (fromUser && !isUpdatingBrowserSeekBarFromJs) {
+                    float vol01 = Math.max(0f, Math.min(1f, progress / 100f));
+                    mixerBridge.setBrowserVolume(vol01);
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {}
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        return row;
+    }
+
+    public void updateNativeBrowserVolumeUi(float volume01) {
+        int pct = Math.max(0, Math.min(100, Math.round(volume01 * 100f)));
+        runOnUiThreadSafe(() -> {
+            isUpdatingBrowserSeekBarFromJs = true;
+            try {
+                if (browserVolumeSeekBar != null && browserVolumeSeekBar.getProgress() != pct) {
+                    browserVolumeSeekBar.setProgress(pct);
+                }
+                if (browserVolumePercentText != null) {
+                    browserVolumePercentText.setText(pct + "%");
+                }
+            } finally {
+                isUpdatingBrowserSeekBarFromJs = false;
+            }
+        });
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupSplitLayout() {
         try {
@@ -195,9 +291,23 @@ public class MainActivity extends BridgeActivity {
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             );
 
-            // 2. AREA MIXER DI BAWAH
+            // 2. AREA BAWAH BERTUMPUK (SEEKBAR VOLUME BROWSER DI BELAKANG, MIXER DI DEPAN)
+            bottomStageContainer = new FrameLayout(this);
+            bottomStageContainer.setBackgroundColor(Color.parseColor("#0d0f12"));
+
+            browserVolumeBar = createBrowserVolumeBar();
+            FrameLayout.LayoutParams volBarParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+            );
+            volBarParams.bottomMargin = dpToPx(CONTROL_BAR_HEIGHT_DP);
+            browserVolumeBar.setElevation(1f);
+            bottomStageContainer.addView(browserVolumeBar, volBarParams);
+
             mainWebViewContainer = new FrameLayout(this);
-            mainWebViewContainer.setBackgroundColor(Color.TRANSPARENT);
+            mainWebViewContainer.setBackgroundColor(Color.parseColor("#0d0f12"));
+            mainWebViewContainer.setElevation(8f);
             mainWebViewContainer.addView(
                     originalCapRoot,
                     new FrameLayout.LayoutParams(
@@ -205,8 +315,16 @@ public class MainActivity extends BridgeActivity {
                             ViewGroup.LayoutParams.MATCH_PARENT
                     )
             );
-            splitVerticalRoot.addView(
+            bottomStageContainer.addView(
                     mainWebViewContainer,
+                    new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+            );
+
+            splitVerticalRoot.addView(
+                    bottomStageContainer,
                     new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0f)
             );
 
@@ -488,8 +606,13 @@ public class MainActivity extends BridgeActivity {
                 "}" +
                 "function bindSilenceEvents(el){" +
                 "  if(!el||el.__sigSilenceBound)return;el.__sigSilenceBound=true;" +
-                "  ['play','playing','canplay','timeupdate','volumechange','loadedmetadata'].forEach(evt=>{" +
-                "    el.addEventListener(evt,()=>{forceSilenceDirect(el);ensureCtx();},true);" +
+                "  const silenceEvt=()=>{forceSilenceDirect(el);};" +
+                "  const wakeEvt=()=>{forceSilenceDirect(el);ensureCtx();};" +
+                "  ['canplay','timeupdate','volumechange','loadedmetadata'].forEach(evt=>{" +
+                "    el.addEventListener(evt,silenceEvt,true);" +
+                "  });" +
+                "  ['play','playing'].forEach(evt=>{" +
+                "    el.addEventListener(evt,wakeEvt,true);" +
                 "  });" +
                 "  el.addEventListener('pause',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
                 "  el.addEventListener('ended',()=>{ringIdx=0;if(window.BrowserCaptureBridge)window.BrowserCaptureBridge.onMediaPausedOrEnded();});" +
@@ -551,8 +674,8 @@ public class MainActivity extends BridgeActivity {
                 "  }" +
                 "}" +
                 "scanMedia();" +
-                "setInterval(scanMedia,300);" +
-                "setInterval(enforceSilenceAll,150);" +
+                "setInterval(scanMedia,1000);" +
+                "setInterval(enforceSilenceAll,400);" +
                 "})();";
     }
 
@@ -566,7 +689,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void applyVerticalSplitLayout() {
-        if (splitVerticalRoot == null || browserContainer == null || mainWebViewContainer == null) {
+        if (splitVerticalRoot == null || browserContainer == null || bottomStageContainer == null || mainWebViewContainer == null) {
             return;
         }
 
@@ -579,15 +702,22 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        if (browserVolumeBar != null && browserVolumeBar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams volParams = (FrameLayout.LayoutParams) browserVolumeBar.getLayoutParams();
+            volParams.bottomMargin = dpToPx(CONTROL_BAR_HEIGHT_DP);
+            browserVolumeBar.setLayoutParams(volParams);
+        }
+
         LinearLayout.LayoutParams browserParams = (LinearLayout.LayoutParams) browserContainer.getLayoutParams();
-        LinearLayout.LayoutParams mixerParams = (LinearLayout.LayoutParams) mainWebViewContainer.getLayoutParams();
+        LinearLayout.LayoutParams stageParams = (LinearLayout.LayoutParams) bottomStageContainer.getLayoutParams();
 
         if (!mixerVisibleInWeb) {
             mainWebViewContainer.setVisibility(View.GONE);
-            if (mixerParams != null) {
-                mixerParams.height = 0;
-                mixerParams.weight = 0f;
-                mainWebViewContainer.setLayoutParams(mixerParams);
+            if (stageParams != null) {
+                stageParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                stageParams.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                stageParams.weight = 0f;
+                bottomStageContainer.setLayoutParams(stageParams);
             }
             browserContainer.setVisibility(browserOpen ? View.VISIBLE : View.GONE);
             if (browserParams != null) {
@@ -606,11 +736,11 @@ public class MainActivity extends BridgeActivity {
                 browserParams.weight = 0f;
                 browserContainer.setLayoutParams(browserParams);
             }
-            if (mixerParams != null) {
-                mixerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                mixerParams.height = 0;
-                mixerParams.weight = 1f;
-                mainWebViewContainer.setLayoutParams(mixerParams);
+            if (stageParams != null) {
+                stageParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                stageParams.height = 0;
+                stageParams.weight = 1f;
+                bottomStageContainer.setLayoutParams(stageParams);
             }
             return;
         }
@@ -622,11 +752,11 @@ public class MainActivity extends BridgeActivity {
             browserParams.weight = 1f;
             browserContainer.setLayoutParams(browserParams);
         }
-        if (mixerParams != null) {
-            mixerParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
-            mixerParams.height = getCalculatedMixerHeightPx();
-            mixerParams.weight = 0f;
-            mainWebViewContainer.setLayoutParams(mixerParams);
+        if (stageParams != null) {
+            stageParams.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            stageParams.height = getCalculatedMixerHeightPx();
+            stageParams.weight = 0f;
+            bottomStageContainer.setLayoutParams(stageParams);
         }
     }
 
@@ -840,8 +970,7 @@ public class MainActivity extends BridgeActivity {
             info.put("sampleRate", sampleRate);
 
             evalMixerJs(
-                    "if(typeof window.refreshAudioOutputRoute==='function'){window.refreshAudioOutputRoute();}" +
-                            "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info + ");}"
+                    "if(typeof window.onNativeUsbAudioChanged==='function'){window.onNativeUsbAudioChanged(" + info + ");}"
             );
         } catch (Exception e) {
             Log.e(TAG, "Gagal kirim status perangkat USB", e);
@@ -1037,6 +1166,7 @@ public class MainActivity extends BridgeActivity {
         @JavascriptInterface
         public void setBrowserVolume(float volume) {
             final float safeVolume = Math.max(0f, Math.min(1f, volume));
+            updateNativeBrowserVolumeUi(safeVolume);
             evalMixerJs(
                     "if(typeof window.syncChannel3FromBrowserVolume==='function'){window.syncChannel3FromBrowserVolume(" + safeVolume + ");}" +
                             "else if(typeof window.onNativeBrowserVolume==='function'){window.onNativeBrowserVolume(" + safeVolume + ");}"
