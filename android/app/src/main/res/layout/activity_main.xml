@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:background="#0d0f12">
+        android:background="#47484c">
 
         <ProgressBar
             android:id="@+id/pageProgressBar"
@@ -24,7 +24,7 @@
             android:max="100"
             android:progress="0"
             android:progressTint="#c7fa54"
-            android:progressBackgroundTint="#262b33"
+            android:progressBackgroundTint="#47484c"
             android:visibility="gone" />
 
         <!-- Panel browser di bagian atas -->
@@ -213,53 +213,7 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="0.52"
-            android:background="#0d0f12" />
-
-        <!-- Bar status paling bawah -->
-        <LinearLayout
-            android:id="@+id/bottomStatusBar"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="28dp"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingTop="4dp"
-            android:paddingBottom="4dp"
-            android:background="#1a1d22">
-
-            <View
-                android:id="@+id/nativeAudioDot"
-                android:layout_width="8dp"
-                android:layout_height="8dp"
-                android:importantForAccessibility="no"
-                android:background="@drawable/bg_white_split_bar"
-                android:backgroundTint="#c7fa54" />
-
-            <TextView
-                android:id="@+id/nativeAudioStatusText"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="8dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:fontFamily="monospace"
-                android:text="MIXER SIAP · 48 kHz"
-                android:textColor="#aeb8c4"
-                android:textSize="10sp" />
-
-            <TextView
-                android:id="@+id/nativeLatencyText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="LATENCY: -- ms"
-                android:textColor="#5bd6cf"
-                android:textSize="10sp" />
-        </LinearLayout>
+            android:background="#47484c" />
 
     </LinearLayout>
 
