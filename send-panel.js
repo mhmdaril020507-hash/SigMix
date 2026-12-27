@@ -126,10 +126,11 @@
   let pickerEl = null;
   let pickerTriggerEl = null;
   let floatingFaderEl = null;
+  let floatingFaderSize = { width: 0, height: 0 };
   let activeSendDrag = null;
-  let lastClickedChannel = 1;
-  let lastClickedSlot = 1;
-  let isNormalizingBars = false;
+  let dragRafId = 0;
+  let pendingDragEvent = null;
+  let isApplyingGraph = false;
 
   function normalizeFxKey(fxKey) {
     const key = String(fxKey || 'none').trim().toLowerCase();
@@ -139,16 +140,6 @@
   function getFxLabel(fxKey) {
     const clean = normalizeFxKey(fxKey);
     return FX_OPTIONS.find((o) => o.key === clean)?.label || 'None';
-  }
-
-  function labelToFxKey(label) {
-    const t = String(label || '').trim().toLowerCase();
-    if (t === 'none') return 'none';
-    if (t === 'delay' || t === 'echo') return 'echo';
-    if (t === 'harmony' || t === 'harm') return 'harm';
-    if (t === 'chorus') return 'chorus';
-    if (t === 'reverb') return 'reverb';
-    return t;
   }
 
   function cloneParams(src) {
@@ -168,19 +159,6 @@
 
   function getSlotKey(channelNum = state.activeChannel, slotNum = state.activeSlot) {
     return `ch${Number(channelNum) || 1}:slot${Number(slotNum) || 1}`;
-  }
-
-  function resolveSlotNumber(slotEl) {
-    if (!slotEl) return 1;
-    if (slotEl.dataset?.sendSlot) {
-      return Number(slotEl.dataset.sendSlot) || 1;
-    }
-    const rowEl = slotEl.closest?.('.knob-row');
-    if (rowEl) {
-      const idx = [...rowEl.querySelectorAll('.knob-control')].indexOf(slotEl);
-      if (idx >= 0) return idx + 1;
-    }
-    return 1;
   }
 
   function getChannelIndexForRow(rowEl) {
@@ -205,20 +183,17 @@
       slotEl.closest?.('[data-channel]')?.dataset?.channel;
     if (direct) return Number(direct) || 1;
 
-    const rowEl = slotEl.closest?.('.knob-row');
-    return getChannelIndexForRow(rowEl);
+    return getChannelIndexForRow(slotEl.closest?.('.knob-row'));
   }
 
   function findRowElement(channelNum) {
     const ch = Number(channelNum) || 1;
-    const explicit =
+    return (
       document.querySelector(`.knob-row[data-sends-channel="${ch}"]`) ||
       document.querySelector(`.fx-section[data-channel="${ch}"] .knob-row`) ||
-      document.querySelector(`[data-channel="${ch}"] .fx-section .knob-row`);
-    if (explicit) return explicit;
-
-    const allRows = [...document.querySelectorAll('.fx-section .knob-row, .knob-row')];
-    return allRows[ch - 1] || null;
+      document.querySelector(`[data-channel="${ch}"] .fx-section .knob-row`) ||
+      null
+    );
   }
 
   function findSlotElement(channelNum, slotNum) {
@@ -253,9 +228,8 @@
       slotEl?.dataset?.sendFx ||
       inp?.dataset?.fx ||
       def.fx;
-    const fx = normalizeFxKey(rawFx);
 
-    const snap = { fx, wetMix: 0 };
+    const snap = { fx: normalizeFxKey(rawFx), wetMix: 0 };
     initialDomSnapshots[key] = snap;
     return snap;
   }
@@ -276,17 +250,26 @@
       </div>
       <span class="floating-fader-label" id="floatingFaderLabel">SEND</span>
     `;
-    (document.body || document.documentElement).appendChild(el);
+    document.body.appendChild(el);
     floatingFaderEl = el;
     return el;
   }
 
-  function positionFloatingFader(targetEl, anchorPoint = null) {
+  function positionFloatingFader(targetEl, anchorPoint = null, forceMeasure = false) {
     const popup = ensureFloatingFader();
     if (!targetEl && !anchorPoint) return;
 
-    popup.hidden = false;
-    const popRect = popup.getBoundingClientRect();
+    const wasHidden = popup.hidden;
+    if (wasHidden) popup.hidden = false;
+
+    if (forceMeasure || wasHidden || !floatingFaderSize.width) {
+      const popRect = popup.getBoundingClientRect();
+      floatingFaderSize = {
+        width: popRect.width || 64,
+        height: popRect.height || 160,
+      };
+    }
+
     const pad = 8;
     const gapX = 18;
 
@@ -305,25 +288,25 @@
     }
 
     let left = refX + gapX;
-    if (left + popRect.width > window.innerWidth - pad) {
+    if (left + floatingFaderSize.width > window.innerWidth - pad) {
       left = clamp(
-        refX - popRect.width - gapX,
+        refX - floatingFaderSize.width - gapX,
         pad,
-        Math.max(pad, window.innerWidth - popRect.width - pad)
+        Math.max(pad, window.innerWidth - floatingFaderSize.width - pad)
       );
     }
 
     const top = clamp(
-      refY - popRect.height / 2,
+      refY - floatingFaderSize.height / 2,
       pad,
-      Math.max(pad, window.innerHeight - popRect.height - pad)
+      Math.max(pad, window.innerHeight - floatingFaderSize.height - pad)
     );
 
     popup.style.left = `${Math.round(left)}px`;
     popup.style.top = `${Math.round(top)}px`;
   }
 
-  function updateFloatingFader(targetEl, val, min, max, labelText, displayText, anchorPoint = null) {
+  function updateFloatingFader(targetEl, val, min, max, labelText, displayText, anchorPoint = null, shouldReposition = false) {
     const popup = ensureFloatingFader();
     const span = max - min || 1;
     const pct = clamp(((Number(val) - min) / span) * 100, 0, 100);
@@ -338,7 +321,9 @@
     if (thumbEl) thumbEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
     if (lblEl && labelText) lblEl.textContent = labelText;
 
-    positionFloatingFader(targetEl, anchorPoint);
+    if (popup.hidden || shouldReposition) {
+      positionFloatingFader(targetEl, anchorPoint, popup.hidden);
+    }
   }
 
   function hideFloatingFader() {
@@ -412,7 +397,7 @@
       <button type="button" class="knob-name" data-send-picker-bound="1">None</button>
       <div class="knob"><i></i></div>
       <output>0</output>
-      <input type="range" min="0" max="${MAX_SEND}" value="0" data-fx="none" data-channel="${ch}" />
+      <input type="range" min="0" max="${MAX_SEND}" value="0" data-fx="none" data-channel="${ch}" tabindex="-1" />
     `;
     initChannelSendKnobDrag(wrap);
     return wrap;
@@ -449,18 +434,18 @@
 
   function getEffectiveSlotFx(ch, ctrl, idx) {
     const sl = Number(ctrl.dataset.sendSlot) || idx + 1;
+    const key = getSlotKey(ch, sl);
     const btnText = (ctrl.querySelector('.knob-name')?.textContent || '').trim().toLowerCase();
+
     if (btnText === 'none') {
-      if (slotStates[getSlotKey(ch, sl)] && slotStates[getSlotKey(ch, sl)].fx !== 'none') {
+      if (slotStates[key] && slotStates[key].fx !== 'none') {
         clearSlotFeature(ch, sl);
       }
       ctrl.dataset.fx = 'none';
       return 'none';
     }
-    const rawFx =
-      slotStates[getSlotKey(ch, sl)]?.fx ??
-      ctrl.dataset.fx ??
-      labelToFxKey(btnText);
+
+    const rawFx = slotStates[key]?.fx ?? ctrl.dataset.fx ?? btnText;
     return normalizeFxKey(rawFx);
   }
 
@@ -472,35 +457,29 @@
     const controls = [...rowEl.querySelectorAll('.knob-control')];
     if (controls.length === 0) return;
 
-    isNormalizingBars = true;
-    try {
-      const fxList = controls.map((ctrl, idx) => getEffectiveSlotFx(ch, ctrl, idx));
-      const allNone = fxList.every((fx) => fx === 'none');
+    const fxList = controls.map((ctrl, idx) => getEffectiveSlotFx(ch, ctrl, idx));
+    const allNone = fxList.every((fx) => fx === 'none');
 
-      if (allNone) {
-        controls.forEach((ctrl, idx) => {
-          setBarVisibility(ctrl, idx === 0);
-        });
-        return;
-      }
-
-      let keptOneNone = false;
+    if (allNone) {
       controls.forEach((ctrl, idx) => {
-        const sFx = fxList[idx];
-        if (sFx === 'none') {
-          if (!keptOneNone) {
-            keptOneNone = true;
-            setBarVisibility(ctrl, true);
-          } else {
-            setBarVisibility(ctrl, false);
-          }
-        } else {
-          setBarVisibility(ctrl, true);
-        }
+        setBarVisibility(ctrl, idx === 0);
       });
-    } finally {
-      isNormalizingBars = false;
+      return;
     }
+
+    let keptOneNone = false;
+    controls.forEach((ctrl, idx) => {
+      if (fxList[idx] === 'none') {
+        if (!keptOneNone) {
+          keptOneNone = true;
+          setBarVisibility(ctrl, true);
+        } else {
+          setBarVisibility(ctrl, false);
+        }
+      } else {
+        setBarVisibility(ctrl, true);
+      }
+    });
   }
 
   function appendOneNoneBarBelow(channelNum, afterSlotNum) {
@@ -517,7 +496,7 @@
     clearSlotFeature(ch, nextSlot);
     const newEl = ensureSlotElement(ch, nextSlot);
     if (newEl) {
-      syncSlotVisual(ch, nextSlot, false);
+      syncSlotVisual(ch, nextSlot, false, null, false);
     }
   }
 
@@ -525,10 +504,7 @@
     const ch = Number(channelNum) || state.activeChannel;
     const sl = Number(slotNum) || state.activeSlot;
     clearSlotFeature(ch, sl);
-    const slotEl = findSlotElement(ch, sl);
-    if (slotEl) {
-      slotEl.remove();
-    }
+    findSlotElement(ch, sl)?.remove();
     normalizeNoneBars(ch);
     applyChannelAudioGraph(ch);
     window.__sigitalllCore?.hooks?.syncShortcutPanelState?.();
@@ -540,8 +516,7 @@
     const rowEl = findRowElement(ch);
     if (!rowEl) return;
 
-    const bars = [...rowEl.querySelectorAll('.knob-control')];
-    bars.forEach((bar, idx) => {
+    [...rowEl.querySelectorAll('.knob-control')].forEach((bar, idx) => {
       if (idx >= limit) {
         const sl = Number(bar.dataset.sendSlot) || idx + 1;
         clearSlotFeature(ch, sl);
@@ -560,17 +535,14 @@
     for (let sl = 1; sl <= MAX_SLOTS; sl += 1) {
       if (sl === exSl) continue;
       const stateFx = normalizeFxKey(slotStates[getSlotKey(ch, sl)]?.fx);
-      if (stateFx !== 'none') {
-        used.add(stateFx);
-      }
+      if (stateFx !== 'none') used.add(stateFx);
+
       const el = findSlotElement(ch, sl);
       if (el && !el.hidden && el.style.display !== 'none') {
         const domFx = normalizeFxKey(
           el?.dataset?.fx || el?.querySelector?.('input[type="range"]')?.dataset?.fx
         );
-        if (domFx !== 'none') {
-          used.add(domFx);
-        }
+        if (domFx !== 'none') used.add(domFx);
       }
     }
 
@@ -581,7 +553,7 @@
   /* AUDIO GRAPH                                                              */
   /* ======================================================================== */
   function resetAudioNode(ctx, node) {
-    if (!node || !ctx) return;
+    if (!node || !ctx || ctx.state === 'closed') return;
     if (node.gain) {
       node.gain.cancelScheduledValues(ctx.currentTime);
       node.gain.setTargetAtTime(0, ctx.currentTime, 0.005);
@@ -595,62 +567,67 @@
   }
 
   function applyChannelAudioGraph(channelNum) {
-    const ch = Number(channelNum) || state.activeChannel;
-    const core = window.__sigitalllCore;
-    const ctx = core?.getContext?.();
-    const chEffects = core?.channels?.get?.(ch)?.effects;
-    if (!chEffects || !ctx || ctx.state === 'closed') return;
+    if (isApplyingGraph) return;
+    isApplyingGraph = true;
+    try {
+      const ch = Number(channelNum) || state.activeChannel;
+      const core = window.__sigitalllCore;
+      const ctx = core?.getContext?.();
+      const chEffects = core?.channels?.get?.(ch)?.effects;
+      if (!chEffects || !ctx || ctx.state === 'closed') return;
 
-    const activeByFx = Object.create(null);
-    for (let sl = 1; sl <= MAX_SLOTS; sl += 1) {
-      const sState = slotStates[getSlotKey(ch, sl)];
-      if (!sState) continue;
-      const fxKey = normalizeFxKey(sState.fx);
-      const wet = clamp(Number(sState.params.wetMix) || 0, 0, MAX_SEND);
-      if (fxKey === 'none' || !sState.enabled || wet <= 0) continue;
-      if (!activeByFx[fxKey] || wet > activeByFx[fxKey].wet) {
-        activeByFx[fxKey] = { wet, sState };
+      const activeByFx = Object.create(null);
+      for (let sl = 1; sl <= MAX_SLOTS; sl += 1) {
+        const sState = slotStates[getSlotKey(ch, sl)];
+        if (!sState) continue;
+        const fxKey = normalizeFxKey(sState.fx);
+        const wet = clamp(Number(sState.params.wetMix) || 0, 0, MAX_SEND);
+        if (fxKey === 'none' || !sState.enabled || wet <= 0) continue;
+        if (!activeByFx[fxKey] || wet > activeByFx[fxKey].wet) {
+          activeByFx[fxKey] = { wet, sState };
+        }
       }
+
+      Object.entries(chEffects).forEach(([fxKey, node]) => {
+        if (!node) return;
+        const entry = activeByFx[fxKey];
+        if (!entry) {
+          resetAudioNode(ctx, node);
+          return;
+        }
+
+        const { wet, sState } = entry;
+        const delaySec = clamp(Number(sState.params.delayTime) || 0, 0, 2000) / 1000;
+        const fbRatio = clamp(Number(sState.params.feedback) || 0, 0, 95) / 100;
+        const hpFreq = clamp(Number(sState.params.highPass) || 20, 20, 20000);
+        const dampFreq = clamp(Number(sState.params.damping) || 8000, 200, 20000);
+
+        if (node.delayTime?.setTargetAtTime) {
+          node.delayTime.setTargetAtTime(delaySec, ctx.currentTime, 0.01);
+        }
+        if (node.feedback?.gain?.setTargetAtTime) {
+          node.feedback.gain.setTargetAtTime(fbRatio, ctx.currentTime, 0.01);
+        }
+        if (node.highPass?.frequency?.setTargetAtTime) {
+          node.highPass.frequency.setTargetAtTime(hpFreq, ctx.currentTime, 0.01);
+        }
+        if (node.damping?.frequency?.setTargetAtTime) {
+          node.damping.frequency.setTargetAtTime(dampFreq, ctx.currentTime, 0.01);
+        }
+        if (typeof node.setPingPong === 'function') {
+          node.setPingPong(Boolean(sState.pingPong));
+        }
+
+        if (node.gain) {
+          const maxGain = FX_FEATURE_CONFIGS[fxKey]?.maxGain ?? 0.42;
+          const targetGain = (wet / MAX_SEND) * maxGain;
+          node.gain.cancelScheduledValues(ctx.currentTime);
+          node.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.005);
+        }
+      });
+    } finally {
+      isApplyingGraph = false;
     }
-
-    Object.entries(chEffects).forEach(([fxKey, node]) => {
-      if (!node) return;
-      const entry = activeByFx[fxKey];
-
-      if (!entry) {
-        resetAudioNode(ctx, node);
-        return;
-      }
-
-      const { wet, sState } = entry;
-      const delaySec = clamp(Number(sState.params.delayTime) || 0, 0, 2000) / 1000;
-      const fbRatio = clamp(Number(sState.params.feedback) || 0, 0, 95) / 100;
-      const hpFreq = clamp(Number(sState.params.highPass) || 20, 20, 20000);
-      const dampFreq = clamp(Number(sState.params.damping) || 8000, 200, 20000);
-
-      if (node.delayTime?.setTargetAtTime) {
-        node.delayTime.setTargetAtTime(delaySec, ctx.currentTime, 0.01);
-      }
-      if (node.feedback?.gain?.setTargetAtTime) {
-        node.feedback.gain.setTargetAtTime(fbRatio, ctx.currentTime, 0.01);
-      }
-      if (node.highPass?.frequency?.setTargetAtTime) {
-        node.highPass.frequency.setTargetAtTime(hpFreq, ctx.currentTime, 0.01);
-      }
-      if (node.damping?.frequency?.setTargetAtTime) {
-        node.damping.frequency.setTargetAtTime(dampFreq, ctx.currentTime, 0.01);
-      }
-      if (typeof node.setPingPong === 'function') {
-        node.setPingPong(Boolean(sState.pingPong));
-      }
-
-      if (node.gain) {
-        const maxGain = FX_FEATURE_CONFIGS[fxKey]?.maxGain ?? 0.42;
-        const targetGain = (wet / MAX_SEND) * maxGain;
-        node.gain.cancelScheduledValues(ctx.currentTime);
-        node.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.005);
-      }
-    });
   }
 
   function syncAudioNodeWetGain(channelNum, fxKey, wetVal, isEnabled) {
@@ -683,7 +660,7 @@
   /* ======================================================================== */
   /* VISUAL SYNC                                                              */
   /* ======================================================================== */
-  function syncSlotVisual(channelNum, slotNum, decreaseMarker = false, visualFloatVal = null) {
+  function syncSlotVisual(channelNum, slotNum, decreaseMarker = false, visualFloatVal = null, applyGraph = true) {
     const sState = getSlotState(channelNum, slotNum);
     const isNone = sState.fx === 'none';
     const slotEl = findSlotElement(channelNum, slotNum);
@@ -693,55 +670,52 @@
       : clampedVal;
     const pct = isNone ? 0 : (smoothSource / MAX_SEND) * 100;
 
-    isNormalizingBars = true;
-    try {
-      if (slotEl) {
-        slotEl.dataset.fx = sState.fx;
+    if (slotEl) {
+      slotEl.dataset.fx = sState.fx;
 
-        if (slotEl.classList.contains('channel-send-knob')) {
-          slotEl.dataset.value = String(clampedVal);
-          slotEl.setAttribute('aria-valuenow', String(clampedVal));
-          slotEl.setAttribute('aria-valuemax', String(MAX_SEND));
-          slotEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
-          slotEl.style.setProperty('--angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
-        } else {
-          const nameEl = slotEl.querySelector('.knob-name');
-          if (nameEl) {
-            nameEl.textContent = sState.label;
-            nameEl.dataset.sendPickerBound = '1';
-          }
+      if (slotEl.classList.contains('channel-send-knob')) {
+        slotEl.dataset.value = String(clampedVal);
+        slotEl.setAttribute('aria-valuenow', String(clampedVal));
+        slotEl.setAttribute('aria-valuemax', String(MAX_SEND));
+        slotEl.style.setProperty('--pct', `${pct.toFixed(1)}%`);
+        slotEl.style.setProperty('--angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
+      } else {
+        const nameEl = slotEl.querySelector('.knob-name');
+        if (nameEl) {
+          nameEl.textContent = sState.label;
+          nameEl.dataset.sendPickerBound = '1';
+        }
 
-          const rangeInput = slotEl.querySelector('input[type="range"]');
-          const knobEl = slotEl.querySelector('.knob');
-          const outputEl = slotEl.querySelector('output');
+        const rangeInput = slotEl.querySelector('input[type="range"]');
+        const knobEl = slotEl.querySelector('.knob');
+        const outputEl = slotEl.querySelector('output');
 
-          if (rangeInput) {
-            rangeInput.dataset.fx = sState.fx;
-            rangeInput.min = '0';
-            rangeInput.max = String(MAX_SEND);
-            rangeInput.value = String(clampedVal);
-            rangeInput.dataset.prevFxVal = String(clampedVal);
-          }
+        if (rangeInput) {
+          rangeInput.dataset.fx = sState.fx;
+          rangeInput.min = '0';
+          rangeInput.max = String(MAX_SEND);
+          rangeInput.value = String(clampedVal);
+          rangeInput.dataset.prevFxVal = String(clampedVal);
+        }
 
-          if (knobEl) {
-            knobEl.style.setProperty('--knob-angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
-            knobEl.style.setProperty('--knob-pct', String(Math.round(pct)));
-          }
+        if (knobEl) {
+          knobEl.style.setProperty('--knob-angle', `${(-135 + pct * 2.7).toFixed(1)}deg`);
+          knobEl.style.setProperty('--knob-pct', String(Math.round(pct)));
+        }
 
-          const active = !isNone && clampedVal > 0;
-          slotEl.classList.toggle('is-active', active);
-          nameEl?.classList.toggle('active', active);
+        const active = !isNone && clampedVal > 0;
+        slotEl.classList.toggle('is-active', active);
+        nameEl?.classList.toggle('active', active);
 
-          if (outputEl) {
-            outputEl.textContent = decreaseMarker && !isNone ? '-' : `${clampedVal}`;
-          }
+        if (outputEl) {
+          outputEl.textContent = decreaseMarker && !isNone ? '-' : `${clampedVal}`;
         }
       }
-    } finally {
-      isNormalizingBars = false;
     }
 
-    applyChannelAudioGraph(channelNum);
+    if (applyGraph) {
+      applyChannelAudioGraph(channelNum);
+    }
   }
 
   function applyEffect(input, explicitValue = null) {
@@ -756,7 +730,7 @@
         state.activeChannel ||
         1
     );
-    const slotNum = Number(slotEl?.dataset?.sendSlot || resolveSlotNumber(slotEl) || state.activeSlot || 1);
+    const slotNum = Number(slotEl?.dataset?.sendSlot || state.activeSlot || 1);
     const fxKey = normalizeFxKey(slotEl?.dataset?.fx || input.dataset.fx);
 
     if (fxKey === 'none') {
@@ -791,10 +765,9 @@
     const fxKey = normalizeFxKey(fxName);
     const core = window.__sigitalllCore;
     const chNum = Number(sourceCh);
-    const validIds = [1, 2];
-
     const targets = new Set();
-    if (validIds.includes(chNum)) targets.add(chNum);
+
+    if (chNum === 1 || chNum === 2) targets.add(chNum);
 
     const routeSelects = [...document.querySelectorAll('.input-target-select')];
     const targetChs = [];
@@ -823,7 +796,7 @@
           if (inp) {
             applyEffect(inp, fxKey === 'none' ? 0 : value);
           } else {
-            const slNum = resolveSlotNumber(slotEl);
+            const slNum = Number(slotEl.dataset.sendSlot || 1);
             if (fxKey === 'none') {
               clearSlotFeature(targetCh, slNum);
             } else {
@@ -842,9 +815,7 @@
       normalizeNoneBars(targetCh);
     });
 
-    if (core?.hooks?.syncShortcutPanelState) {
-      core.hooks.syncShortcutPanelState();
-    }
+    core?.hooks?.syncShortcutPanelState?.();
   }
 
   function setSlotFeature(channelNum, slotNum, fxKey) {
@@ -880,7 +851,7 @@
     channelsToInit.forEach((ch) => {
       for (let sl = 1; sl <= MAX_SLOTS; sl += 1) {
         slotStates[getSlotKey(ch, sl)] = makeSlotEntry(ch, sl, null, 0);
-        syncSlotVisual(ch, sl, false);
+        syncSlotVisual(ch, sl, false, null, false);
       }
       normalizeNoneBars(ch);
       applyChannelAudioGraph(ch);
@@ -926,7 +897,7 @@
     closeFxPicker();
 
     const chNum = resolveChannelFromSlotEl(slotEl);
-    const slotNum = resolveSlotNumber(slotEl);
+    const slotNum = Number(slotEl.dataset.sendSlot || 1);
     const currentFx = normalizeFxKey(getSlotState(chNum, slotNum).fx);
     const usedFx = getUsedFxInChannel(chNum, slotNum);
 
@@ -960,8 +931,7 @@
     });
 
     const hostDialog = slotEl.closest('dialog[open]');
-    const hostContainer = hostDialog || document.body || document.documentElement;
-    hostContainer.appendChild(menu);
+    (hostDialog || document.body).appendChild(menu);
     pickerEl = menu;
     pickerTriggerEl = triggerBtn;
 
@@ -978,37 +948,52 @@
     menu.style.top = `${Math.round(top)}px`;
   }
 
-  function filterExternalFxPicker(menuEl) {
-    if (!menuEl || !menuEl.classList?.contains('send-fx-picker')) return;
-    if (menuEl === pickerEl) return;
+  /* ======================================================================== */
+  /* DRAG KNOB SEND + FADER BERDIRI (THROTTLED VIA rAF)                       */
+  /* ======================================================================== */
+  function stepDragFrame() {
+    dragRafId = 0;
+    const moveEvent = pendingDragEvent;
+    pendingDragEvent = null;
+    if (!moveEvent || !activeSendDrag) return;
 
-    const usedFx = getUsedFxInChannel(lastClickedChannel, lastClickedSlot);
-    const currentFx = normalizeFxKey(getSlotState(lastClickedChannel, lastClickedSlot).fx);
-    const allowedKeys = new Set(FX_OPTIONS.map((o) => o.key));
+    const sState = getSlotState(activeSendDrag.chNum, activeSendDrag.slotNum);
+    if (sState.fx === 'none') {
+      hideFloatingFader();
+      return;
+    }
 
-    menuEl.querySelectorAll('.send-fx-picker-btn').forEach((btn) => {
-      const key = labelToFxKey(btn.textContent);
-      if (
-        (key !== 'none' && !allowedKeys.has(key)) ||
-        (key !== 'none' && usedFx.has(key)) ||
-        (key !== 'none' && key === currentFx)
-      ) {
-        btn.remove();
-      }
-    });
+    const deltaY = activeSendDrag.startY - moveEvent.clientY;
+    const rawTarget = clamp(
+      activeSendDrag.startVal + (deltaY / DRAG_DISTANCE_PX) * MAX_SEND,
+      0,
+      MAX_SEND
+    );
+    activeSendDrag.smoothVal += (rawTarget - activeSendDrag.smoothVal) * SMOOTH_FACTOR;
+
+    const nextVal = Math.round(clamp(activeSendDrag.smoothVal, 0, MAX_SEND));
+    sState.params.wetMix = nextVal;
+    sState.enabled = nextVal > 0;
+
+    syncSlotVisual(activeSendDrag.chNum, activeSendDrag.slotNum, false, activeSendDrag.smoothVal, true);
+    updateFloatingFader(
+      activeSendDrag.captureEl,
+      activeSendDrag.smoothVal,
+      0,
+      MAX_SEND,
+      sState.label || 'SEND',
+      `${nextVal}`,
+      { x: activeSendDrag.startX, y: activeSendDrag.startY },
+      false
+    );
   }
 
-  /* ======================================================================== */
-  /* DRAG KNOB SEND + MUNCULKAN FADER BERDIRI                                 */
-  /* ======================================================================== */
   function initChannelSendKnobDrag(controlEl) {
     if (!controlEl || controlEl.dataset.sendKnobDragBound === '1') return;
     controlEl.dataset.sendKnobDragBound = '1';
 
     const nameBtn = controlEl.querySelector('.knob-name');
-    if (nameBtn) {
-      nameBtn.dataset.sendPickerBound = '1';
-    }
+    if (nameBtn) nameBtn.dataset.sendPickerBound = '1';
 
     const knobEl = controlEl.classList.contains('channel-send-knob')
       ? controlEl
@@ -1016,17 +1001,15 @@
     knobEl.style.touchAction = 'none';
 
     const chNum = resolveChannelFromSlotEl(controlEl);
-    const slotNum = resolveSlotNumber(controlEl);
+    const slotNum = Number(controlEl.dataset.sendSlot || 1);
 
-    if (!controlEl.dataset.channel) {
-      controlEl.dataset.channel = String(chNum);
-    }
+    if (!controlEl.dataset.channel) controlEl.dataset.channel = String(chNum);
 
     const key = getSlotKey(chNum, slotNum);
     if (!slotStates[key]) {
       slotStates[key] = makeSlotEntry(chNum, slotNum, null, 0);
     }
-    syncSlotVisual(chNum, slotNum, false);
+    syncSlotVisual(chNum, slotNum, false, null, false);
 
     knobEl.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.knob-name')) return;
@@ -1052,8 +1035,6 @@
         slotNum,
         startX: e.clientX,
         startY: e.clientY,
-        lastX: e.clientX,
-        lastY: e.clientY,
         startVal: startWet,
         smoothVal: startWet,
       };
@@ -1068,7 +1049,8 @@
         MAX_SEND,
         sState.label || 'SEND',
         `${Math.round(startWet)}`,
-        { x: e.clientX, y: e.clientY }
+        { x: e.clientX, y: e.clientY },
+        true
       );
     });
 
@@ -1090,55 +1072,27 @@
       state.activeSlot = slotNum;
 
       syncSlotVisual(chNum, slotNum, nextVal < currentVal);
-      updateFloatingFader(
-        knobEl,
-        nextVal,
-        0,
-        MAX_SEND,
-        sState.label || 'SEND',
-        `${nextVal}`
-      );
+      updateFloatingFader(knobEl, nextVal, 0, MAX_SEND, sState.label || 'SEND', `${nextVal}`, null, true);
     });
   }
 
   document.addEventListener('pointermove', (e) => {
     if (!activeSendDrag || e.pointerId !== activeSendDrag.pointerId) return;
-
-    const sState = getSlotState(activeSendDrag.chNum, activeSendDrag.slotNum);
-    if (sState.fx === 'none') {
-      hideFloatingFader();
-      return;
+    e.preventDefault();
+    pendingDragEvent = { clientX: e.clientX, clientY: e.clientY };
+    if (!dragRafId) {
+      dragRafId = requestAnimationFrame(stepDragFrame);
     }
-
-    if (e.cancelable) {
-      e.preventDefault();
-    }
-    const deltaY = activeSendDrag.startY - e.clientY;
-    const rawTarget = clamp(
-      activeSendDrag.startVal + (deltaY / DRAG_DISTANCE_PX) * MAX_SEND,
-      0,
-      MAX_SEND
-    );
-    activeSendDrag.smoothVal += (rawTarget - activeSendDrag.smoothVal) * SMOOTH_FACTOR;
-
-    const nextVal = Math.round(clamp(activeSendDrag.smoothVal, 0, MAX_SEND));
-    sState.params.wetMix = nextVal;
-    sState.enabled = nextVal > 0;
-    syncSlotVisual(activeSendDrag.chNum, activeSendDrag.slotNum, false, activeSendDrag.smoothVal);
-
-    updateFloatingFader(
-      activeSendDrag.captureEl,
-      activeSendDrag.smoothVal,
-      0,
-      MAX_SEND,
-      sState.label || 'SEND',
-      `${nextVal}`,
-      { x: activeSendDrag.startX, y: activeSendDrag.startY }
-    );
   });
 
   const finishActiveKnobDrag = (e) => {
     if (!activeSendDrag || e.pointerId !== activeSendDrag.pointerId) return;
+    if (dragRafId) {
+      cancelAnimationFrame(dragRafId);
+      dragRafId = 0;
+    }
+    pendingDragEvent = null;
+
     const session = activeSendDrag;
     activeSendDrag = null;
 
@@ -1160,51 +1114,32 @@
   document.addEventListener('pointercancel', finishActiveKnobDrag);
 
   window.addEventListener('blur', () => {
+    if (dragRafId) {
+      cancelAnimationFrame(dragRafId);
+      dragRafId = 0;
+    }
+    pendingDragEvent = null;
     if (activeSendDrag) {
-      const session = activeSendDrag;
       activeSendDrag = null;
-      try {
-        session.captureEl?.releasePointerCapture?.(session.pointerId);
-      } catch (_) {}
       hideFloatingFader();
     }
   });
 
-  window.addEventListener('scroll', () => {
+  const repositionOnViewportChange = () => {
     if (activeSendDrag?.captureEl && floatingFaderEl && !floatingFaderEl.hidden) {
       const anchor =
         Number.isFinite(activeSendDrag.startX) && Number.isFinite(activeSendDrag.startY)
           ? { x: activeSendDrag.startX, y: activeSendDrag.startY }
           : null;
-      positionFloatingFader(activeSendDrag.captureEl, anchor);
-    }
-  }, { passive: true });
-
-  window.addEventListener('resize', () => {
-    if (activeSendDrag?.captureEl && floatingFaderEl && !floatingFaderEl.hidden) {
-      const anchor =
-        Number.isFinite(activeSendDrag.startX) && Number.isFinite(activeSendDrag.startY)
-          ? { x: activeSendDrag.startX, y: activeSendDrag.startY }
-          : null;
-      positionFloatingFader(activeSendDrag.captureEl, anchor);
+      positionFloatingFader(activeSendDrag.captureEl, anchor, true);
     }
     if (pickerEl && pickerTriggerEl) {
       closeFxPicker();
     }
-  });
+  };
 
-  document.addEventListener(
-    'click',
-    (e) => {
-      const nameBtn = e.target.closest('.fx-section .knob-name');
-      if (!nameBtn) return;
-      const slotEl = nameBtn.closest('.knob-control');
-      if (!slotEl) return;
-      lastClickedChannel = resolveChannelFromSlotEl(slotEl);
-      lastClickedSlot = resolveSlotNumber(slotEl);
-    },
-    true
-  );
+  window.addEventListener('scroll', repositionOnViewportChange, { passive: true });
+  window.addEventListener('resize', repositionOnViewportChange);
 
   document.addEventListener('click', (e) => {
     const nameBtn = e.target.closest('.fx-section .knob-name');
@@ -1221,70 +1156,19 @@
     }
   });
 
-  document
-    .querySelectorAll('.channel-send-knob, .fx-section .knob-control[data-send-slot], .knob-control')
-    .forEach(initChannelSendKnobDrag);
-
-  const allSendRows = [...document.querySelectorAll('.fx-section .knob-row, .knob-row')];
-  allSendRows.forEach((rowEl) => {
-    const ch = getChannelIndexForRow(rowEl);
-    normalizeNoneBars(ch);
-  });
-
-  const rowSyncObserver = new MutationObserver((mutations) => {
-    if (isNormalizingBars) return;
-    const affectedChannels = new Set();
-    mutations.forEach((mut) => {
-      const targetEl = mut.target?.nodeType === 1 ? mut.target : mut.target?.parentElement;
-      if (!targetEl) return;
-      if (targetEl.closest?.('.floating-fader-popup, .send-fx-picker')) return;
-      const rowEl = targetEl.closest?.('.knob-row');
-      if (rowEl) {
-        affectedChannels.add(getChannelIndexForRow(rowEl));
-      }
-    });
-    if (affectedChannels.size > 0) {
-      affectedChannels.forEach((ch) => normalizeNoneBars(ch));
-    }
-  });
-
-  const pickerObserver = new MutationObserver((mutations) => {
-    for (const mut of mutations) {
-      mut.addedNodes.forEach((node) => {
-        if (node.nodeType !== 1) return;
-        if (node.classList?.contains('send-fx-picker')) {
-          filterExternalFxPicker(node);
-        } else if (node.querySelectorAll) {
-          node.querySelectorAll('.send-fx-picker').forEach(filterExternalFxPicker);
-        }
-      });
-    }
-  });
-
-  function attachObservers() {
-    const root = document.body;
-    if (!root) return;
-    rowSyncObserver.observe(root, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['data-fx'],
-    });
-    pickerObserver.observe(root, { childList: true, subtree: true });
-  }
-
-  if (document.body) {
-    attachObservers();
-  } else {
-    document.addEventListener('DOMContentLoaded', attachObservers, { once: true });
-  }
-
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeFxPicker();
       hideFloatingFader();
     }
+  });
+
+  document
+    .querySelectorAll('.channel-send-knob, .fx-section .knob-control[data-send-slot], .knob-control')
+    .forEach(initChannelSendKnobDrag);
+
+  [...document.querySelectorAll('.fx-section .knob-row, .knob-row')].forEach((rowEl) => {
+    normalizeNoneBars(getChannelIndexForRow(rowEl));
   });
 
   window.SigitalllSendPanel = {
