@@ -76,6 +76,16 @@
             <button type="button" class="insert-slot" data-insert="mega" data-channel="1">Mega</button>
             <button type="button" class="insert-slot" data-insert="trem" data-channel="1">Trem</button>
             <button type="button" class="insert-slot" data-insert="pan" data-channel="1">Pan</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="1"
+              aria-label="Tambah efek insert Channel 1"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -85,37 +95,37 @@
             <input class="mic-device" data-channel="1" type="file" accept="audio/*" hidden>
           </div>
           <div class="knob-row" data-sends-channel="1">
-            <div class="knob-control" data-send-slot="1" data-fx="none">
+            <div class="knob-control" data-channel="1" data-send-slot="1" data-fx="none">
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 1" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="2" data-fx="chorus">
+            <div class="knob-control" data-channel="1" data-send-slot="2" data-fx="chorus">
               <button type="button" class="knob-name">Chorus</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="chorus" data-channel="1" aria-label="Mic 1 chorus" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="3" data-fx="echo">
+            <div class="knob-control" data-channel="1" data-send-slot="3" data-fx="echo">
               <button type="button" class="knob-name">Delay</button>
-              <input type="range" min="0" max="12" step="1" value="12" data-fx="echo" data-channel="1" aria-label="Mic 1 delay" tabindex="-1">
-              <span class="knob" style="--knob-angle:135deg; --knob-pct:100;"><i></i></span>
-              <output>12</output>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="echo" data-channel="1" aria-label="Mic 1 delay" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="4" data-fx="reverb">
+            <div class="knob-control" data-channel="1" data-send-slot="4" data-fx="reverb">
               <button type="button" class="knob-name">Reverb</button>
-              <input type="range" min="0" max="12" step="1" value="8" data-fx="reverb" data-channel="1" aria-label="Mic 1 reverb" tabindex="-1">
-              <span class="knob" style="--knob-angle:45deg; --knob-pct:67;"><i></i></span>
-              <output>8</output>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="reverb" data-channel="1" aria-label="Mic 1 reverb" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="5" data-fx="none">
+            <div class="knob-control" data-channel="1" data-send-slot="5" data-fx="none">
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 5" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+            <div class="knob-control" data-channel="1" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="1" aria-label="Mic 1 send 6" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
@@ -185,6 +195,16 @@
             <button type="button" class="insert-slot" data-insert="mega" data-channel="2">Mega</button>
             <button type="button" class="insert-slot" data-insert="trem" data-channel="2">Trem</button>
             <button type="button" class="insert-slot" data-insert="pan" data-channel="2">Pan</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="2"
+              aria-label="Tambah efek insert Channel 2"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -194,37 +214,37 @@
             <input class="mic-device" data-channel="2" type="file" accept="audio/*" hidden>
           </div>
           <div class="knob-row" data-sends-channel="2">
-            <div class="knob-control" data-send-slot="1" data-fx="none">
+            <div class="knob-control" data-channel="2" data-send-slot="1" data-fx="none">
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 1" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="2" data-fx="chorus">
+            <div class="knob-control" data-channel="2" data-send-slot="2" data-fx="chorus">
               <button type="button" class="knob-name">Chorus</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="chorus" data-channel="2" aria-label="Mic 2 chorus" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="3" data-fx="echo">
+            <div class="knob-control" data-channel="2" data-send-slot="3" data-fx="echo">
               <button type="button" class="knob-name">Delay</button>
-              <input type="range" min="0" max="12" step="1" value="12" data-fx="echo" data-channel="2" aria-label="Mic 2 delay" tabindex="-1">
-              <span class="knob" style="--knob-angle:135deg; --knob-pct:100;"><i></i></span>
-              <output>12</output>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="echo" data-channel="2" aria-label="Mic 2 delay" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="4" data-fx="reverb">
+            <div class="knob-control" data-channel="2" data-send-slot="4" data-fx="reverb">
               <button type="button" class="knob-name">Reverb</button>
-              <input type="range" min="0" max="12" step="1" value="8" data-fx="reverb" data-channel="2" aria-label="Mic 2 reverb" tabindex="-1">
-              <span class="knob" style="--knob-angle:45deg; --knob-pct:67;"><i></i></span>
-              <output>8</output>
+              <input type="range" min="0" max="12" step="1" value="0" data-fx="reverb" data-channel="2" aria-label="Mic 2 reverb" tabindex="-1">
+              <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
+              <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="5" data-fx="none">
+            <div class="knob-control" data-channel="2" data-send-slot="5" data-fx="none">
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 5" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
               <output>0</output>
             </div>
-            <div class="knob-control" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
+            <div class="knob-control" data-channel="2" data-send-slot="6" data-fx="none" data-send-hidden="true" hidden>
               <button type="button" class="knob-name">None</button>
               <input type="range" min="0" max="12" step="1" value="0" data-fx="none" data-channel="2" aria-label="Mic 2 send 6" tabindex="-1">
               <span class="knob" style="--knob-angle:-135deg; --knob-pct:0;"><i></i></span>
@@ -285,6 +305,16 @@
           <div class="insert-list">
             <button type="button" class="insert-slot active" data-insert="strip" data-channel="11">Channel Strip</button>
             <button type="button" class="insert-slot" data-insert="tune" data-channel="11">Tune</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="11"
+              aria-label="Tambah efek insert Guest"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -383,6 +413,16 @@
             <button type="button" class="insert-slot" data-insert="eq" data-channel="3">EQ</button>
             <button type="button" class="insert-slot" data-insert="wide" data-channel="3">WIDE</button>
             <button type="button" class="insert-slot" data-insert="duck" data-channel="3">DUCK</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="3"
+              aria-label="Tambah efek insert Browser"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -481,6 +521,16 @@
             <button type="button" class="insert-slot" data-insert="eq" data-channel="4">EQ</button>
             <button type="button" class="insert-slot" data-insert="wide" data-channel="4">WIDE</button>
             <button type="button" class="insert-slot" data-insert="duck" data-channel="4">DUCK</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="4"
+              aria-label="Tambah efek insert Player"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -575,7 +625,17 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
+            <button type="button" class="insert-slot empty-slot" data-channel="6">Tanpa insert</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="6"
+              aria-label="Tambah efek insert Pad"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -670,7 +730,17 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
+            <button type="button" class="insert-slot empty-slot" data-channel="7">Tanpa insert</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="7"
+              aria-label="Tambah efek insert Aux 1"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -765,7 +835,17 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
+            <button type="button" class="insert-slot empty-slot" data-channel="8">Tanpa insert</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="8"
+              aria-label="Tambah efek insert Aux 2"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -860,7 +940,17 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
+            <button type="button" class="insert-slot empty-slot" data-channel="9">Tanpa insert</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="9"
+              aria-label="Tambah efek insert Aux 3"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -955,7 +1045,17 @@
         <section class="card-insert insert-section">
           <div class="section-title"><span>INSERT</span></div>
           <div class="insert-list">
-            <div class="insert-slot empty-slot" aria-disabled="true">Tanpa insert</div>
+            <button type="button" class="insert-slot empty-slot" data-channel="10">Tanpa insert</button>
+            <button
+              type="button"
+              class="insert-slot insert-add-bar"
+              data-insert-add-slot="true"
+              data-channel="10"
+              aria-label="Tambah efek insert Aux 4"
+            >
+              <span class="insert-add-plus">+</span>
+              <span class="insert-add-text">Tambah Insert</span>
+            </button>
           </div>
         </section>
 
@@ -1654,6 +1754,48 @@
       </div>
     </form>
   </dialog>
+
+  <!-- INSERT EFFECT PICKER MODAL -->
+  <div id="insertEffectPicker" class="fx-picker" hidden aria-hidden="true">
+    <div class="fx-picker-backdrop" data-fx-close></div>
+    <section class="fx-picker-panel" role="dialog" aria-modal="true" aria-labelledby="fxPickerTitle">
+      <header class="fx-picker-header">
+        <div>
+          <span class="fx-picker-eyebrow">INSERT FX LIBRARY</span>
+          <h2 id="fxPickerTitle">Pilih Efek — <span id="fxPickerTarget">CH · Slot 1</span></h2>
+        </div>
+        <button type="button" class="fx-picker-close" id="fxPickerClose" aria-label="Tutup panel efek">✕</button>
+      </header>
+
+      <div class="fx-picker-toolbar">
+        <input
+          type="search"
+          id="fxSearchInput"
+          class="fx-search-input"
+          placeholder="Cari efek (misal: EQ, Reverb, Comp, De-Esser...)"
+          autocomplete="off"
+        />
+        <div class="fx-category-tabs" id="fxCategoryTabs" role="tablist" aria-label="Kategori efek">
+          <button type="button" class="fx-cat-btn active" data-cat="all">Semua</button>
+          <button type="button" class="fx-cat-btn" data-cat="dynamics">Dynamics</button>
+          <button type="button" class="fx-cat-btn" data-cat="eq-tone">EQ &amp; Tone</button>
+          <button type="button" class="fx-cat-btn" data-cat="modulation">Modulasi</button>
+          <button type="button" class="fx-cat-btn" data-cat="time-space">Time &amp; Space</button>
+          <button type="button" class="fx-cat-btn" data-cat="utility">Utility &amp; Pitch</button>
+        </div>
+      </div>
+
+      <div class="fx-list" id="fxListContainer" role="listbox" aria-label="Daftar efek insert"></div>
+
+      <footer class="fx-picker-footer">
+        <button type="button" class="fx-clear-btn" id="fxClearSlotBtn">Kosongkan Slot</button>
+        <div class="fx-footer-actions">
+          <button type="button" class="fx-cancel-btn" id="fxCancelBtn">Batal</button>
+          <button type="button" class="fx-apply-btn" id="fxApplyBtn" disabled>Pasang Efek</button>
+        </div>
+      </footer>
+    </section>
+  </div>
 
   <script src="app.js"></script>
   <script src="labels-dock.js"></script>
