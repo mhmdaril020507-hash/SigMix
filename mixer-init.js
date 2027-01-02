@@ -56,6 +56,7 @@
   let audioStartPromise = null;
   let activeSendPicker = null;
   let cleanupSendPicker = null;
+  let cleanupPanDrag = null;
   let isSyncingMixerVisibility = false;
   let activeKnobDrag = null;
 
@@ -584,11 +585,15 @@
         syncPanUI(wrap, startValue);
       }
 
+      cleanupPanDrag?.();
+    }
+
+    cleanupPanDrag = () => {
       activePanDrag = null;
       window.removeEventListener('pointermove', handleWindowPanMove);
       window.removeEventListener('pointerup', handleWindowPanEnd);
       window.removeEventListener('pointercancel', handleWindowPanEnd);
-    }
+    };
 
     $$('.channel-strip .pan-box .pan-slider-wrap').forEach((wrap) => {
       if (wrap.dataset.panVerticalBound === '1') return;
@@ -618,6 +623,7 @@
         e.preventDefault();
         e.stopPropagation();
 
+        cleanupPanDrag?.();
         activePanDrag = {
           pointerId: e.pointerId,
           wrap,
@@ -1169,6 +1175,7 @@
       clearTimeout(usbState.refreshTimer);
       usbState.refreshTimer = null;
     }
+    cleanupPanDrag?.();
     closeSendFxPicker();
     hooks?.closeBottomLabelEditor?.();
     window.softStopBrowserPcm?.();
