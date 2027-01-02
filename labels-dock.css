@@ -1,5 +1,53 @@
 :root {
   --bottom-dock-height: 46px;
+  --rear-dock-height: 46px; /* seukuran bar bawah */
+  --hide-grip-height: 14px; /* sesuai tinggi .hide-sheet-handle yang mengintip */
+  --mixer-height: calc(
+    100dvh - var(--top-safe-offset, 0px) - var(--bottom-dock-height, 46px) -
+    var(--hide-grip-height, 14px) - env(safe-area-inset-bottom, 0px)
+  );
+}
+
+/* ========================================================================== */
+/* BASE VIEWPORT & ANTI-TRANSFORM GUARD FOR FIXED BOTTOM DOCK                 */
+/* ========================================================================== */
+html,
+body {
+  height: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  transform: none !important;
+  filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+}
+
+.app-shell {
+  position: fixed;
+  top: var(--top-safe-offset, 0px);
+  left: 0;
+  right: 0;
+  bottom: calc(
+    var(--bottom-dock-height, 46px) + var(--hide-grip-height, 14px) +
+    env(safe-area-inset-bottom, 0px)
+  );
+  height: var(--mixer-height);
+  min-height: 0;
+  max-height: var(--mixer-height);
+  z-index: 40;
+  transform: none !important;
+  filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+}
+
+/* Ruang aman bawah agar konten mixer/fader tidak tertutup dock & panel shortcut */
+.mixer-scroll-area,
+.mixer-main,
+.channels-container {
+  padding-bottom: calc(var(--bottom-dock-height, 46px) + 22px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ========================================================================== */
@@ -8,7 +56,7 @@
 .bottom-label-editor {
   box-sizing: border-box;
   position: fixed;
-  z-index: 9999;
+  z-index: 10000;
   width: 224px;
   max-width: calc(100vw - 20px);
   padding: 10px;
@@ -132,6 +180,72 @@
 }
 
 /* ========================================================================== */
+/* REAR BOTTOM DOCK (DI BELAKANG BAR BAWAH UNTUK CONTROL, PAD, DLL.)          */
+/* ========================================================================== */
+.rear-bottom-dock {
+  position: fixed !important;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--rear-dock-height, 46px) + env(safe-area-inset-bottom, 0px));
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: #35363a;
+  border-top: 1px solid #393a3e;
+  box-sizing: border-box;
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+  touch-action: none;
+  z-index: 50;
+  /* di belakang #channelBottomDock (9999) dan .quick-shortcut-panel (55) */
+}
+
+.rear-bottom-dock.is-visible {
+  bottom: calc(var(--bottom-dock-height, 46px) + env(safe-area-inset-bottom, 0px));
+  z-index: 58;
+}
+
+.rear-dock-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.rear-dock-btn,
+.rear-pad-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #55575e;
+  border-radius: 4px;
+  background: #2b2c30;
+  color: var(--text);
+  font: 700 9px/1 var(--mono);
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+.rear-dock-btn:hover,
+.rear-pad-btn:hover {
+  border-color: var(--lime);
+  background: #38393e;
+}
+
+.rear-pad-btn.active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #18200e;
+}
+
+/* ========================================================================== */
 /* BOTTOM DOCK BAR (SATU BARIS, IKON PUTIH), GRIP & SHORTCUT PANEL           */
 /* ========================================================================== */
 .channel-bottom-dock,
@@ -142,15 +256,16 @@
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  z-index: 60 !important;
+  z-index: 9999 !important;
   display: flex !important;
   flex-direction: row !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
   gap: 2px;
+  min-height: var(--bottom-dock-height, 46px);
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
-  background: #424347;
-  border-top: 1px solid #393a3e;
+  background: #424347 !important;
+  border-top: 1px solid #393a3e !important;
   width: 100% !important;
   max-width: 100% !important;
   box-sizing: border-box;
