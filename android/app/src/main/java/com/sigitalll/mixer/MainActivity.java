@@ -122,7 +122,9 @@ public class MainActivity extends BridgeActivity {
 
     private void startCaptureServiceSafe() {
         try {
-            ContextCompat.startForegroundService(this, new Intent(this, MediaCaptureService.class));
+            Intent serviceIntent = new Intent(this, MediaCaptureService.class);
+            serviceIntent.setAction(MediaCaptureService.ACTION_START);
+            ContextCompat.startForegroundService(this, serviceIntent);
         } catch (Exception e) {
             Log.e(TAG, "Gagal start MediaCaptureService", e);
         }
@@ -256,6 +258,14 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void attachMixerBridgeIfReady() {
+        WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+        if (capWebView != null) {
+            capWebView.setBackgroundColor(Color.TRANSPARENT);
+            capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupSplitLayout() {
         try {
@@ -348,6 +358,8 @@ public class MainActivity extends BridgeActivity {
                 );
             }
 
+            attachMixerBridgeIfReady();
+
             ViewCompat.setOnApplyWindowInsetsListener(splitVerticalRoot, (v, insets) -> {
                 Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
                 Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
@@ -366,16 +378,11 @@ public class MainActivity extends BridgeActivity {
 
             splitVerticalRoot.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                attachMixerBridgeIfReady();
                 if (browserWebView != null && browserWebView.getUrl() == null) {
                     browserWebView.loadUrl(DEFAULT_BROWSER_URL);
                 }
                 applyVerticalSplitLayout();
-
-                WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
-                if (capWebView != null) {
-                    capWebView.setBackgroundColor(Color.TRANSPARENT);
-                    capWebView.addJavascriptInterface(mixerBridge, "AndroidBridge");
-                }
                 notifyNativeUsbDevicesChanged();
             });
         } catch (Exception e) {
@@ -776,6 +783,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        attachMixerBridgeIfReady();
         if (browserWebView != null) {
             browserWebView.onResume();
         }
@@ -855,7 +863,7 @@ public class MainActivity extends BridgeActivity {
             audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && audioDeviceCallback == null) {
             audioDeviceCallback = new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
@@ -1200,6 +1208,13 @@ public class MainActivity extends BridgeActivity {
         mainHandler.removeCallbacksAndMessages(null);
         pendingWebPermissionRequest = null;
 
+        WebView capWebView = this.bridge != null ? this.bridge.getWebView() : null;
+        if (capWebView != null) {
+            try {
+                capWebView.removeJavascriptInterface("AndroidBridge");
+            } catch (Exception ignored) {}
+        }
+
         if (browserWebView != null) {
             ViewGroup parent = (ViewGroup) browserWebView.getParent();
             if (parent != null) {
@@ -1228,7 +1243,9 @@ public class MainActivity extends BridgeActivity {
 
         if (!isChangingConfigurations() && !keepBrowserMediaAlive) {
             try {
-                stopService(new Intent(this, MediaCaptureService.class));
+                Intent stopIntent = new Intent(this, MediaCaptureService.class);
+                stopIntent.setAction(MediaCaptureService.ACTION_STOP);
+                startService(stopIntent);
             } catch (Exception ignored) {}
         }
 
