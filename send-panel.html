@@ -1,72 +1,381 @@
-  <section class="send-panel" id="sendPanel" aria-label="Send Effects Panel">
-    <div class="send-panel-header">
-      <h2 class="send-panel-title">Send FX Panel</h2>
-      
-      <div class="route-group">
-        <label for="sendTargetSelect">Target Input:</label>
-        <select id="sendTargetSelect" aria-label="Target Input Send">
-          <option value="1">IN 1</option>
-          <option value="2">IN 2</option>
-          <option value="1+2">IN 1 + 2</option>
-        </select>
+<section class="send-panel" id="sendPanel" aria-label="Send Effects Panel">
+  <div class="send-panel-header">
+    <h2 class="send-panel-title">Send FX Panel</h2>
+
+    <div class="route-group">
+      <label for="sendTargetSelect">Target Input:</label>
+      <select id="sendTargetSelect" aria-label="Target Input Send">
+        <option value="1">IN 1</option>
+        <option value="2">IN 2</option>
+        <option value="1+2">IN 1 + 2</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="fx-grid" id="sendFxGrid">
+    <div class="fx-card" data-fx-card="echo">
+      <div class="fx-top">
+        <span class="fx-name">Echo</span>
+        <output class="fx-val" for="sendEcho">0</output>
+      </div>
+      <input id="sendEcho" type="range" min="0" max="12" step="1" value="0" data-send-fx="echo" />
+      <div class="fx-actions">
+        <button type="button" class="btn toggle" data-send-toggle="echo">ON/OFF</button>
+        <button type="button" class="btn" data-send-reset="echo">0</button>
       </div>
     </div>
-    
-    <div class="fx-grid" id="sendFxGrid">
-      <div class="fx-card" data-fx-card="echo">
-        <div class="fx-top">
-          <span class="fx-name">Echo</span>
-          <output class="fx-val" for="sendEcho">0</output>
-        </div>
-        <input id="sendEcho" type="range" min="0" max="12" step="1" value="0" data-send-fx="echo" />
-        <div class="fx-actions">
-          <button type="button" class="btn toggle" data-send-toggle="echo">ON/OFF</button>
-          <button type="button" class="btn" data-send-reset="echo">0</button>
-        </div>
+
+    <div class="fx-card" data-fx-card="reverb">
+      <div class="fx-top">
+        <span class="fx-name">Reverb</span>
+        <output class="fx-val" for="sendReverb">0</output>
       </div>
-      
-      <div class="fx-card" data-fx-card="reverb">
-        <div class="fx-top">
-          <span class="fx-name">Reverb</span>
-          <output class="fx-val" for="sendReverb">0</output>
-        </div>
-        <input id="sendReverb" type="range" min="0" max="12" step="1" value="0" data-send-fx="reverb" />
-        <div class="fx-actions">
-          <button type="button" class="btn toggle" data-send-toggle="reverb">ON/OFF</button>
-          <button type="button" class="btn" data-send-reset="reverb">0</button>
-        </div>
-      </div>
-      
-      <div class="fx-card" data-fx-card="chorus">
-        <div class="fx-top">
-          <span class="fx-name">Chorus</span>
-          <output class="fx-val" for="sendChorus">0</output>
-        </div>
-        <input id="sendChorus" type="range" min="0" max="12" step="1" value="0" data-send-fx="chorus" />
-        <div class="fx-actions">
-          <button type="button" class="btn toggle" data-send-toggle="chorus">ON/OFF</button>
-          <button type="button" class="btn" data-send-reset="chorus">0</button>
-        </div>
-      </div>
-      
-      <div class="fx-card" data-fx-card="harm">
-        <div class="fx-top">
-          <span class="fx-name">Harm</span>
-          <output class="fx-val" for="sendHarm">0</output>
-        </div>
-        <input id="sendHarm" type="range" min="0" max="12" step="1" value="0" data-send-fx="harm" />
-        <div class="fx-actions">
-          <button type="button" class="btn toggle" data-send-toggle="harm">ON/OFF</button>
-          <button type="button" class="btn" data-send-reset="harm">0</button>
-        </div>
+      <input id="sendReverb" type="range" min="0" max="12" step="1" value="0" data-send-fx="reverb" />
+      <div class="fx-actions">
+        <button type="button" class="btn toggle" data-send-toggle="reverb">ON/OFF</button>
+        <button type="button" class="btn" data-send-reset="reverb">0</button>
       </div>
     </div>
-    
-    <div class="send-panel-footer">
-      <span class="status-text" id="sendPanelStatus">Siap · Target: IN 1</span>
-      <div class="footer-actions">
-        <button type="button" class="btn" id="sendClearAllBtn">Reset Semua</button>
-        <button type="button" class="btn" id="sendApplyBtn">Terapkan</button>
+
+    <div class="fx-card" data-fx-card="chorus">
+      <div class="fx-top">
+        <span class="fx-name">Chorus</span>
+        <output class="fx-val" for="sendChorus">0</output>
+      </div>
+      <input id="sendChorus" type="range" min="0" max="12" step="1" value="0" data-send-fx="chorus" />
+      <div class="fx-actions">
+        <button type="button" class="btn toggle" data-send-toggle="chorus">ON/OFF</button>
+        <button type="button" class="btn" data-send-reset="chorus">0</button>
       </div>
     </div>
+
+    <div class="fx-card" data-fx-card="harm">
+      <div class="fx-top">
+        <span class="fx-name">Harm</span>
+        <output class="fx-val" for="sendHarm">0</output>
+      </div>
+      <input id="sendHarm" type="range" min="0" max="12" step="1" value="0" data-send-fx="harm" />
+      <div class="fx-actions">
+        <button type="button" class="btn toggle" data-send-toggle="harm">ON/OFF</button>
+        <button type="button" class="btn" data-send-reset="harm">0</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="send-panel-footer">
+    <span class="status-text" id="sendPanelStatus">Siap · Target: IN 1</span>
+    <div class="footer-actions">
+      <button type="button" class="btn" id="sendClearAllBtn">Reset Semua</button>
+      <button type="button" class="btn" id="sendApplyBtn">Terapkan</button>
+    </div>
+  </div>
+</section>
+
+<div id="insertEffectPicker" class="fx-picker" hidden aria-hidden="true">
+  <div class="fx-picker-backdrop" data-fx-close></div>
+  <section class="fx-picker-panel" role="dialog" aria-modal="true" aria-labelledby="fxPickerTitle">
+    <header class="fx-picker-header">
+      <div>
+        <span class="fx-picker-eyebrow">INSERT FX LIBRARY</span>
+        <h2 id="fxPickerTitle">Pilih Efek — <span id="fxPickerTarget">CH · Slot 1</span></h2>
+      </div>
+      <button type="button" class="fx-picker-close" id="fxPickerClose" aria-label="Tutup panel efek">✕</button>
+    </header>
+
+    <div class="fx-picker-toolbar">
+      <input
+        type="search"
+        id="fxSearchInput"
+        class="fx-search-input"
+        placeholder="Cari efek (misal: EQ, Reverb, Comp, De-Esser...)"
+        autocomplete="off"
+      />
+      <div class="fx-category-tabs" id="fxCategoryTabs" role="tablist" aria-label="Kategori efek">
+        <button type="button" class="fx-cat-btn active" data-cat="all">Semua</button>
+        <button type="button" class="fx-cat-btn" data-cat="dynamics">Dynamics</button>
+        <button type="button" class="fx-cat-btn" data-cat="eq-tone">EQ &amp; Tone</button>
+        <button type="button" class="fx-cat-btn" data-cat="modulation">Modulasi</button>
+        <button type="button" class="fx-cat-btn" data-cat="time-space">Time &amp; Space</button>
+        <button type="button" class="fx-cat-btn" data-cat="utility">Utility &amp; Pitch</button>
+      </div>
+    </div>
+
+    <div class="fx-list" id="fxListContainer" role="listbox" aria-label="Daftar efek insert"></div>
+
+    <footer class="fx-picker-footer">
+      <button type="button" class="fx-clear-btn" id="fxClearSlotBtn">Kosongkan Slot</button>
+      <div class="fx-footer-actions">
+        <button type="button" class="fx-cancel-btn" id="fxCancelBtn">Batal</button>
+        <button type="button" class="fx-apply-btn" id="fxApplyBtn" disabled>Pasang Efek</button>
+      </div>
+    </footer>
   </section>
+</div>
+
+<section class="curve-studio" id="mixarCurveStudio" aria-label="MixAr Curve Studio">
+  <header class="app-header">
+    <div class="header-left">
+      <div>
+        <div class="brand-title">MixAr Curve Studio</div>
+        <div class="brand-sub" id="modeSubtitle">Parametric EQ (20 Hz – 20 kHz) · Klik &amp; geser titik kurva atau knob</div>
+      </div>
+    </div>
+
+    <div class="tab-bar" role="tablist" aria-label="Mode Kurva">
+      <button type="button" class="tab-btn active" id="tabPeq" onclick="switchMode('peq')">PEQ</button>
+      <button type="button" class="tab-btn" id="tabGate" onclick="switchMode('gate')">Gate</button>
+      <button type="button" class="tab-btn" id="tabComp" onclick="switchMode('comp')">Comp</button>
+    </div>
+
+    <div class="header-actions">
+      <select class="ctrl-select" id="presetSelect" aria-label="Pilih Preset" onchange="applyPreset(this.value)">
+        <option value="flat">Preset: Flat / Default</option>
+        <option value="vocal">Preset: Vocal Clarity</option>
+        <option value="warm">Preset: Warm Low-Mid</option>
+        <option value="bright">Preset: Air &amp; Presence</option>
+      </select>
+      <button type="button" class="action-btn danger" onclick="resetCurrentMode()">Reset</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="curve-panel" aria-label="Panel Kurva">
+      <div class="curve-top-row">
+        <div class="badge-group" id="modeToggles"></div>
+        <div class="band-selector" id="bandSelector"></div>
+      </div>
+
+      <div class="graph-outer">
+        <div class="graph-middle">
+          <div class="y-axis" id="yAxisLabels"></div>
+          <div class="graph-canvas-box" id="graphBox">
+            <svg id="curveSvg" viewBox="0 0 600 280" preserveAspectRatio="none">
+              <defs>
+                <pattern id="curveGrid" width="40" height="46.66" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 46.66" fill="none" stroke="#363942" stroke-width="1" />
+                </pattern>
+                <linearGradient id="gradLowcut" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#ef4444" stop-opacity="0.12" />
+                  <stop offset="100%" stop-color="#ef4444" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="gradB0" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.55" />
+                  <stop offset="50%" stop-color="#06b6d4" stop-opacity="0.2" />
+                  <stop offset="100%" stop-color="#06b6d4" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="gradB1" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#a855f7" stop-opacity="0.55" />
+                  <stop offset="50%" stop-color="#a855f7" stop-opacity="0.2" />
+                  <stop offset="100%" stop-color="#a855f7" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="gradB2" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#eab308" stop-opacity="0.55" />
+                  <stop offset="50%" stop-color="#eab308" stop-opacity="0.2" />
+                  <stop offset="100%" stop-color="#eab308" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="gradB3" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f97316" stop-opacity="0.55" />
+                  <stop offset="50%" stop-color="#f97316" stop-opacity="0.2" />
+                  <stop offset="100%" stop-color="#f97316" stop-opacity="0.55" />
+                </linearGradient>
+                <linearGradient id="gradDyn" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.45" />
+                  <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.06" />
+                </linearGradient>
+              </defs>
+
+              <rect width="600" height="280" fill="url(#curveGrid)" />
+              <line id="refLine" x1="0" y1="140" x2="600" y2="140" stroke="#535762" stroke-width="1.2" />
+
+              <g id="peqLayer">
+                <path id="fillLowcut" d="" fill="url(#gradLowcut)" />
+                <path id="fillB0" d="" fill="url(#gradB0)" />
+                <path id="fillB1" d="" fill="url(#gradB1)" />
+                <path id="fillB2" d="" fill="url(#gradB2)" />
+                <path id="fillB3" d="" fill="url(#gradB3)" />
+                <path id="peqCurve" d="" stroke="#eab308" stroke-width="2.5" fill="none" />
+
+                <circle class="curve-node" id="nodeLowcut" cx="60" cy="220" r="9" fill="#ef4444" stroke="#ffffff" stroke-width="1.5" />
+                <circle class="curve-node" id="nodeB0" cx="150" cy="140" r="9" fill="#06b6d4" stroke="#ffffff" stroke-width="1.5" />
+                <circle class="curve-node" id="nodeB1" cx="270" cy="140" r="9" fill="#a855f7" stroke="#ffffff" stroke-width="1.5" />
+                <circle class="curve-node" id="nodeB2" cx="390" cy="140" r="9" fill="#eab308" stroke="#ffffff" stroke-width="1.5" />
+                <circle class="curve-node" id="nodeB3" cx="510" cy="140" r="9" fill="#f97316" stroke="#ffffff" stroke-width="1.5" />
+              </g>
+
+              <g id="dynLayer" style="display:none;">
+                <line x1="0" y1="280" x2="600" y2="0" stroke="#535762" stroke-width="1" stroke-dasharray="4,4" />
+                <path id="dynFill" d="" fill="url(#gradDyn)" />
+                <path id="dynCurve" d="" stroke="#f59e0b" stroke-width="2.5" fill="none" />
+                <circle class="curve-node" id="dynNode1" cx="240" cy="220" r="9" fill="#272930" stroke="#f59e0b" stroke-width="2.5" />
+                <circle class="curve-node" id="dynNode2" cx="340" cy="120" r="9" fill="#272930" stroke="#f59e0b" stroke-width="2.5" />
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="x-axis" id="xAxisLabels"></div>
+      </div>
+    </section>
+
+    <section class="controls-panel" aria-label="Kontrol Parameter">
+      <div class="knobs-row" id="knobsContainer"></div>
+      <div class="readout-card" id="statusReadout"></div>
+    </section>
+  </main>
+</section>
+
+<section class="eq-detail-studio" id="eqDetailStudio" aria-label="MixAr EQ Detail Studio">
+  <header class="eqd-header">
+    <div class="eqd-title-wrap">
+      <h2 class="eqd-title">MixAr Curve Studio</h2>
+      <p class="eqd-sub" id="eqdSubtitle">Parametric EQ (20 Hz – 20 kHz) · Klik &amp; geser titik kurva atau knob</p>
+    </div>
+
+    <div class="eqd-mode-tabs" role="tablist" aria-label="Mode Studio">
+      <button type="button" class="eqd-tab active" data-eqd-mode="peq" aria-selected="true">PEQ</button>
+      <button type="button" class="eqd-tab" data-eqd-mode="gate" aria-selected="false">Gate</button>
+      <button type="button" class="eqd-tab" data-eqd-mode="comp" aria-selected="false">Comp</button>
+    </div>
+
+    <div class="eqd-top-actions">
+      <label class="eqd-sr-only" for="eqdPresetSelect">Preset EQ</label>
+      <select class="eqd-preset-select" id="eqdPresetSelect">
+        <option value="flat">Preset: Flat / Default</option>
+        <option value="vocal">Preset: Vocal Clarity</option>
+        <option value="warm">Preset: Warm Low-Mid</option>
+        <option value="bright">Preset: Air &amp; Presence</option>
+      </select>
+      <button type="button" class="eqd-reset-btn" id="eqdResetBtn">Reset</button>
+    </div>
+  </header>
+
+  <div class="eqd-stage">
+    <div class="eqd-toolbar">
+      <div class="eqd-left-toggles">
+        <button type="button" class="eqd-pill is-eq-on" id="eqdToggleEqBtn" aria-pressed="true">EQ: ON</button>
+        <button type="button" class="eqd-pill is-hpf-on" id="eqdToggleHpfBtn" aria-pressed="true">HPF: ON</button>
+      </div>
+
+      <div class="eqd-band-chips" id="eqdBandChips" role="group" aria-label="Pilih Band EQ">
+        <button type="button" class="eqd-band-chip" data-eqd-band="lowcut">Lowcut</button>
+        <button type="button" class="eqd-band-chip" data-eqd-band="0" style="--band-accent:#22d3ee;">B1</button>
+        <button type="button" class="eqd-band-chip" data-eqd-band="1" style="--band-accent:#a855f7;">B2</button>
+        <button type="button" class="eqd-band-chip is-selected" data-eqd-band="2" style="--band-accent:#facc15;">B3</button>
+        <button type="button" class="eqd-band-chip" data-eqd-band="3" style="--band-accent:#fb923c;">B4</button>
+      </div>
+    </div>
+
+    <div class="eqd-graph-shell">
+      <div class="eqd-y-axis" aria-hidden="true">
+        <span>+15</span>
+        <span>+10</span>
+        <span>+5</span>
+        <span>0</span>
+        <span>-5</span>
+        <span>-10</span>
+        <span>-15</span>
+      </div>
+
+      <div class="eqd-canvas-wrap" id="eqdCanvasWrap">
+        <svg id="eqdSvg" viewBox="0 0 800 380" preserveAspectRatio="none" role="img" aria-label="Kurva Parametric EQ 20 Hz sampai 20 kHz">
+          <defs>
+            <linearGradient id="eqdFillLowcut" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ef4444" stop-opacity="0.10" />
+              <stop offset="100%" stop-color="#ef4444" stop-opacity="0.48" />
+            </linearGradient>
+            <linearGradient id="eqdFillB0" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.45" />
+              <stop offset="50%" stop-color="#22d3ee" stop-opacity="0.14" />
+              <stop offset="100%" stop-color="#22d3ee" stop-opacity="0.45" />
+            </linearGradient>
+            <linearGradient id="eqdFillB1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#a855f7" stop-opacity="0.52" />
+              <stop offset="50%" stop-color="#a855f7" stop-opacity="0.18" />
+              <stop offset="100%" stop-color="#a855f7" stop-opacity="0.52" />
+            </linearGradient>
+            <linearGradient id="eqdFillB2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#eab308" stop-opacity="0.50" />
+              <stop offset="50%" stop-color="#eab308" stop-opacity="0.16" />
+              <stop offset="100%" stop-color="#eab308" stop-opacity="0.50" />
+            </linearGradient>
+            <linearGradient id="eqdFillB3" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fb923c" stop-opacity="0.45" />
+              <stop offset="50%" stop-color="#fb923c" stop-opacity="0.14" />
+              <stop offset="100%" stop-color="#fb923c" stop-opacity="0.45" />
+            </linearGradient>
+          </defs>
+
+          <g id="eqdGridLayer"></g>
+          <line id="eqdZeroLine" x1="0" y1="190" x2="800" y2="190" stroke="#64748b" stroke-width="1.3" />
+
+          <path id="eqdAreaLowcut" d="" fill="url(#eqdFillLowcut)" />
+          <path id="eqdAreaB0" d="" fill="url(#eqdFillB0)" />
+          <path id="eqdAreaB1" d="" fill="url(#eqdFillB1)" />
+          <path id="eqdAreaB2" d="" fill="url(#eqdFillB2)" />
+          <path id="eqdAreaB3" d="" fill="url(#eqdFillB3)" />
+
+          <path id="eqdMainCurve" d="" fill="none" stroke="#facc15" stroke-width="2.6" stroke-linejoin="round" />
+
+          <g id="eqdNodesLayer">
+            <ellipse class="eqd-node" id="eqdNodeLowcut" cx="110" cy="275" rx="10" ry="15" fill="#ef4444" stroke="#ffffff" stroke-width="2.2" />
+            <ellipse class="eqd-node" id="eqdNodeB0" cx="205" cy="190" rx="10" ry="15" fill="#22d3ee" stroke="#ffffff" stroke-width="2.2" />
+            <ellipse class="eqd-node" id="eqdNodeB1" cx="465" cy="95" rx="10" ry="15" fill="#a855f7" stroke="#ffffff" stroke-width="2.2" />
+            <ellipse class="eqd-node" id="eqdNodeB2" cx="555" cy="245" rx="10" ry="15" fill="#facc15" stroke="#ffffff" stroke-width="2.2" />
+            <ellipse class="eqd-node" id="eqdNodeB3" cx="680" cy="190" rx="10" ry="15" fill="#fb923c" stroke="#ffffff" stroke-width="2.2" />
+          </g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="eqd-x-axis" id="eqdXAxis" aria-hidden="true">
+      <span>20</span>
+      <span>50</span>
+      <span>100</span>
+      <span>250</span>
+      <span>500</span>
+      <span>1k</span>
+      <span>2.5k</span>
+      <span>5k</span>
+      <span>10k</span>
+      <span>20k</span>
+    </div>
+  </div>
+
+  <footer class="eqd-bottom-bar">
+    <div class="eqd-knobs-group" id="eqdKnobsGroup">
+      <div class="eqd-knob-box">
+        <span class="eqd-knob-lbl">FREQ</span>
+        <button type="button" class="eqd-knob-btn" id="eqdKnobFreq" aria-label="Frekuensi Band" style="--eqd-angle: 28deg;">
+          <span class="eqd-knob-pointer"></span>
+        </button>
+        <output class="eqd-knob-val" id="eqdValFreq">1.37 kHz</output>
+      </div>
+
+      <div class="eqd-knob-box">
+        <span class="eqd-knob-lbl">Q</span>
+        <button type="button" class="eqd-knob-btn" id="eqdKnobQ" aria-label="Faktor Q Band" style="--eqd-angle: -20deg;">
+          <span class="eqd-knob-pointer"></span>
+        </button>
+        <output class="eqd-knob-val" id="eqdValQ">2.5</output>
+      </div>
+
+      <div class="eqd-knob-box">
+        <span class="eqd-knob-lbl">GAIN</span>
+        <button type="button" class="eqd-knob-btn" id="eqdKnobGain" aria-label="Gain Band" style="--eqd-angle: -54deg;">
+          <span class="eqd-knob-pointer"></span>
+        </button>
+        <output class="eqd-knob-val" id="eqdValGain">-6.3 dB</output>
+      </div>
+    </div>
+
+    <aside class="eqd-readout-box" id="eqdReadoutBox" aria-live="polite">
+      <div class="eqd-readout-head" id="eqdReadoutTitle">Band 3 (High-Mid)</div>
+      <div class="eqd-readout-line">
+        <span>Freq: <strong id="eqdReadoutFreq">1.37 kHz</strong></span>
+        <span>Gain: <strong id="eqdReadoutGain">-6.3 dB</strong></span>
+      </div>
+      <div class="eqd-readout-line">
+        <span>Q Factor: <strong id="eqdReadoutQ">2.5</strong></span>
+      </div>
+    </aside>
+  </footer>
+</section>
