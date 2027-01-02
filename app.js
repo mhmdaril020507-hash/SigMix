@@ -8,6 +8,7 @@
   const channels = new Map();
   const activeChannelIds = [1, 2, 3, 4, 6, 11];
   const micChannelIds = [1, 2, 11];
+  const MAX_INSERT_SLOTS = 6;
 
   const defaults = {
     1: { level: 78, effects: { echo: 0, reverb: 0, harm: 0, chorus: 0 } },
@@ -27,21 +28,20 @@
   const MIXER_HIDDEN_CLASS = 'mixer-hidden';
 
   const DEFAULT_BROWSER_CONFIG = {
-  transferMs: 8,
-  queueCount: 6,
-  cpuPriority: 'max',
-  bufferMode: 'balanced',
-  micQueue: 'auto',
-  micPreset: 'unprocessed',
-  growAfterDropout: true,
-  outputPath: 'media',
-  baseJitterSec: 0.35,
-  maxJitterSec: 1.0,
-  minJitterSec: 0.08,
-  lightMode: false,
-  liveMode: false
-};
-
+    transferMs: 8,
+    queueCount: 6,
+    cpuPriority: 'max',
+    bufferMode: 'balanced',
+    micQueue: 'auto',
+    micPreset: 'unprocessed',
+    growAfterDropout: true,
+    outputPath: 'media',
+    baseJitterSec: 0.35,
+    maxJitterSec: 1.0,
+    minJitterSec: 0.08,
+    lightMode: false,
+    liveMode: false
+  };
 
   function clampNumber(val, fallback, min = -Infinity, max = Infinity) {
     const n = Number(val);
@@ -69,69 +69,68 @@
     return map[normalized] ?? 1;
   }
 
-function loadBrowserConfig() {
-  try {
-    const raw = localStorage.getItem(BROWSER_CONFIG_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_BROWSER_CONFIG };
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  function loadBrowserConfig() {
+    try {
+      const raw = localStorage.getItem(BROWSER_CONFIG_STORAGE_KEY);
+      if (!raw) return { ...DEFAULT_BROWSER_CONFIG };
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ...DEFAULT_BROWSER_CONFIG };
+      }
+
+      const minJitter = clampNumber(
+        parsed.minJitterSec,
+        DEFAULT_BROWSER_CONFIG.minJitterSec,
+        0.01,
+        0.5
+      );
+      const maxJitter = clampNumber(
+        parsed.maxJitterSec,
+        DEFAULT_BROWSER_CONFIG.maxJitterSec,
+        Math.max(0.1, minJitter + 0.05),
+        2.0
+      );
+
+      return {
+        ...DEFAULT_BROWSER_CONFIG,
+        ...parsed,
+        transferMs: clampNumber(parsed.transferMs, DEFAULT_BROWSER_CONFIG.transferMs, 0.5, 100),
+        queueCount: Math.round(clampNumber(parsed.queueCount, DEFAULT_BROWSER_CONFIG.queueCount, 1, 32)),
+        cpuPriority:
+          typeof parsed.cpuPriority === 'string' && parsed.cpuPriority.trim()
+            ? parsed.cpuPriority.trim()
+            : DEFAULT_BROWSER_CONFIG.cpuPriority,
+        bufferMode: VALID_BUFFER_MODES.includes(parsed.bufferMode)
+          ? parsed.bufferMode
+          : DEFAULT_BROWSER_CONFIG.bufferMode,
+        micQueue: normalizeMicQueue(parsed.micQueue),
+        micPreset:
+          typeof parsed.micPreset === 'string' && parsed.micPreset.trim()
+            ? parsed.micPreset.trim()
+            : DEFAULT_BROWSER_CONFIG.micPreset,
+        outputPath:
+          typeof parsed.outputPath === 'string' && parsed.outputPath.trim()
+            ? parsed.outputPath.trim()
+            : DEFAULT_BROWSER_CONFIG.outputPath,
+        minJitterSec: minJitter,
+        maxJitterSec: maxJitter,
+        baseJitterSec: clampNumber(
+          parsed.baseJitterSec,
+          DEFAULT_BROWSER_CONFIG.baseJitterSec,
+          minJitter,
+          maxJitter
+        ),
+        growAfterDropout:
+          typeof parsed.growAfterDropout === 'boolean'
+            ? parsed.growAfterDropout
+            : DEFAULT_BROWSER_CONFIG.growAfterDropout,
+        lightMode: Boolean(parsed.lightMode),
+        liveMode: Boolean(parsed.liveMode)
+      };
+    } catch (_) {
       return { ...DEFAULT_BROWSER_CONFIG };
     }
-
-    const minJitter = clampNumber(
-      parsed.minJitterSec,
-      DEFAULT_BROWSER_CONFIG.minJitterSec,
-      0.01,
-      0.5
-    );
-    const maxJitter = clampNumber(
-      parsed.maxJitterSec,
-      DEFAULT_BROWSER_CONFIG.maxJitterSec,
-      Math.max(0.1, minJitter + 0.05),
-      2.0
-    );
-
-    return {
-      ...DEFAULT_BROWSER_CONFIG,
-      ...parsed,
-      transferMs: clampNumber(parsed.transferMs, DEFAULT_BROWSER_CONFIG.transferMs, 0.5, 100),
-      queueCount: Math.round(clampNumber(parsed.queueCount, DEFAULT_BROWSER_CONFIG.queueCount, 1, 32)),
-      cpuPriority:
-        typeof parsed.cpuPriority === 'string' && parsed.cpuPriority.trim()
-          ? parsed.cpuPriority.trim()
-          : DEFAULT_BROWSER_CONFIG.cpuPriority,
-      bufferMode: VALID_BUFFER_MODES.includes(parsed.bufferMode)
-        ? parsed.bufferMode
-        : DEFAULT_BROWSER_CONFIG.bufferMode,
-      micQueue: normalizeMicQueue(parsed.micQueue),
-      micPreset:
-        typeof parsed.micPreset === 'string' && parsed.micPreset.trim()
-          ? parsed.micPreset.trim()
-          : DEFAULT_BROWSER_CONFIG.micPreset,
-      outputPath:
-        typeof parsed.outputPath === 'string' && parsed.outputPath.trim()
-          ? parsed.outputPath.trim()
-          : DEFAULT_BROWSER_CONFIG.outputPath,
-      minJitterSec: minJitter,
-      maxJitterSec: maxJitter,
-      baseJitterSec: clampNumber(
-        parsed.baseJitterSec,
-        DEFAULT_BROWSER_CONFIG.baseJitterSec,
-        minJitter,
-        maxJitter
-      ),
-      growAfterDropout:
-        typeof parsed.growAfterDropout === 'boolean'
-          ? parsed.growAfterDropout
-          : DEFAULT_BROWSER_CONFIG.growAfterDropout,
-      lightMode: Boolean(parsed.lightMode),
-      liveMode: Boolean(parsed.liveMode)
-    };
-  } catch (_) {
-    return { ...DEFAULT_BROWSER_CONFIG };
   }
-}
-
 
   function saveBrowserConfig(cfg) {
     try {
@@ -146,7 +145,7 @@ function loadBrowserConfig() {
   let mixerPageHidden = false;
   let keepBrowserAlive = false;
 
-    function computeEffectiveJitterSec() {
+  function computeEffectiveJitterSec() {
     const modeMultiplier =
       {
         stable: 1.25,
@@ -167,7 +166,6 @@ function loadBrowserConfig() {
       Math.min(browserState.maxJitterSec, Number(target.toFixed(3)))
     );
   }
-
 
   function readSavedMixerSettings() {
     try {
@@ -325,7 +323,10 @@ function loadBrowserConfig() {
     }
 
     if (panel) {
-      panel.hidden = !mixerPageHidden;
+      panel.hidden = false;
+      if (!mixerPageHidden) {
+        panel.classList.remove('is-open');
+      }
     }
 
     if (hideBtn) {
@@ -345,9 +346,7 @@ function loadBrowserConfig() {
       notifyAndroidKeepBrowserAlive(keepBrowserAlive || mixerPageHidden);
     }
 
-    if (mixerPageHidden) {
-      syncShortcutPanelState();
-    }
+    syncShortcutPanelState();
   }
 
   function setMixerHiddenState(hidden) {
@@ -1176,6 +1175,7 @@ function loadBrowserConfig() {
         );
 
         const onPointerMove = moveEvent => {
+          moveEvent.preventDefault();
           const dy = lastY - moveEvent.clientY;
           lastY = moveEvent.clientY;
           const travel = getTravelPx(control, cap);
@@ -1346,13 +1346,16 @@ function loadBrowserConfig() {
       knob.style.setProperty('--knob-pct', String(pct));
     }
 
-    const isActive = fxKey !== 'none' && clamped > 0;
+    const isBypassed = control.classList.contains('is-bypassed') || control.dataset.bypassed === 'true';
+    const isActive = fxKey !== 'none' && !isBypassed && clamped > 0;
     control.classList.toggle('is-active', isActive);
     nameEl?.classList.toggle('active', isActive);
 
     if (output) {
       if (fxSwitched || clamped === 0 || fxKey === 'none') {
         output.textContent = '0';
+      } else if (isBypassed) {
+        output.textContent = 'OFF';
       } else {
         const isDecreasing = Number.isFinite(prevVal) && clamped < prevVal;
         output.textContent = isDecreasing ? '-' : `${clamped}`;
@@ -1362,7 +1365,7 @@ function loadBrowserConfig() {
     input.dataset.prevFxVal = String(clamped);
 
     zeroAllChannelEffects(n);
-    if (fxKey !== 'none') {
+    if (fxKey !== 'none' && !isBypassed) {
       const node = channels.get(n)?.effects?.[fxKey];
       if (node?.gain && context && context.state !== 'closed') {
         const maximum = { echo: 0.42, reverb: 0.45, chorus: 0.45, harm: 0.5 };
@@ -1409,6 +1412,10 @@ function loadBrowserConfig() {
     syncShortcutPanelState();
   }
 
+  function isSlotBypassed(slotBtn) {
+    return Boolean(slotBtn?.classList.contains('is-bypassed') || slotBtn?.dataset?.bypassed === 'true');
+  }
+
   async function toggleInsertOnRoute(insertKey, forceState = null, sourceCh = null) {
     if (!insertKey) return;
     if (!context) await startAudio();
@@ -1421,10 +1428,15 @@ function loadBrowserConfig() {
         typeof forceState === 'boolean'
           ? forceState
           : slotBtn
-            ? !slotBtn.classList.contains('active')
+            ? isSlotBypassed(slotBtn) || !slotBtn.classList.contains('active')
             : !Boolean(graph?.inserts?.state?.[insertKey]);
 
-      slotBtn?.classList.toggle('active', nextState);
+      if (slotBtn) {
+        slotBtn.classList.toggle('active', nextState);
+        slotBtn.classList.toggle('is-bypassed', !nextState);
+        slotBtn.dataset.bypassed = String(!nextState);
+        slotBtn.setAttribute('aria-pressed', String(nextState));
+      }
 
       if (graph?.inserts && insertKey in graph.inserts.state) {
         graph.inserts.state[insertKey] = nextState;
@@ -1717,10 +1729,10 @@ function loadBrowserConfig() {
       const [chStr, insKey] = String(btn.dataset.shortcutInsert || '').split(':');
       const ch = Number(chStr);
       const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insKey}"]`);
-      btn.classList.toggle(
-        'active',
-        slotBtn ? slotBtn.classList.contains('active') : Boolean(channels.get(ch)?.inserts?.state?.[insKey])
-      );
+      const isSlotActive = slotBtn
+        ? slotBtn.classList.contains('active') && !isSlotBypassed(slotBtn)
+        : Boolean(channels.get(ch)?.inserts?.state?.[insKey]);
+      btn.classList.toggle('active', isSlotActive);
     });
 
     $$('[data-shortcut-route-insert]').forEach(btn => {
@@ -1728,7 +1740,9 @@ function loadBrowserConfig() {
       if (!insKey) return;
       const isActive = routeTargets.some(ch => {
         const slotBtn = $(`.insert-slot[data-channel="${ch}"][data-insert="${insKey}"]`);
-        return slotBtn ? slotBtn.classList.contains('active') : Boolean(channels.get(ch)?.inserts?.state?.[insKey]);
+        return slotBtn
+          ? slotBtn.classList.contains('active') && !isSlotBypassed(slotBtn)
+          : Boolean(channels.get(ch)?.inserts?.state?.[insKey]);
       });
       btn.classList.toggle('active', isActive);
     });
@@ -1736,7 +1750,9 @@ function loadBrowserConfig() {
     $$('[data-shortcut-fx]').forEach(btn => {
       const [chStr, fxKey] = String(btn.dataset.shortcutFx || '').split(':');
       const fxInput = $(`input[type="range"][data-channel="${Number(chStr)}"][data-fx="${fxKey}"]`);
-      btn.classList.toggle('active', fxInput ? Number(fxInput.value) > 0 : false);
+      const ctrl = fxInput?.closest('.knob-control');
+      const bypassed = isSlotBypassed(ctrl);
+      btn.classList.toggle('active', fxInput ? !bypassed && Number(fxInput.value) > 0 : false);
     });
 
     $$('[data-shortcut-route-fx]').forEach(btn => {
@@ -1744,7 +1760,9 @@ function loadBrowserConfig() {
       if (!fxKey) return;
       const isFxOn = routeTargets.some(ch => {
         const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
-        return inp ? Number(inp.value) > 0 : false;
+        const ctrl = inp?.closest('.knob-control');
+        const bypassed = isSlotBypassed(ctrl);
+        return inp ? !bypassed && Number(inp.value) > 0 : false;
       });
       btn.classList.toggle('active', isFxOn);
     });
@@ -1808,7 +1826,7 @@ function loadBrowserConfig() {
         const primaryCh = getRouteMicTargets()[0];
         const refSlot = $(`.insert-slot[data-channel="${primaryCh}"][data-insert="${insKey}"]`);
         const currentlyActive = refSlot
-          ? refSlot.classList.contains('active')
+          ? refSlot.classList.contains('active') && !isSlotBypassed(refSlot)
           : Boolean(channels.get(primaryCh)?.inserts?.state?.[insKey]);
         await toggleInsertOnRoute(insKey, !currentlyActive, primaryCh);
       });
@@ -1835,7 +1853,8 @@ function loadBrowserConfig() {
         if (!context) await startAudio();
         const isAnyOn = getRouteMicTargets().some(ch => {
           const inp = $(`input[type="range"][data-channel="${ch}"][data-fx="${fxKey}"]`);
-          return inp ? Number(inp.value) > 0 : false;
+          const ctrl = inp?.closest('.knob-control');
+          return inp ? !isSlotBypassed(ctrl) && Number(inp.value) > 0 : false;
         });
         applyFxToRoute(fxKey, isAnyOn ? 0 : 8, null);
       });
@@ -2278,7 +2297,7 @@ function loadBrowserConfig() {
           const insKey = btn.dataset.insert;
           const graph = channels.get(chNum);
           if (graph?.inserts && insKey in graph.inserts.state) {
-            graph.inserts.state[insKey] = btn.classList.contains('active');
+            graph.inserts.state[insKey] = btn.classList.contains('active') && !isSlotBypassed(btn);
           }
         });
         for (const chNum of activeChannelIds) {
@@ -2402,29 +2421,27 @@ function loadBrowserConfig() {
     setFader(number, numVal);
   }
 
-    window.syncChannel3FromBrowserVolume = function (vol01) {
+  window.syncChannel3FromBrowserVolume = function (vol01) {
     if (isSyncingCh3Browser) return;
     isSyncingCh3Browser = true;
     try {
       const clamped01 = Math.max(0, Math.min(1, Number(vol01) || 0));
-      const nextLevel = channelLevelFromBrowser01(clamped01);
-      const fader = $('.channel-fader[data-channel="3"]');
-      const currentVal = fader ? Number(fader.value) : Number(channels.get(3)?.level ?? nextLevel);
-
-      if (Math.abs(currentVal - nextLevel) < 0.5 && fader && Number(fader.value) === nextLevel) {
-        return;
-      }
-
-      if (fader) fader.value = String(nextLevel);
+      const nextLevel = typeof channelLevelFromBrowser01 === 'function'
+        ? channelLevelFromBrowser01(clamped01)
+        : Math.round(clamped01 * 1000) / 10;
 
       const busGain = nextLevel <= 0 ? 0 : Math.max(0.05, Math.min(1.5, clamped01 * 1.5));
       if (typeof window.setBrowserSourceLevel === 'function') {
         window.setBrowserSourceLevel(busGain);
       }
-      const graph = channels.get(3);
-      if (graph) graph.level = nextLevel;
-      if (context) refreshChannelGains();
-      setFader(3, nextLevel);
+
+      const graph = typeof channels !== 'undefined' ? channels.get(3) : null;
+      if (graph) {
+        graph.level = nextLevel;
+      }
+      if (typeof context !== 'undefined' && context && context.state !== 'closed') {
+        refreshChannelGains();
+      }
     } finally {
       isSyncingCh3Browser = false;
     }
@@ -2434,28 +2451,31 @@ function loadBrowserConfig() {
     window.syncChannel3FromBrowserVolume(vol01);
   };
 
-
   function refreshChannelGains() {
-    if (!context) return;
-    const soloActive = activeChannelIds.some(n => channels.get(n)?.solo);
+    if (typeof context === 'undefined' || !context || context.state === 'closed') return;
+    const soloActive = Array.isArray(activeChannelIds)
+      ? activeChannelIds.some(n => channels.get(n)?.solo)
+      : false;
 
     for (const n of activeChannelIds) {
       const graph = channels.get(n);
       const strip = $(`.channel-strip[data-channel="${n}"]`);
-      if (!graph || !strip) continue;
+      if (!graph || !graph.sum || !graph.sum.gain) continue;
 
       const suppressed = soloActive && !graph.solo;
       const gain = graph.mute || suppressed ? 0 : gainFor(graph.level);
 
       graph.sum.gain.cancelScheduledValues(context.currentTime);
       graph.sum.gain.setTargetAtTime(gain, context.currentTime, 0.004);
-      strip.classList.toggle('solo-suppressed', suppressed);
+      if (strip) {
+        strip.classList.toggle('solo-suppressed', suppressed);
+      }
     }
   }
 
   function disconnectChannelMic(number) {
-    const graph = channels.get(number);
-    if (!graph) return;
+    const graph = typeof channels !== 'undefined' ? channels.get(number) : null;
+    if (!graph || !Array.isArray(graph.sources)) return;
 
     graph.sources
       .filter(item => item.kind === 'mic')
@@ -2463,7 +2483,7 @@ function loadBrowserConfig() {
         try {
           item.source?.disconnect();
         } catch (_) {}
-        item.stream?.getTracks().forEach(track => {
+        item.stream?.getTracks?.().forEach(track => {
           try {
             track.stop();
           } catch (_) {}
@@ -2474,27 +2494,33 @@ function loadBrowserConfig() {
   }
 
   async function connectMic(number) {
-    if (!micChannelIds.includes(number)) return;
+    if (!Array.isArray(micChannelIds) || !micChannelIds.includes(number)) return;
 
-    callAndroidBridge('requestMicPermission');
-    if (!context) await startAudio();
-    if (!context) return;
+    if (typeof callAndroidBridge === 'function') {
+      callAndroidBridge('requestMicPermission');
+    }
+    if (typeof context === 'undefined' || !context) {
+      if (typeof startAudio === 'function') await startAudio();
+    }
+    if (typeof context === 'undefined' || !context) return;
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      notify('Akses mic memerlukan HTTPS atau localhost.');
+      if (typeof notify === 'function') notify('Akses mic memerlukan HTTPS atau localhost.');
       return;
     }
 
     const graph = channels.get(number);
     const button = $(`.source-button[data-channel="${number}"]`);
     const state = $(`#micState${number}`);
-    if (!graph) return;
+    if (!graph || !graph.input) return;
 
     if (graph.sources.some(item => item.kind === 'mic')) {
       disconnectChannelMic(number);
       button?.classList.remove('connected');
       if (state) state.textContent = 'Microphone disconnected';
-      notify(`Microphone dilepas dari Channel ${number === 11 ? 'GUEST' : number}.`);
+      if (typeof notify === 'function') {
+        notify(`Microphone dilepas dari Channel ${number === 11 ? 'GUEST' : number}.`);
+      }
       return;
     }
 
@@ -2503,9 +2529,13 @@ function loadBrowserConfig() {
     if (state) state.textContent = 'Meminta izin mic…';
 
     try {
-      const micPreset = browserState.micPreset || 'unprocessed';
-      const micQueueMult = getActiveMicQueueMultiplier();
-      const baseMicLatency = usbState.bufferSamples / (context.sampleRate || 48000);
+      const micPreset = (typeof browserState !== 'undefined' && browserState?.micPreset) || 'unprocessed';
+      const micQueueMult = typeof getActiveMicQueueMultiplier === 'function' ? getActiveMicQueueMultiplier() : 1;
+      const sampleRate = context.sampleRate || 48000;
+      const bufferSamples = (typeof usbState !== 'undefined' && Number(usbState?.bufferSamples) > 0)
+        ? Number(usbState.bufferSamples)
+        : 256;
+      const baseMicLatency = bufferSamples / sampleRate;
       const targetMicLatency = Math.max(
         0.004,
         Math.min(0.25, Number((baseMicLatency * micQueueMult).toFixed(4)))
@@ -2551,14 +2581,18 @@ function loadBrowserConfig() {
         button?.classList.remove('connected');
       });
 
-      notify(`Microphone terhubung ke Channel ${number === 11 ? 'GUEST' : number}. Gunakan headset untuk mencegah feedback.`);
+      if (typeof notify === 'function') {
+        notify(`Microphone terhubung ke Channel ${number === 11 ? 'GUEST' : number}. Gunakan headset untuk mencegah feedback.`);
+      }
     } catch (error) {
       console.error(error);
       disconnectChannelMic(number);
       if (state) {
         state.textContent = error.name === 'NotAllowedError' ? 'Permission denied' : 'No device connected';
       }
-      notify(error.name === 'NotAllowedError' ? 'Izin microphone ditolak.' : 'Microphone tidak dapat diakses.');
+      if (typeof notify === 'function') {
+        notify(error.name === 'NotAllowedError' ? 'Izin microphone ditolak.' : 'Microphone tidak dapat diakses.');
+      }
     } finally {
       if (button) button.disabled = false;
     }
@@ -2569,7 +2603,8 @@ function loadBrowserConfig() {
     const safeLevel = Number.isFinite(raw) ? Math.max(0, Math.min(2.0, raw)) : 1.5;
     browserSourceLevel = safeLevel;
 
-    if (browserInputGain && context && context.state !== 'closed') {
+    if (typeof browserInputGain !== 'undefined' && browserInputGain &&
+        typeof context !== 'undefined' && context && context.state !== 'closed') {
       browserInputGain.gain.cancelScheduledValues(context.currentTime);
       browserInputGain.gain.setTargetAtTime(safeLevel, context.currentTime, 0.004);
     }
@@ -2617,19 +2652,19 @@ function loadBrowserConfig() {
   }
 
   function flushPendingBrowserPcm() {
-    if (!context || context.state !== 'running') return;
-    ensureBrowserBusConnected(true);
-    while (pendingBrowserPcmQueue.length > 0) {
+    if (typeof context === 'undefined' || !context || context.state !== 'running') return;
+    if (typeof ensureBrowserBusConnected === 'function') ensureBrowserBusConnected(true);
+    while (Array.isArray(pendingBrowserPcmQueue) && pendingBrowserPcmQueue.length > 0) {
       const item = pendingBrowserPcmQueue.shift();
       scheduleDecodedPcm(item.samples, item.rate, item.chCount);
     }
   }
 
   function scheduleDecodedPcm(int16Samples, rate, chCount) {
-    if (!context || context.state !== 'running') return false;
+    if (typeof context === 'undefined' || !context || context.state !== 'running') return false;
     const ch3 = channels.get(3);
     if (!ch3) return false;
-    if (!browserInputGain) ensureBrowserBusConnected(true);
+    if (!browserInputGain && typeof ensureBrowserBusConnected === 'function') ensureBrowserBusConnected(true);
     if (!browserInputGain) return false;
 
     const frameCount = Math.floor(int16Samples.length / chCount);
@@ -2647,13 +2682,15 @@ function loadBrowserConfig() {
       return true;
     });
 
-        const maxLeadSec = Math.max(0.25, Math.min(1.2, browserPcmJitterTarget * 2.0));
+    const jitterTarget = typeof browserPcmJitterTarget === 'number' && Number.isFinite(browserPcmJitterTarget)
+      ? browserPcmJitterTarget
+      : 0.38;
+    const maxLeadSec = Math.max(0.25, Math.min(1.2, jitterTarget * 2.0));
     if (browserPcmNextTime > now + maxLeadSec) {
       browserPcmSources.forEach(stopBrowserSourceItem);
       browserPcmSources = [];
-      browserPcmNextTime = now + Math.min(0.4, browserPcmJitterTarget);
+      browserPcmNextTime = now + Math.min(0.4, jitterTarget);
     }
-
 
     while (browserPcmSources.length > 24) {
       stopBrowserSourceItem(browserPcmSources.shift());
@@ -2682,7 +2719,7 @@ function loadBrowserConfig() {
     source.buffer = audioBuffer;
     source.connect(browserInputGain);
 
-     let scheduledStart;
+    let scheduledStart;
     if (browserPcmNextTime <= now + 0.002) {
       const streamWasFlowing =
         browserPcmNextTime > 0 &&
@@ -2690,16 +2727,17 @@ function loadBrowserConfig() {
         (now - lastUnderrunBoostAt) > 2.5;
 
       if (streamWasFlowing) {
-        usbState.dropouts += 1;
+        if (typeof usbState !== 'undefined' && usbState) {
+          usbState.dropouts = (Number(usbState.dropouts) || 0) + 1;
+        }
         lastUnderrunBoostAt = now;
-        window.BrowserAudioController.onStreamUnderrun();
+        window.BrowserAudioController?.onStreamUnderrun?.();
       }
-      const prebufferSec = Math.min(0.18, Math.max(0.03, browserPcmJitterTarget * 0.45));
+      const prebufferSec = Math.min(0.18, Math.max(0.03, jitterTarget * 0.45));
       scheduledStart = now + prebufferSec;
     } else {
       scheduledStart = browserPcmNextTime;
     }
-
 
     lastBrowserPcmPushAt = now;
     source.start(scheduledStart);
@@ -2747,7 +2785,7 @@ function loadBrowserConfig() {
 
     if (!int16Samples || int16Samples.length <= 0) return false;
 
-    browserPcmPushCount += 1;
+    browserPcmPushCount = (Number(browserPcmPushCount) || 0) + 1;
     lastBrowserPcmInfo = {
       rate,
       chCount,
@@ -2758,10 +2796,12 @@ function loadBrowserConfig() {
       ch3Gain: channels.get(3)?.sum?.gain?.value ?? null
     };
 
-    if (!context || context.state === 'closed') {
+    if (typeof context === 'undefined' || !context || context.state === 'closed') {
       pendingBrowserPcmQueue.push({ samples: int16Samples, rate, chCount });
       if (pendingBrowserPcmQueue.length > 32) pendingBrowserPcmQueue.shift();
-      startAudio().then(flushPendingBrowserPcm).catch(() => {});
+      if (typeof startAudio === 'function') {
+        startAudio().then(flushPendingBrowserPcm).catch(() => {});
+      }
       return true;
     }
 
@@ -2777,8 +2817,10 @@ function loadBrowserConfig() {
   };
 
   window.stopBrowserPcm = function () {
-    pendingBrowserPcmQueue.length = 0;
-    browserPcmSources.forEach(stopBrowserSourceItem);
+    if (Array.isArray(pendingBrowserPcmQueue)) pendingBrowserPcmQueue.length = 0;
+    if (Array.isArray(browserPcmSources)) {
+      browserPcmSources.forEach(stopBrowserSourceItem);
+    }
     browserPcmSources = [];
     browserPcmNextTime = 0;
     browserPcmActive = false;
@@ -3458,6 +3500,7 @@ function loadBrowserConfig() {
   window.exportMixerState = function () {
     const snapshot = {
       version: 1,
+      maxInsertSlots: MAX_INSERT_SLOTS,
       inputRoute: activeInputRoute,
       channelRoutes: { ...channelRoutes },
       bufferSamples: usbState.bufferSamples,
@@ -3537,8 +3580,10 @@ function loadBrowserConfig() {
             Object.entries(cfg.inserts).forEach(([insKey, enabled]) => {
               if (insKey in graph.inserts.state) {
                 graph.inserts.state[insKey] = Boolean(enabled);
-                $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)
-                  ?.classList.toggle('active', Boolean(enabled));
+                const slotEl = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
+                slotEl?.classList.toggle('active', Boolean(enabled));
+                slotEl?.classList.toggle('is-bypassed', !Boolean(enabled));
+                if (slotEl) slotEl.dataset.bypassed = String(!Boolean(enabled));
               }
             });
             graph.inserts.rebuild();
@@ -3560,6 +3605,22 @@ function loadBrowserConfig() {
     initInputTargetSelects();
     initBottomDockAndLabels();
     initBottomHideToggle();
+
+    document.addEventListener('insert-effect-change', () => {
+      syncShortcutPanelState();
+    });
+
+    document.addEventListener('insert-effect-toggle', event => {
+      const slotEl = event.target?.closest?.('.insert-slot');
+      const ch = Number(slotEl?.dataset?.channel || slotEl?.closest?.('.channel-strip')?.dataset?.channel);
+      const insKey = slotEl?.dataset?.insert;
+      const enabled = Boolean(event.detail?.enabled);
+      if (ch && insKey && channels.get(ch)?.inserts && insKey in channels.get(ch).inserts.state) {
+        channels.get(ch).inserts.state[insKey] = enabled;
+        channels.get(ch).inserts.rebuild();
+      }
+      syncShortcutPanelState();
+    });
 
     const audioTabBtn = $('.top-tab[data-tab="audio"]');
     const audioDialog = $('#audioDialog');
@@ -3759,7 +3820,9 @@ function loadBrowserConfig() {
             if (graph?.inserts) {
               for (const insKey of Object.keys(graph.inserts.state)) {
                 graph.inserts.state[insKey] = false;
-                $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)?.classList.remove('active');
+                const slotEl = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
+                slotEl?.classList.remove('active', 'is-bypassed');
+                if (slotEl) slotEl.dataset.bypassed = 'false';
               }
               graph.inserts.rebuild();
             }
@@ -3768,7 +3831,10 @@ function loadBrowserConfig() {
           if ((n === 3 || n === 4) && graph?.inserts && defaults[n].inserts) {
             for (const [insKey, insVal] of Object.entries(defaults[n].inserts)) {
               graph.inserts.state[insKey] = insVal;
-              $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`)?.classList.toggle('active', Boolean(insVal));
+              const slotEl = $(`.insert-slot[data-channel="${n}"][data-insert="${insKey}"]`);
+              slotEl?.classList.toggle('active', Boolean(insVal));
+              slotEl?.classList.toggle('is-bypassed', false);
+              if (slotEl) slotEl.dataset.bypassed = 'false';
             }
             graph.inserts.rebuild();
           }
@@ -3830,30 +3896,6 @@ function loadBrowserConfig() {
             graph.solo = button.classList.contains('active');
           }
           refreshChannelGains();
-        }
-        syncShortcutPanelState();
-      });
-    });
-
-    $$('.insert-slot').forEach(button => {
-      if (!button.dataset.insert || !button.dataset.channel || button.dataset.insertBound === '1') return;
-      button.dataset.insertBound = '1';
-
-      button.addEventListener('click', async () => {
-        if (!context) await startAudio();
-        const n = Number(button.dataset.channel);
-        const key = button.dataset.insert;
-
-        if (ch12Module.ids.includes(n) && getTargetsForChannel(n).length > 1) {
-          await toggleInsertOnRoute(key, !button.classList.contains('active'), n);
-          return;
-        }
-
-        const graph = channels.get(n);
-        button.classList.toggle('active');
-        if (graph?.inserts && key in graph.inserts.state) {
-          graph.inserts.state[key] = button.classList.contains('active');
-          graph.inserts.rebuild();
         }
         syncShortcutPanelState();
       });
@@ -4192,6 +4234,7 @@ function loadBrowserConfig() {
     activeChannelIds,
     micChannelIds,
     defaults,
+    maxInsertSlots: MAX_INSERT_SLOTS,
     notify,
     setPressed: (btn, isActive) => {
       if (!btn) return;
