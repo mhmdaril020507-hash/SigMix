@@ -1,36 +1,45 @@
 (() => {
-  const undoBtn = document.getElementById("dockUndoBtn");
-  const redoBtn = document.getElementById("dockRedoBtn");
+  'use strict';
+
+  const undoBtn = document.getElementById('dockUndoBtn');
+  const redoBtn = document.getElementById('dockRedoBtn');
   if (!undoBtn || !redoBtn) return;
 
-  let prevSnapshot = null;
-  let nextSnapshot = null;
+  const MAX_HISTORY = 30;
+  const CONTROL_SELECTOR = [
+    '.channel-fader',
+    '[data-pan]',
+    '[data-fx]',
+    '.input-target-select',
+    '.insert-slot',
+    '.mix-toggle',
+    '.guest-power-btn'
+  ].join(',');
+
+  const undoStack = [];
+  const redoStack = [];
   let currentSnapshot = null;
   let isApplying = false;
+  let pendingClickTimer = null;
 
-  const CONTROL_SELECTOR = [
-    ".channel-fader",
-    "[data-pan]",
-    "[data-fx]",
-    ".input-target-select",
-    ".insert-slot",
-    ".mix-toggle",
-    ".guest-power-btn"
-  ].join(",");
+  function getControlKey(el, idx) {
+    if (el.id) return `id:${el.id}`;
+    const channel = el.getAttribute('data-channel') || '';
+    const pan = el.getAttribute('data-pan') || '';
+    const fx = el.getAttribute('data-fx') || '';
+    const insert = el.getAttribute('data-insert') || '';
+    const toggle = el.getAttribute('data-toggle') || '';
+    const action = el.getAttribute('data-action') || '';
+    const cls = Array.from(el.classList || []).sort().join('.');
+    const sig = `${el.tagName}|c:${channel}|p:${pan}|f:${fx}|i:${insert}|t:${toggle}|a:${action}|${cls}`;
+    return `${sig}#${idx}`;
+  }
 
   function captureSnapshot() {
     const controls = Array.from(document.querySelectorAll(CONTROL_SELECTOR));
     return controls.map((el, idx) => {
-      const key =
-        el.id ||
-        el.getAttribute("data-channel") ||
-        el.getAttribute("data-pan") ||
-        el.getAttribute("data-fx") ||
-        el.getAttribute("data-insert") ||
-        el.getAttribute("data-toggle") ||
-        `ctrl-${idx}`;
-
-      if (el.tagName === "INPUT" || el.tagName === "SELECT") {
+      const key = getControlKey(el, idx);
+      if (el.tagName === 'INPUT' || el.tagName === 'SELECT') {
         return {
           idx,
           key,
@@ -39,13 +48,12 @@
           checked: Boolean(el.checked)
         };
       }
-
       return {
         idx,
         key,
-        type: "button",
-        active: el.classList.contains("active"),
-        pressed: el.getAttribute("aria-pressed")
+        type: 'button',
+        active: el.classList.contains('active'),
+        pressed: el.getAttribute('aria-pressed')
       };
     });
   }
@@ -54,6 +62,7 @@
     if (!a || !b || a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) {
       if (
+        a[i].key !== b[i].key ||
         a[i].value !== b[i].value ||
         a[i].checked !== b[i].checked ||
         a[i].active !== b[i].active ||
@@ -66,39 +75,57 @@
   }
 
   function dispatchControlUpdate(el) {
-    if (el.tagName === "INPUT" || el.tagName === "SELECT") {
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (el.tagName === 'INPUT' || el.tagName === 'SELECT') {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
     }
   }
 
+  function findTargetElement(controls, keyMap, item) {
+    if (item.key && keyMap.has(item.key)) {
+      return keyMap.get(item.key);
+    }
+    return controls[item.idx] || null;
+  }
+
   function applySnapshot(snap) {
-    if (!snap) return;
+    if (!Array.isArray(snap) || snap.length === 0) return;
     isApplying = true;
-    const controls = Array.from(document.querySelectorAll(CONTROL_SELECTOR));
+    try {
+      const controls = Array.from(document.querySelectorAll(CONTROL_SELECTOR));
+      const keyMap = new Map();
+      controls.forEach((el, idx) => {
+        keyMap.set(getControlKey(el, idx), el);
+      });
 
-    snap.forEach((item) => {
-      const el = controls[item.idx];
-      if (!el) return;
+      snap.forEach((item) => {
+        const el = findTargetElement(controls, keyMap, item);
+        if (!el) return;
 
-      if (el.tagName === "INPUT" || el.tagName === "SELECT") {
-        if (el.type === "checkbox") {
-          el.checked = item.checked;
+        if (el.tagName === 'INPUT' || el.tagName === 'SELECT') {
+          if (el.type === 'checkbox') {
+            el.checked = Boolean(item.checked);
+          } else if (el.value !== item.value) {
+            el.value = item.value;
+          }
+          dispatchControlUpdate(el);
         } else {
-          el.value = item.value;
+          const isActive = Boolean(item.active);
+          el.classList.toggle('active', isActive);
+          if (item.pressed !== null && item.pressed !== undefined) {
+            el.setAttribute('aria-pressed', String(item.pressed));
+          } else if (el.hasAttribute('aria-pressed')) {
+            el.setAttribute('aria-pressed', String(isActive));
+          }
         }
-        dispatchControlUpdate(el);
-      } else {
-        el.classList.toggle("active", Boolean(item.active));
-        if (item.pressed !== null && item.pressed !== undefined) {
-          el.setAttribute("aria-pressed", item.pressed);
-        }
-      }
-    });
+      });
 
-    currentSnapshot = captureSnapshot();
-    isApplying = false;
-    updateButtons();
+      window.__sigitalllCore?.hooks?.syncShortcutPanelState?.();
+      currentSnapshot = captureSnapshot();
+    } finally {
+      isApplying = false;
+      updateButtons();
+    }
   }
 
   function recordChange() {
@@ -110,63 +137,80 @@
       return;
     }
     if (!isSameSnapshot(currentSnapshot, latest)) {
-      prevSnapshot = currentSnapshot;
+      undoStack.push(currentSnapshot);
+      if (undoStack.length > MAX_HISTORY) {
+        undoStack.shift();
+      }
       currentSnapshot = latest;
-      nextSnapshot = null;
+      redoStack.length = 0;
       updateButtons();
     }
   }
 
   function updateButtons() {
-    const canUndo = Boolean(prevSnapshot);
-    const canRedo = Boolean(nextSnapshot);
+    const canUndo = undoStack.length > 0;
+    const canRedo = redoStack.length > 0;
 
     undoBtn.disabled = !canUndo;
     redoBtn.disabled = !canRedo;
-    undoBtn.classList.toggle("dock-history-disabled", !canUndo);
-    redoBtn.classList.toggle("dock-history-disabled", !canRedo);
+    undoBtn.classList.toggle('dock-history-disabled', !canUndo);
+    redoBtn.classList.toggle('dock-history-disabled', !canRedo);
   }
 
-  undoBtn.addEventListener("click", () => {
-    if (!prevSnapshot) return;
-    nextSnapshot = currentSnapshot || captureSnapshot();
-    const target = prevSnapshot;
-    prevSnapshot = null;
+  undoBtn.addEventListener('click', () => {
+    if (isApplying || undoStack.length === 0) return;
+    const activeSnap = currentSnapshot || captureSnapshot();
+    const target = undoStack.pop();
+    redoStack.push(activeSnap);
+    if (redoStack.length > MAX_HISTORY) {
+      redoStack.shift();
+    }
     applySnapshot(target);
   });
 
-  redoBtn.addEventListener("click", () => {
-    if (!nextSnapshot) return;
-    prevSnapshot = currentSnapshot || captureSnapshot();
-    const target = nextSnapshot;
-    nextSnapshot = null;
+  redoBtn.addEventListener('click', () => {
+    if (isApplying || redoStack.length === 0) return;
+    const activeSnap = currentSnapshot || captureSnapshot();
+    const target = redoStack.pop();
+    undoStack.push(activeSnap);
+    if (undoStack.length > MAX_HISTORY) {
+      undoStack.shift();
+    }
     applySnapshot(target);
   });
 
-  document.addEventListener("input", (e) => {
-    if (e.target && e.target.matches(CONTROL_SELECTOR)) {
+  document.addEventListener('input', (e) => {
+    if (!isApplying && e.target && e.target.matches(CONTROL_SELECTOR)) {
       recordChange();
     }
   });
 
-  document.addEventListener("change", (e) => {
-    if (e.target && e.target.matches(CONTROL_SELECTOR)) {
+  document.addEventListener('change', (e) => {
+    if (!isApplying && e.target && e.target.matches(CONTROL_SELECTOR)) {
       recordChange();
     }
   });
 
-  document.addEventListener("click", (e) => {
-    const target = e.target && e.target.closest(".insert-slot, .mix-toggle, .guest-power-btn");
+  document.addEventListener('click', (e) => {
+    if (isApplying) return;
+    const target = e.target && e.target.closest('.insert-slot, .mix-toggle, .guest-power-btn');
     if (target) {
-      setTimeout(recordChange, 0);
+      if (pendingClickTimer) clearTimeout(pendingClickTimer);
+      pendingClickTimer = setTimeout(() => {
+        pendingClickTimer = null;
+        recordChange();
+      }, 0);
     }
   });
 
-  window.addEventListener("DOMContentLoaded", () => {
+  const initBaseline = () => {
     currentSnapshot = captureSnapshot();
     updateButtons();
-  });
+  };
 
-  currentSnapshot = captureSnapshot();
-  updateButtons();
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initBaseline, { once: true });
+  } else {
+    initBaseline();
+  }
 })();
