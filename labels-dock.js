@@ -19,6 +19,23 @@
     return document.getElementById('channelBottomDock') || document.querySelector('.channel-bottom-dock');
   }
 
+  function anchorFixedBarsToBody() {
+    if (!document.body) return;
+    const dock = getBottomDock();
+    const shortcutPanel = getShortcutPanel();
+    const padPanel = getPadPanel();
+
+    if (dock && dock.parentElement !== document.body) {
+      document.body.appendChild(dock);
+    }
+    if (shortcutPanel && shortcutPanel.parentElement !== document.body) {
+      document.body.appendChild(shortcutPanel);
+    }
+    if (padPanel && padPanel.parentElement !== document.body) {
+      document.body.appendChild(padPanel);
+    }
+  }
+
   function isMixerHidden(appShell) {
     if (!appShell) return false;
     return (
@@ -49,6 +66,12 @@
       if (currentHeight <= 60) {
         document.documentElement.style.removeProperty('--mixer-height');
       }
+    }
+
+    const dock = getBottomDock();
+    if (dock) {
+      dock.style.display = 'flex';
+      dock.style.visibility = 'visible';
     }
 
     document.querySelectorAll('[data-dock-tab="kontrol"]').forEach((btn) => {
@@ -106,11 +129,7 @@
       return;
     }
 
-    const shortcutPanel = getShortcutPanel();
-    if (shortcutPanel && shortcutPanel.classList.contains('is-open')) {
-      shortcutPanel.classList.remove('is-open');
-      shortcutPanel.setAttribute('aria-hidden', 'true');
-    }
+    setShortcutPanelOpen(false);
 
     padPanel.hidden = false;
     padPanel.classList.add('is-open');
@@ -243,8 +262,8 @@
 
     const getMaxHeight = () => {
       const dock = getBottomDock();
-      const dockH = dock ? dock.getBoundingClientRect().height : 40;
-      return Math.max(260, window.innerHeight - dockH - 14);
+      const dockH = dock ? dock.getBoundingClientRect().height : 46;
+      return Math.max(120, window.innerHeight - dockH - 14);
     };
 
     const flushHeight = () => {
@@ -400,6 +419,7 @@
   }
 
   function initLabelsDock() {
+    anchorFixedBarsToBody();
     ensureBrowserChannelVisible();
     bindHideShortcutToggle();
     bindMixerHeightGrip();
